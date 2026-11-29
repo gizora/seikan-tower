@@ -5,6 +5,7 @@
   const W3 = root.W3;
   const S = root.Sprites;
   const D = root.GameData;
+  const SC = root.Scenery;
   const E = root.BattleEngine;
   const T = E.TILE;
 
@@ -46,12 +47,184 @@
     const keep = new Set([world.sun, world.sun.target, world.hemi]);
     for (const o of world.scene.children.slice()) if (!keep.has(o)) world.scene.remove(o);
     units = {};
+    terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = [];
   }
 
   // ---------- 地形 ----------
+  // ---------- 草原の階（区域1: 森に囲まれた草地・土の道・小川・背の高い草むら） ----------
+  const MEADOW_DARK = new THREE.Color(0.3, 0.32, 0.4);
+  let terrainMesh = null, terrainCols = null, meadowWater = null;
+  function isMeadow(map) { return map.zone === 0; }
+
+  /** スタートから出口・巣・手掛かりへの道（タイルの並び） */
+  function trailPaths(map) {
+    const { w, h, tiles } = map;
+    const from = map.start;
+    const prev = new Int32Array(w * h).fill(-1);
+    const seen = new Uint8Array(w * h);
+    const q = [from.y * w + from.x];
+    seen[q[0]] = 1;
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i], x = p % w, y = (p / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, np = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[np]) continue;
+        const t = tiles[np];
+        if (t === T.WALL || t === T.WATER) continue;
+        seen[np] = 1; prev[np] = p; q.push(np);
+      }
+    }
+    const route = (tx, ty) => { const out = []; let p = ty * w + tx; if (!seen[p]) return out; while (p >= 0) { out.push({ x: p % w, y: (p / w) | 0 }); p = prev[p]; } return out.reverse(); };
+    const goals = [map.exit].concat(ex.camps.map(c => ({ x: c.x, y: c.y })));
+    return goals.map(g => route(g.x, g.y)).filter(r => r.length > 1);
+  }
+
+  function buildMeadow() {
+    const map = ex.map, W = map.w, Hh = map.h;
+    const PPT = 8, M = 4;                       // 1タイルのドット数・まわりに足す森の幅
+    const TW = W + M * 2, TH = Hh + M * 2;
+    const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= Hh) ? T.WALL : map.tiles[y * W + x];
+    const nz = SC.noise2(5 + map.w), nz2 = SC.noise2(23 + map.h);
+    const seed = map.tiles.reduce((a, v, i) => (a + v * (i % 97)) % 100000, 7);
+    const r = SC.rng(seed);
+    // 道の印（タイルの中心を少しゆらしながら結ぶ）
+    const trails = trailPaths(map);
+    const pathMask = SC.maskFrom(TW * PPT, TH * PPT, (g) => {
+      g.lineWidth = PPT * 1.15;
+      for (const tr of trails) {
+        g.beginPath();
+        tr.forEach((p, i) => {
+          const wob = (nz(p.x * 0.4, p.y * 0.4) - 0.5) * PPT * 0.7;
+          const x = (p.x + M + 0.5) * PPT + wob, y = (p.y + M + 0.5) * PPT - wob;
+          if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+        });
+        g.stroke();
+      }
+    });
+    const near = (tx, ty, fx, fy, type, d) => {
+      if (fx < d && tileAt(tx - 1, ty) === type) return true;
+      if (fx > 1 - d && tileAt(tx + 1, ty) === type) return true;
+      if (fy < d && tileAt(tx, ty - 1) === type) return true;
+      if (fy > 1 - d && tileAt(tx, ty + 1) === type) return true;
+      return false;
+    };
+    const tex = SC.paintGround(TW * PPT, TH * PPT, (px, py) => {
+      const tx = Math.floor(px / PPT) - M, ty = Math.floor(py / PPT) - M;
+      const fx = (px % PPT) / PPT, fy = (py % PPT) / PPT;
+      const wx = px / PPT, wy = py / PPT;
+      const n = nz(wx * 0.18, wy * 0.18), n2 = nz2(wx * 0.9, wy * 0.9);
+      const t = tileAt(tx, ty);
+      if (t === T.WALL) return SC.pick(SC.PAL.forest, n2 * 0.7 + n * 0.3, px, py);
+      if (t === T.WATER) return near(tx, ty, fx, fy, T.FLOOR, 0.18) || near(tx, ty, fx, fy, T.BUSH, 0.18) ? SC.pick(SC.PAL.sand, n2, px, py) : SC.pick(SC.PAL.water, n2 * 0.6 + (Math.sin((wx + wy) * 3) * 0.5 + 0.5) * 0.4, px, py);
+      if (near(tx, ty, fx, fy, T.WATER, 0.22)) return SC.pick(SC.PAL.sand, n2, px, py);
+      if (pathMask(px, py) > 0.4) return SC.pick(SC.PAL.dirt, n2 * 0.7 + n * 0.3, px, py);
+      if (pathMask(px, py) > 0.1) return SC.pick(SC.PAL.dirtEdge, n2, px, py);
+      if (near(tx, ty, fx, fy, T.WALL, 0.28)) return SC.pick(SC.PAL.grass, n * 0.4 + n2 * 0.2, px, py);   // 森のきわは少し暗い
+      return SC.pick(SC.PAL.grass, n * 0.7 + n2 * 0.3 + 0.1, px, py);
+    });
+    // 地面（タイルの角ごとに頂点。まだ見ていない場所は頂点の色で暗くする）
+    const geo = new THREE.PlaneGeometry(TW, TH, TW, TH);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(-W / 2 - 0.5 + TW / 2 - M, 0, -Hh / 2 - 0.5 + TH / 2 - M);
+    terrainCols = new Float32Array(geo.attributes.position.count * 3).fill(1);
+    geo.setAttribute('color', new THREE.BufferAttribute(terrainCols, 3));
+    terrainMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
+    terrainMesh.receiveShadow = true;
+    terrainMesh.userData.cols = { TW, TH, M };
+    world.scene.add(terrainMesh);
+
+    // 置くもの（タイルごとに覚えて、まだ見ていない場所は暗くする）
+    tileIndex = new Array(W * Hh);
+    const lists = {};
+    const put = (key, tx, ty, it) => {
+      (lists[key] = lists[key] || []).push(Object.assign(it, { tile: (tx >= 0 && ty >= 0 && tx < W && ty < Hh) ? ty * W + tx : -1 }));
+    };
+    const passable = (t) => t !== T.WALL && t !== T.WATER;
+    for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
+      const t = tileAt(tx, ty);
+      const p = toWorld(tx, ty, map);
+      const jx = (r() - 0.5) * 0.5, jz = (r() - 0.5) * 0.5;
+      if (t === T.WALL) {
+        const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));
+        const k = r();
+        if (edge) {
+          if (k < 0.6) { const kk = r(); put(kk < 0.55 ? 'oak' : kk < 0.82 ? 'pine' : 'birch', tx, ty, { x: p.x + jx, z: p.z + jz, s: 0.72 + r() * 0.3, ry: r() * 6.3, tint: 0.85 + r() * 0.25 }); }
+          else if (k < 0.82) put(r() < 0.5 ? 'boulder' : 'rock', tx, ty, { x: p.x + jx, z: p.z + jz, s: 0.75 + r() * 0.4, ry: r() * 6.3, tint: 0.9 + r() * 0.2 });
+          else put('bush', tx, ty, { x: p.x + jx, z: p.z + jz, s: 1.0 + r() * 0.5, ry: r() * 6.3, tint: 0.85 + r() * 0.25 });
+        } else if (k < 0.62) {
+          const kk = r();
+          put(kk < 0.5 ? 'oak' : kk < 0.85 ? 'pine' : 'birch', tx, ty, { x: p.x + jx, z: p.z + jz, s: 0.9 + r() * 0.45, ry: r() * 6.3, tint: 0.8 + r() * 0.3 });
+        } else if (k < 0.8) put('bush', tx, ty, { x: p.x + jx, z: p.z + jz, s: 1.1 + r() * 0.5, ry: r() * 6.3, tint: 0.8 + r() * 0.25 });
+        continue;
+      }
+      if (t === T.WATER) {
+        put('water', tx, ty, { x: p.x, z: p.z });
+        if (r() < 0.08) put('rock', tx, ty, { x: p.x + jx, z: p.z + jz, y: -0.1, s: 0.4, ry: r() * 6.3 });
+        continue;
+      }
+      if (t === T.HIGH) put('high', tx, ty, { x: p.x, z: p.z });
+      const y = t === T.HIGH ? 0.5 : 0;
+      const [px, py] = [(tx + M + 0.5) * PPT, (ty + M + 0.5) * PPT];
+      const onPath = pathMask(Math.round(px), Math.round(py)) > 0.1;
+      if (t === T.BUSH) {
+        for (let i = 0; i < 3; i++) put(i ? 'tall' : 'grassBig', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.35, ry: r() * 6.3, tint: 0.9 + r() * 0.2 });
+        continue;
+      }
+      if (!onPath) {
+        const nW = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL).length;
+        const k = r();
+        if (nW >= 2 && k < 0.05) put('hay', tx, ty, { x: p.x + jx * 0.5, z: p.z + jz * 0.5, y, s: 0.8 + r() * 0.3, ry: r() * 6.3 });
+        else if (k < 0.07) put('flower', tx, ty, { x: p.x + jx, z: p.z + jz, y, s: 0.9 + r() * 0.3, ry: r() * 6.3 });
+        else if (k < 0.1 && nW >= 1) put('stump', tx, ty, { x: p.x + jx, z: p.z + jz, y, s: 0.8 + r() * 0.3, ry: r() * 6.3 });
+        else if (k < 0.13) put('rock', tx, ty, { x: p.x + jx, z: p.z + jz, y, s: 0.3 + r() * 0.2, ry: r() * 6.3 });
+        else if (k < 0.15 && nW >= 1) put('tall', tx, ty, { x: p.x + jx, z: p.z + jz, y, s: 0.8 + r() * 0.3, ry: r() * 6.3 });
+        const g = 1 + (r() < 0.5 ? 1 : 0);
+        for (let i = 0; i < g; i++) put('grass', tx, ty, { x: p.x + (r() - 0.5) * 0.9, z: p.z + (r() - 0.5) * 0.9, y, s: 0.8 + r() * 0.5, ry: r() * 6.3, tint: 0.85 + r() * 0.3 });
+      }
+    }
+    // 形ごとにまとめて置く
+    const register = (mesh, list) => {
+      list.forEach((it, i) => { if (it.tile >= 0) (tileIndex[it.tile] = tileIndex[it.tile] || []).push({ mesh, index: i, base: it.tint == null ? 1 : it.tint }); else mesh.setColorAt(i, MEADOW_DARK); });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      world.scene.add(mesh);
+    };
+    for (const [key, list] of Object.entries(lists)) {
+      let mesh;
+      if (key === 'grass' || key === 'tall' || key === 'flower') mesh = SC.tuft(key, list);
+      else if (key === 'grassBig') mesh = SC.tuft('grass', list.map(it => Object.assign(it, { s: it.s * 1.7 })));
+      else if (key === 'water') {
+        waterTex = W3.TEX.water().clone(); waterTex.needsUpdate = true;
+        const wm = new THREE.MeshLambertMaterial({ map: waterTex, emissive: 0x0a2a3a, transparent: true, opacity: 0.85 });
+        const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+        mesh = new THREE.InstancedMesh(g, wm, list.length);
+        const d = new THREE.Object3D();
+        list.forEach((it, i) => { d.position.set(it.x, 0.04, it.z); d.updateMatrix(); mesh.setMatrixAt(i, d.matrix); mesh.setColorAt(i, new THREE.Color(1, 1, 1)); });
+        meadowWater = mesh;
+      } else if (key === 'high') {
+        const side = W3.mat(W3.TEX.rock(['#6a5a44', '#5e503c', '#76664e']));
+        const top = W3.mat(W3.TEX.grass());
+        mesh = new THREE.InstancedMesh(W3.boxGeo(1, 0.6, 1, 1), [side, side, top, side, side, side], list.length);
+        const d = new THREE.Object3D();
+        list.forEach((it, i) => { d.position.set(it.x, 0.2, it.z); d.updateMatrix(); mesh.setMatrixAt(i, d.matrix); mesh.setColorAt(i, new THREE.Color(1, 1, 1)); });
+        mesh.castShadow = true; mesh.receiveShadow = true;
+      } else mesh = SC.scatter(key, list);
+      mesh.instanceMatrix.needsUpdate = true;
+      register(mesh, list);
+    }
+    // 光と霧（昼の草原）
+    world.setTimeOfDay(13);
+    const haze = new THREE.Color(0x6f8a78);
+    world.scene.background = haze;
+    world.scene.fog = new THREE.Fog(haze, 26, 64);
+    world.sun.color.set(0xfff0d0); world.sun.intensity = 1.25; world.hemi.intensity = 0.75;
+    world.hemi.color.set(0xc8dcff); world.hemi.groundColor.set(0x4a5a30);
+    updateFog(true);
+  }
+
   function buildTerrain() {
     const map = ex.map;
+    if (isMeadow(map)) { buildMeadow(); return; }
     const th = THEMES[map.zone] || THEMES[0];
     const fTex = W3.TEX.floor(th.floor), rTex = W3.TEX.rock(th.rock);
     const counts = { floor: 0, wall: 0, water: 0, bush: 0, high: 0 };
@@ -79,20 +252,20 @@
       if (tt === T.WALL) {
         const hgt = 1.2 + rr() * 1.4;
         dummy.position.set(p.x, hgt / 2, p.z); dummy.scale.set(1, hgt, 1); dummy.updateMatrix();
-        wallMesh.setMatrixAt(n.wall, dummy.matrix); tileIndex[i] = { mesh: wallMesh, index: n.wall++ };
+        wallMesh.setMatrixAt(n.wall, dummy.matrix); tileIndex[i] = [{ mesh: wallMesh, index: n.wall++ }];
       } else if (tt === T.WATER) {
         dummy.position.set(p.x, -0.2, p.z); dummy.updateMatrix();
-        waterMesh.setMatrixAt(n.water, dummy.matrix); tileIndex[i] = { mesh: waterMesh, index: n.water++ };
+        waterMesh.setMatrixAt(n.water, dummy.matrix); tileIndex[i] = [{ mesh: waterMesh, index: n.water++ }];
       } else if (tt === T.HIGH) {
         dummy.position.set(p.x, 0.1, p.z); dummy.updateMatrix();
-        highMesh.setMatrixAt(n.high, dummy.matrix); tileIndex[i] = { mesh: highMesh, index: n.high++ };
+        highMesh.setMatrixAt(n.high, dummy.matrix); tileIndex[i] = [{ mesh: highMesh, index: n.high++ }];
       } else {
         dummy.position.set(p.x, -0.15, p.z); dummy.updateMatrix();
-        floorMesh.setMatrixAt(n.floor, dummy.matrix); tileIndex[i] = { mesh: floorMesh, index: n.floor++ };
+        floorMesh.setMatrixAt(n.floor, dummy.matrix); tileIndex[i] = [{ mesh: floorMesh, index: n.floor++ }];
         if (tt === T.BUSH) for (let k = 0; k < 2; k++) {
           dummy.position.set(p.x + (rr() - 0.5) * 0.5, 0.42, p.z + (rr() - 0.5) * 0.5); dummy.scale.set(1, 0.8 + rr() * 0.4, 1); dummy.updateMatrix();
           bushMesh.setMatrixAt(n.bush, dummy.matrix);
-          if (k === 0) tileIndex[i].bush = n.bush;
+          tileIndex[i].push({ mesh: bushMesh, index: n.bush });
           n.bush++;
         }
       }
@@ -122,18 +295,38 @@
     for (let i = 0; i < exp.length; i += 7) sum += exp[i];
     if (!force && sum === lastExplored) return;
     lastExplored = sum;
-    const lit = new THREE.Color(1, 1, 1), dark = new THREE.Color(0.16, 0.16, 0.22);
+    const map = ex.map, W = map.w, Hh = map.h;
+    const dark = terrainMesh ? MEADOW_DARK : new THREE.Color(0.16, 0.16, 0.22);
+    const c = new THREE.Color();
+    const seenCache = new Uint8Array(exp.length);
+    for (let i = 0; i < exp.length; i++) {
+      let seen = exp[i];
+      if (!seen && map.tiles[i] === T.WALL) { const x = i % W, y = (i / W) | 0; seen = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const nx = x + dx, ny = y + dy; return nx >= 0 && ny >= 0 && nx < W && ny < Hh && exp[ny * W + nx]; }) ? 1 : 0; }
+      seenCache[i] = seen;
+    }
     const touched = new Set();
     for (let i = 0; i < exp.length; i++) {
-      const ti = tileIndex[i];
-      if (!ti) continue;
-      let seen = exp[i];
-      if (!seen && ex.map.tiles[i] === T.WALL) { const x = i % ex.map.w, y = (i / ex.map.w) | 0; seen = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const j = (y + dy) * ex.map.w + x + dx; return j >= 0 && j < exp.length && exp[j]; }) ? 1 : 0; }
-      ti.mesh.setColorAt(ti.index, seen ? lit : dark);
-      if (ti.bush != null) { bushMesh.setColorAt(ti.bush, seen ? lit : dark); bushMesh.setColorAt(ti.bush + 1, seen ? lit : dark); touched.add(bushMesh); }
-      touched.add(ti.mesh);
+      const list = tileIndex[i];
+      if (!list) continue;
+      for (const e of list) {
+        const b = e.base == null ? 1 : e.base;
+        e.mesh.setColorAt(e.index, seenCache[i] ? c.setRGB(b, b, b) : c.copy(dark).multiplyScalar(b));
+        touched.add(e.mesh);
+      }
     }
     for (const m of touched) if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    // 草原の地面: タイルの角ごとに、まわりの4タイルのどれかを見ていれば明るく
+    if (terrainMesh) {
+      const { TW, TH, M } = terrainMesh.userData.cols;
+      const seenTile = (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < Hh && seenCache[ty * W + tx];
+      for (let iy = 0; iy <= TH; iy++) for (let ix = 0; ix <= TW; ix++) {
+        const tx = ix - M, ty = iy - M;
+        const lit = seenTile(tx - 1, ty - 1) || seenTile(tx, ty - 1) || seenTile(tx - 1, ty) || seenTile(tx, ty);
+        const q = (iy * (TW + 1) + ix) * 3;
+        terrainCols[q] = lit ? 1 : dark.r; terrainCols[q + 1] = lit ? 1 : dark.g; terrainCols[q + 2] = lit ? 1 : dark.b;
+      }
+      terrainMesh.geometry.attributes.color.needsUpdate = true;
+    }
   }
 
   // ---------- 置くもの（NPC・遺物・出口・巣） ----------
@@ -242,6 +435,7 @@
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: u.side === 'hero' ? 0x4cd486 : 0xe0603a, depthTest: false }));
     barBg.center.set(0, 0.5); bar.center.set(0, 0.5);
     barBg.renderOrder = bar.renderOrder = 9;
+    barBg.layers.set(W3.CRISP); bar.layers.set(W3.CRISP);
     world.scene.add(mesh); world.scene.add(shadow); world.scene.add(barBg); world.scene.add(bar);
     const rec = { u, mesh, shadow, bar, barBg, w, h, hitT: 0, atkT: 0, icon: null, iconKey: '', downT: 0 };
     units[u.id] = rec;
@@ -478,7 +672,7 @@
       opts = options || {};
       if (world && container === el) return;
       container = el;
-      world = W3.createWorld(el, { dist: 14, az: 0.5, pol: 0.9, fov: 34, minDist: 7, maxDist: 40, bounds: 30, shadowSize: 16, bloom: 0.5, onTap });
+      world = W3.createWorld(el, { dist: 17, az: 0.5, pol: 0.74, fov: 34, minDist: 8, maxDist: 40, bounds: 30, shadowSize: 18, bloom: 0.45, dots: 240, onTap });
       layer = document.createElement('div');
       layer.className = 'num-layer';
       el.appendChild(layer);
@@ -494,7 +688,7 @@
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
       world.cam.follow = () => center();
-      world.cam.dist = 14;
+      world.cam.dist = 17;
       world.resize();
     },
     /** 戦いの出来事を演出に変える */
@@ -520,6 +714,29 @@
     },
     rotate(d) { if (world) world.rotate(d); },
     zoom(f) { if (world) world.zoom(f); },
+    /** 小さな地図（見た場所・英雄・見えている敵・出口・巣・手掛かり） */
+    drawMap(cv) {
+      if (!ex || !cv) return;
+      const map = ex.map, W = map.w, Hh = map.h, K = 3;
+      if (cv.width !== W * K || cv.height !== Hh * K) { cv.width = W * K; cv.height = Hh * K; }
+      const g = cv.getContext('2d');
+      g.clearRect(0, 0, cv.width, cv.height);
+      const meadow = isMeadow(map);
+      const col = { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
+      for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+        const i = y * W + x;
+        if (!ex.explored[i]) continue;
+        g.fillStyle = col[map.tiles[i]] || '#555';
+        g.fillRect(x * K, y * K, K, K);
+      }
+      const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round(x * K + K / 2 - s / 2), Math.round(y * K + K / 2 - s / 2), s, s); };
+      const seen = (x, y) => ex.explored[Math.round(y) * W + Math.round(x)] === 1;
+      for (const c of ex.camps) if (!c.cleared && seen(c.x, c.y)) dot(c.x, c.y, '#e04a4a', 5);
+      for (const c of ex.clues) if (!c.found && (c.seen || seen(c.x, c.y))) dot(c.x, c.y, '#8ad8ff', 4);
+      if (seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
+      for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, '#ff7a5a', 3);
+      for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
+    },
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },
     tileScreenPos(tx, ty) { if (!ex || !world) return null; return world.toScreen(toWorld(tx, ty, ex.map)); },
     get world() { return world; },

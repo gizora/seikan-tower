@@ -12,7 +12,7 @@
     const g = c.getContext('2d');
     draw(g, w, h);
     const t = new THREE.CanvasTexture(c);
-    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.generateMipmaps = true;
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (repeat) t.repeat.set(repeat[0], repeat[1]);
     if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding;
@@ -52,6 +52,10 @@
     water: () => pixelTexture('water', 16, 16, (g) => { noiseFill(g, 16, 16, ['#2a6a9a', '#2e72a4', '#26628e', '#3a82b4'], 47); g.fillStyle = '#7ac0e8'; g.fillRect(3, 5, 4, 1); g.fillRect(10, 11, 3, 1); }),
   };
 
+  /** 層 1 = 画面の細かさのまま描くもの（英雄・敵・アイコン・エフェクト）。層 0 = ドットで描く景色 */
+  const CRISP = 1;
+  function crisp(o) { o.traverse(c => c.layers.set(CRISP)); return o; }
+
   function mat(tex, opts) { return new THREE.MeshLambertMaterial(Object.assign({ map: tex }, opts || {})); }
 
   // ---------- ドット絵の板（いつもカメラの方を向く） ----------
@@ -74,6 +78,7 @@
     m.castShadow = true;
     m.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: material.map, alphaTest: 0.5 });
     m.userData.billboard = true;
+    m.layers.set(CRISP);
     return m;
   }
   function setBillboardCanvas(mesh, canvas, flip) {
@@ -94,6 +99,7 @@
     const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
     s.scale.set(size || 0.6, size || 0.6, 1);
     s.renderOrder = 10;
+    s.layers.set(CRISP);
     return s;
   }
   function blobShadow(r) {
@@ -108,6 +114,52 @@
     m.position.y = 0.02;
     return m;
   }
+
+  // ---------- ドットの景色 + くっきりした英雄（2回に分けて描く） ----------
+  class PixelRenderPass extends THREE.Pass {
+    constructor(scene, camera, dots) {
+      super();
+      this.scene = scene; this.camera = camera;
+      this.dots = dots || 220;                 // 画面の短い辺あたりのドットの数
+      this.needsSwap = false;
+      this.low = new THREE.WebGLRenderTarget(4, 4, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
+      this.low.depthTexture = new THREE.DepthTexture(4, 4);
+      this.low.depthTexture.type = THREE.UnsignedIntType;
+      this.quad = new THREE.FullScreenQuad(new THREE.ShaderMaterial({
+        uniforms: { tColor: { value: this.low.texture }, tDepth: { value: this.low.depthTexture } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'uniform sampler2D tColor; uniform sampler2D tDepth; varying vec2 vUv; void main() { gl_FragColor = texture2D(tColor, vUv); gl_FragDepthEXT = texture2D(tDepth, vUv).r; }',
+        depthTest: true, depthWrite: true, depthFunc: THREE.AlwaysDepth, toneMapped: false,
+        extensions: { fragDepth: true },
+      }));
+    }
+    setSize(w, h) {
+      const k = this.dots / Math.max(1, Math.min(w, h));
+      this.low.setSize(Math.max(8, Math.round(w * k)), Math.max(8, Math.round(h * k)));
+    }
+    render(renderer, writeBuffer, readBuffer) {
+      const cam = this.camera, scene = this.scene;
+      const auto = renderer.autoClear, shadowAuto = renderer.shadowMap.autoUpdate;
+      cam.layers.set(0);
+      renderer.setRenderTarget(this.low);
+      renderer.clear();
+      renderer.render(scene, cam);
+      renderer.setRenderTarget(this.renderToScreen ? null : readBuffer);
+      renderer.clear();
+      this.quad.render(renderer);
+      cam.layers.set(CRISP);
+      renderer.autoClear = false;
+      renderer.shadowMap.autoUpdate = false;
+      const bg = scene.background; scene.background = null;
+      renderer.render(scene, cam);
+      scene.background = bg;
+      renderer.shadowMap.autoUpdate = shadowAuto;
+      renderer.autoClear = auto;
+      cam.layers.enableAll();
+    }
+  }
+  /** 光はどちらの層にも当たるようにする */
+  function lightAllLayers(scene) { scene.traverse(o => { if (o.isLight) o.layers.enableAll(); }); }
 
   // ---------- 世界（描く道具一式） ----------
   /**
@@ -140,13 +192,15 @@
     sun.shadow.bias = -0.0008;
     scene.add(sun); scene.add(sun.target);
     // 後から加える効果（光のにじみ・ミニチュア風のぼかし・周辺の暗さ）
-    let composer = null, bloom = null, hTilt = null, vTilt = null;
+    let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null;
+    const pixel = opts.pixel !== false && THREE.Pass && THREE.FullScreenQuad && THREE.DepthTexture;
     if (opts.post !== false && THREE.EffectComposer) {
       composer = new THREE.EffectComposer(renderer);
-      composer.addPass(new THREE.RenderPass(scene, camera));
+      if (pixel) { pixelPass = new PixelRenderPass(scene, camera, opts.dots); composer.addPass(pixelPass); }
+      else composer.addPass(new THREE.RenderPass(scene, camera));
       bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), opts.bloom || 0.55, 0.45, 0.72);
       composer.addPass(bloom);
-      if (opts.tilt !== false) {
+      if (opts.tilt !== false && !pixel) {
         hTilt = new THREE.ShaderPass(THREE.HorizontalTiltShiftShader);
         vTilt = new THREE.ShaderPass(THREE.VerticalTiltShiftShader);
         hTilt.uniforms.r.value = vTilt.uniforms.r.value = 0.5;
@@ -202,6 +256,7 @@
     const pointers = new Map();
     let downAt = null, moved = false, lastPinch = 0, lastAngle = 0;
     const raycaster = new THREE.Raycaster();
+    raycaster.layers.enableAll();
     const ndc = new THREE.Vector2();
     function groundAt(clientX, clientY) {
       const r = canvas.getBoundingClientRect();
@@ -267,7 +322,14 @@
       resize, setTimeOfDay, groundAt, pick, updateCamera,
       start() { if (running) return; running = true; last = performance.now(); raf = requestAnimationFrame(loop); },
       stop() { running = false; cancelAnimationFrame(raf); },
-      render() { updateCamera(); if (composer) composer.render(); else renderer.render(scene, camera); },
+      render() {
+        updateCamera();
+        if (pixelPass && (++world.frame % 30 === 1)) lightAllLayers(scene);
+        if (composer) composer.render(); else renderer.render(scene, camera);
+      },
+      frame: 0, pixel: !!pixelPass,
+      /** ドットの細かさ（画面の短い辺あたりのドット数）を変える */
+      setDots(n) { if (pixelPass) { pixelPass.dots = n; resize(); } },
       /** 3D の位置 → 画面の位置（CSS ピクセル） */
       toScreen(v) {
         const p = v.clone().project(camera);
@@ -315,6 +377,7 @@
     const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
     mesh.renderOrder = 5;
     mesh.userData.billboard = true;
+    mesh.layers.set(CRISP);
     let acc = 0;
     const draw = () => {
       P.core.clearFrame(frame);
@@ -344,5 +407,5 @@
     return g;
   }
 
-  root.W3 = { createWorld, fxBillboard, boxGeo, TEX, mat, makeBillboard, setBillboardCanvas, canvasTexture, iconSprite, blobShadow, pixelTexture };
+  root.W3 = { createWorld, fxBillboard, boxGeo, TEX, mat, makeBillboard, setBillboardCanvas, canvasTexture, iconSprite, blobShadow, pixelTexture, crisp, CRISP };
 })(window);

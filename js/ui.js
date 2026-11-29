@@ -678,6 +678,7 @@
       if (m.exitOpen) text = '出口が開いた → 出口へ向かっている';
       $('#x-mission').textContent = text;
       $('#x-mission').classList.toggle('known', m.revealed || m.exitOpen);
+      Field.drawMap($('#x-map'));
       $('#x-time').textContent = `${Math.max(0, Math.ceil(E.TIME_LIMIT - x.time))}秒`;
       const g = $('#x-gauge');
       const ready = x.canCommand();

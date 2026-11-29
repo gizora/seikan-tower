@@ -337,6 +337,7 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 #x-time { font-size: 12px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
 .x-tools { display: flex; gap: 5px; margin-left: auto; }
 .x-mission { flex-basis: 100%; margin: 0; font-size: 12px; color: #b8c8e8; font-weight: 700; text-shadow: 0 1px 2px #000; padding: 3px 10px; border-left: 2px solid var(--violet); background: linear-gradient(90deg, rgba(169, 139, 255, .18), transparent); border-radius: 0 6px 6px 0; width: fit-content; max-width: 100%; }
+.x-map { position: absolute; right: calc(10px + var(--safe-r)); top: calc(100% + 2px); width: 108px; height: auto; image-rendering: pixelated; border: 1px solid var(--edge); border-radius: 8px; background: rgba(4, 8, 18, .55); box-shadow: 0 4px 14px rgba(0, 0, 0, .45); pointer-events: none; }
 .x-mission.known { color: #dffaff; border-left-color: var(--cyan); background: linear-gradient(90deg, rgba(111, 227, 255, .2), transparent); }
 .gauge { width: 54px; height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); border: 1px solid var(--edge); overflow: hidden; position: relative; }
 .gauge i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 1)); background: var(--violet); }

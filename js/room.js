@@ -5,6 +5,7 @@
   const W3 = root.W3;
   const S = root.Sprites;
   const D = root.GameData;
+  const SC = root.Scenery;
 
   let WALL_R = 19;                 // 城壁の大きさ（第6版: 城壁のレベルで広がる）
   const PLOTS = {
@@ -29,7 +30,7 @@
   let levels = {};
   let fxList = [];
   let memorialGroup = null;
-  let fortGroup = null, groundGroup = null;
+  let fortGroup = null, groundGroup = null, landGroup = null;
   let fortLv = { wall: 1, tower: 0 };
   let t = 0;
   let portalTex = null, portalCanvas = null, waterTex = null;
@@ -110,14 +111,11 @@
   // ---------- 地面・城壁・道 ----------
   function buildGround() {
     const s = world.scene;
-    const outer = new THREE.Mesh(new THREE.CircleGeometry(70, 48), new THREE.MeshLambertMaterial({ color: 0x2a2a30 }));
-    outer.rotation.x = -Math.PI / 2; outer.position.y = -0.05; outer.receiveShadow = true;
-    s.add(outer);
     // 遠くの塔（世界の中心にそびえる）
-    const tower = cyl(2.2, 3, 40, new THREE.MeshLambertMaterial({ color: 0x1a1628 }), 0, 0, -56, 8);
+    const tower = cyl(2.2, 3, 40, new THREE.MeshLambertMaterial({ color: 0x1a1628 }), 0, 4, -56, 8);
     s.add(tower);
     const tl = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffe9a8 }));
-    tl.position.set(0, 41, -56); s.add(tl);
+    tl.position.set(0, 45, -56); s.add(tl);
   }
 
   // ---------- 陣地（地面・道・城壁・見張り塔）。城壁のレベルで広がる ----------
@@ -126,23 +124,7 @@
     const s = new THREE.Group();
     fortGroup = s;
     WALL_R = D.WALL_RADIUS[fortLv.wall] || 19;
-    const gtex = W3.TEX.grass().clone(); gtex.needsUpdate = true; gtex.repeat.set(WALL_R * 2, WALL_R * 2);
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(WALL_R, 64), new THREE.MeshLambertMaterial({ map: gtex }));
-    ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true;
-    ground.userData.ground = true;
-    s.add(ground);
-    // 石畳の道（広場から各区画へ）
-    const ptex = W3.TEX.stone().clone(); ptex.needsUpdate = true;
-    for (const [k, p] of Object.entries(PLOTS)) {
-      if (k === 'plaza') continue;
-      const len = Math.hypot(p.x, p.z);
-      const tx = ptex.clone(); tx.needsUpdate = true; tx.repeat.set(1.2, len * 1.2);
-      const road = new THREE.Mesh(new THREE.PlaneGeometry(1.4, len), new THREE.MeshLambertMaterial({ map: tx }));
-      road.rotation.x = -Math.PI / 2; road.rotation.z = Math.atan2(p.x, p.z);
-      road.position.set(p.x / 2, 0.015, p.z / 2);
-      road.receiveShadow = true;
-      s.add(road);
-    }
+    buildLand();
     // 城壁（ぐるりと一周。北に門のすき間）。レベルが上がると高く・厚くなる
     const wl = fortLv.wall;
     const wh = 2.2 + (wl - 1) * 0.45, wd = 0.9 + (wl - 1) * 0.12;
@@ -181,6 +163,151 @@
     }
     s.traverse(o => { if (!o.userData.ground) o.userData.key = 'fort'; });
     world.scene.add(s);
+  }
+
+  // ---------- 土地（起伏のある地面・土の道・木・岩・草・干し草・柵）。城壁の大きさで作り直す ----------
+  const LAND = 64, LAND_PX = 512;        // 土地の半径（世界の大きさ）と、地面の絵のドット数
+  function landHeight(x, z, nz) {
+    const r = Math.hypot(x, z), r0 = WALL_R + 3;
+    if (r < r0) return 0;
+    const k = Math.min(1, (r - r0) / 16);
+    const t = k * k * (3 - 2 * k);
+    return t * (1.2 + nz(x * 0.06 + 40, z * 0.06 + 40) * 6.5);
+  }
+  /** 広場から各施設へ、少し曲がった道（制御点のある曲線） */
+  function pathCurves() {
+    const out = [];
+    let i = 0;
+    for (const [k, p] of Object.entries(PLOTS)) {
+      if (k === 'plaza') continue;
+      const len = Math.hypot(p.x, p.z), ux = p.x / len, uz = p.z / len;
+      const bend = (i++ % 2 ? 1 : -1) * Math.min(2.2, len * 0.14);
+      out.push({ a: { x: ux * 4.6, z: uz * 4.6 }, c: { x: p.x * 0.55 - uz * bend, z: p.z * 0.55 + ux * bend }, b: { x: p.x - ux * 1.6, z: p.z - uz * 1.6 }, key: k });
+    }
+    // 門から外へ続く道
+    out.push({ a: { x: 0, z: -WALL_R + 1 }, c: { x: 1.5, z: -WALL_R - 12 }, b: { x: -2, z: -LAND }, key: 'outside' });
+    return out;
+  }
+  function buildLand() {
+    if (landGroup) { world.scene.remove(landGroup); landGroup.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.geometry) o.geometry.dispose(); }); }
+    landGroup = new THREE.Group();
+    const nz = SC.noise2(7), nz2 = SC.noise2(19);
+    const PX = LAND_PX / (LAND * 2);                  // 1 世界単位あたりのドット
+    const toPx = (x, z) => [(x + LAND) * PX, (z + LAND) * PX];
+    const curves = pathCurves();
+    const pathMask = SC.maskFrom(LAND_PX, LAND_PX, (g) => {
+      for (const c of curves) {
+        g.lineWidth = (c.key === 'outside' ? 2.4 : 1.7) * PX;
+        const a = toPx(c.a.x, c.a.z), m = toPx(c.c.x, c.c.z), b = toPx(c.b.x, c.b.z);
+        g.beginPath(); g.moveTo(a[0], a[1]); g.quadraticCurveTo(m[0], m[1], b[0], b[1]); g.stroke();
+      }
+      for (const [k, p] of Object.entries(PLOTS)) {           // 施設の前の土の庭
+        if (k === 'plaza' || k === 'gate') continue;
+        const c = toPx(p.x, p.z);
+        g.beginPath(); g.arc(c[0], c[1], (k === 'farm' || k === 'mine' || k === 'lumber' ? 3.6 : 2.8) * PX, 0, Math.PI * 2); g.fill();
+      }
+      const gc = toPx(0, -WALL_R + 2);
+      g.beginPath(); g.arc(gc[0], gc[1], 3.4 * PX, 0, Math.PI * 2); g.fill();
+    });
+    const plaza = (x, z) => Math.hypot(x, z) < 5.6;
+    // 地面の絵
+    const tex = SC.paintGround(LAND_PX, LAND_PX, (px, py) => {
+      const x = px / PX - LAND, z = py / PX - LAND, r = Math.hypot(x, z);
+      const n = nz(x * 0.12, z * 0.12), n2 = nz2(x * 0.5, z * 0.5);
+      if (r < 5.6) {                                       // 広場の石畳（目地つき）
+        const row = Math.floor(z * 1.6), sx = x * 1.6 + (row & 1) * 0.5, col = Math.floor(sx);
+        if (sx - col < 0.14 || z * 1.6 - row < 0.14) return [92, 88, 84];
+        return SC.pick(SC.PAL.stone, (((col * 7 + row * 13) % 10 + 10) % 10) / 10 * 0.6 + n2 * 0.4, px, py);
+      }
+      const m = pathMask(px, py);
+      if (r < WALL_R + 1.2 && m > 0.35) return SC.pick(SC.PAL.dirt, n2 * 0.7 + n * 0.3, px, py);
+      if (r < WALL_R + 1.2 && m > 0.08) return SC.pick(SC.PAL.dirtEdge, n2, px, py);
+      if (r >= WALL_R + 1.2 && m > 0.3) return SC.pick(SC.PAL.dirt, n2 * 0.5 + 0.2, px, py);
+      if (Math.abs(r - WALL_R) < 1.3) return SC.pick(SC.PAL.dirtEdge, n2, px, py);   // 城壁の足もと
+      if (r < WALL_R) return SC.pick(SC.PAL.grass, n * 0.75 + n2 * 0.25, px, py);
+      const far = Math.min(1, (r - WALL_R) / 30);
+      const v = n * 0.8 + n2 * 0.2 - far * 0.35;
+      return v < 0.32 ? SC.pick(SC.PAL.forest, n2, px, py) : SC.pick(SC.PAL.meadow, (v - 0.3) * 1.4, px, py);
+    });
+    const geo = new THREE.PlaneGeometry(LAND * 2, LAND * 2, 64, 64);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, landHeight(pos.getX(i), pos.getZ(i), nz));
+    geo.computeVertexNormals();
+    const ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex }));
+    ground.receiveShadow = true;
+    landGroup.add(ground);
+
+    // 置くもの（種が同じなら毎回同じ場所）
+    const r = SC.rng(1234 + fortLv.wall);
+    const H = (x, z) => landHeight(x, z, nz);
+    const onPath = (x, z) => { const p = toPx(x, z); return pathMask(Math.round(p[0]), Math.round(p[1])) > 0.05; };
+    const nearPlot = (x, z, d) => Object.values(PLOTS).some(p => Math.hypot(p.x - x, p.z - z) < d) || Math.hypot(MEMORIAL.x - x, MEMORIAL.z - z) < 1.6;
+    const gateRoad = (x, z) => z < 0 && Math.abs(x) < 4.5;
+    const items = { oak: [], pine: [], birch: [], bush: [], rock: [], boulder: [], hay: [], fence: [], stump: [], log: [], crate: [], barrel: [] };
+    const grass = [], tall = [], flower = [], dark = [];
+    // 城壁の外の森と丘
+    for (let i = 0; i < 260; i++) {
+      const a = r() * Math.PI * 2, rr = WALL_R + 3.2 + Math.pow(r(), 0.8) * (LAND - WALL_R - 6);
+      const x = Math.sin(a) * rr, z = -Math.cos(a) * rr;
+      if (onPath(x, z) || (gateRoad(x, z) && rr < WALL_R + 8)) continue;
+      const dense = nz(x * 0.12, z * 0.12);
+      if (dense < 0.36 && r() < 0.7) continue;                 // 開けた草地も残す
+      const k = r();
+      const sc = 0.9 + r() * 0.7 + Math.min(0.5, (rr - WALL_R) / 60);
+      (k < 0.55 ? items.oak : k < 0.85 ? items.pine : items.birch).push({ x, z, y: H(x, z) - 0.05, s: sc, ry: r() * 6.3, tint: 0.82 + r() * 0.3 });
+    }
+    for (let i = 0; i < 70; i++) {
+      const a = r() * Math.PI * 2, rr = WALL_R + 2.4 + r() * 34;
+      const x = Math.sin(a) * rr, z = -Math.cos(a) * rr;
+      if (onPath(x, z)) continue;
+      const k = r();
+      (k < 0.45 ? items.bush : k < 0.8 ? items.rock : items.boulder).push({ x, z, y: H(x, z) - 0.05, s: 0.8 + r() * 0.8, ry: r() * 6.3, tint: 0.85 + r() * 0.25 });
+    }
+    // 城壁の中（施設と道をよけて、壁ぎわに少し）
+    for (let i = 0; i < 90; i++) {
+      const a = r() * Math.PI * 2, rr = WALL_R - 2.2 - r() * 3.5;
+      const x = Math.sin(a) * rr, z = -Math.cos(a) * rr;
+      if (onPath(x, z) || nearPlot(x, z, 4.6) || gateRoad(x, z) || plaza(x, z)) continue;
+      const k = r();
+      if (k < 0.3) items.oak.push({ x, z, s: 0.85 + r() * 0.3, ry: r() * 6.3, tint: 0.9 + r() * 0.2 });
+      else if (k < 0.45) items.birch.push({ x, z, s: 0.85 + r() * 0.3, ry: r() * 6.3, tint: 0.9 + r() * 0.2 });
+      else if (k < 0.75) items.bush.push({ x, z, s: 0.7 + r() * 0.5, ry: r() * 6.3, tint: 0.9 + r() * 0.2 });
+      else if (k < 0.88) items.rock.push({ x, z, s: 0.5 + r() * 0.4, ry: r() * 6.3 });
+      else items.stump.push({ x, z, s: 0.9 + r() * 0.3, ry: r() * 6.3 });
+    }
+    // 草（中は控えめに、外はたっぷり）
+    for (let i = 0; i < 1400; i++) {
+      const a = r() * Math.PI * 2, rr = Math.sqrt(r()) * (LAND - 8);
+      const x = Math.sin(a) * rr, z = -Math.cos(a) * rr;
+      if (Math.abs(rr - WALL_R) < 1.6 || onPath(x, z) || plaza(x, z)) continue;
+      if (rr < WALL_R && (nearPlot(x, z, 3.2) || gateRoad(x, z))) continue;
+      const it = { x, z, y: H(x, z) - 0.03, s: 0.8 + r() * 0.6, ry: r() * 6.3, tint: 0.85 + r() * 0.3 };
+      const n = nz(x * 0.2 + 9, z * 0.2 + 3);
+      if (rr > WALL_R && n > 0.6) { it.s = 0.8 + r() * 0.5; tall.push(it); }
+      else if (rr < WALL_R && n > 0.62 && r() < 0.5) flower.push(it);
+      else if (rr > WALL_R + 14 && r() < 0.4) dark.push(it);
+      else grass.push(it);
+    }
+    // 施設のまわりの小物（施設の向きに合わせて置く）
+    const local = (key, lx, lz) => { const p = PLOTS[key], ang = Math.atan2(-p.x, -p.z); return { x: p.x + Math.cos(ang) * lx + Math.sin(ang) * lz, z: p.z - Math.sin(ang) * lx + Math.cos(ang) * lz, ry: ang }; };
+    for (const [lx, lz, rot] of [[-3.2, -0.4, Math.PI / 2], [-3.2, 1.6, Math.PI / 2], [3.2, -0.4, Math.PI / 2], [3.2, 1.6, Math.PI / 2], [-2, -2.4, 0], [2, -2.4, 0]]) {
+      const p = local('farm', lx, lz); items.fence.push({ x: p.x, z: p.z, ry: p.ry + rot, tint: 0.9 + r() * 0.15 });
+    }
+    for (const [lx, lz, sc] of [[-4.7, -2.2, 1.1], [-4.5, 0.4, 0.9], [4.7, -1.6, 1.0]]) { const p = local('farm', lx, lz); items.hay.push({ x: p.x, z: p.z, s: sc, ry: r() * 6.3 }); }
+    for (const [lx, lz] of [[-3.2, 1.8], [-3.0, 2.6]]) { const p = local('lumber', lx, lz); items.log.push({ x: p.x, z: p.z, ry: p.ry + 0.3 }); }
+    for (const [lx, lz, k] of [[3.2, 1.6, 'crate'], [3.5, 2.3, 'crate'], [2.6, 2.4, 'barrel']]) { const p = local('lumber', lx, lz); items[k].push({ x: p.x, z: p.z, ry: r() * 6.3 }); }
+    for (const [lx, lz] of [[-3.4, -0.5], [3.6, -1.2], [-2.8, 1.8]]) { const p = local('mine', lx, lz); items.rock.push({ x: p.x, z: p.z, s: 0.8 + r() * 0.4, ry: r() * 6.3 }); }
+    for (const [lx, lz] of [[2.6, 1.6], [3.1, 1.2]]) { const p = local('dorm', lx, lz); items.barrel.push({ x: p.x, z: p.z, ry: r() * 6.3 }); }
+    { const p = local('armory', -2.4, 1.9); items.crate.push({ x: p.x, z: p.z, ry: r() * 6.3 }); }
+
+    for (const [k, list] of Object.entries(items)) if (list.length) landGroup.add(SC.scatter(k, list));
+    if (grass.length) landGroup.add(SC.tuft('grass', grass));
+    if (dark.length) landGroup.add(SC.tuft('dark', dark));
+    if (tall.length) landGroup.add(SC.tuft('tall', tall));
+    if (flower.length) landGroup.add(SC.tuft('flower', flower));
+    landGroup.traverse(o => { o.userData.ground = true; });
+    world.scene.add(landGroup);
   }
 
   // ---------- 施設（レベルで大きく立派になる） ----------
@@ -469,7 +596,7 @@
       if (world) { world.dispose(); world = null; heroes = {}; sync.key = ''; }
       container = el;
       mats();
-      world = W3.createWorld(el, { dist: 32, az: 0.55, pol: 0.88, fov: 30, minDist: 12, maxDist: 58, bounds: 15, shadowSize: 26, onTap });
+      world = W3.createWorld(el, { dist: 32, az: 0.55, pol: 0.8, fov: 30, minDist: 12, maxDist: 58, bounds: 15, shadowSize: 28, dots: 240, onTap });
       buildGround();
       sync.key = ''; sync.started = false;
       sync();
