@@ -22,6 +22,44 @@
     strategy: { x: 6.6,  z: 8.6 },
   };
   const MEMORIAL = { x: 3.2, z: -4.4 };
+  // 第9版: 暮らし（夜は寝る・朝昼晩に食べる・ベンチに座る・仲間と話す）
+  const BENCHES = [1, 3, 5, 7].map(k => ({ x: Math.sin(k * Math.PI / 4) * 3.25, z: Math.cos(k * Math.PI / 4) * 3.25 }));
+  let hourOverride = null;
+  function clockHour() { if (hourOverride != null) return hourOverride; const d = new Date(); return d.getHours() + d.getMinutes() / 60; }
+  /** いまの時間の決まった暮らし: sleep 寝る / meal 食べる / null ふだん */
+  function routine() {
+    const h = clockHour();
+    if (h >= 23 || h < 6) return 'sleep';
+    if ((h >= 7 && h < 7.67) || (h >= 12 && h < 12.67) || (h >= 19 && h < 19.67)) return 'meal';
+    return null;
+  }
+  // 吹き出し（口調つきの台詞）
+  let bubbleLayer = null;
+  const bubbles = [];
+  const lastSay = {};
+  function voiceLine(id, key) {
+    const def = D.heroById[id];
+    const v = def && def.voice && def.voice[key];
+    if (v && v.length) return v[Math.floor(Math.random() * v.length)];
+    return null;
+  }
+  function say(id, key, force) {
+    if (!bubbleLayer || !heroes[id]) return false;
+    const now = performance.now();
+    if (!force && lastSay[id] && now - lastSay[id] < 7000) return false;
+    const text = voiceLine(id, key);
+    if (!text) return false;
+    lastSay[id] = now;
+    for (const b of bubbles.filter(b => b.id === id)) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
+    const el = document.createElement('div');
+    el.className = 'bubble';
+    el.textContent = text;
+    bubbleLayer.appendChild(el);
+    bubbles.push({ el, id, t: 0, life: 2.6 + text.length * 0.12 });
+    while (bubbles.length > 4) { const b = bubbles.shift(); b.el.remove(); }
+    return true;
+  }
+  const chance = (p) => Math.random() < p;
   const HERO_W = 1.0, HERO_H = 2.0;
 
   let world = null, opts = null, container = null;
@@ -467,6 +505,25 @@
   function spotFor(h, info) {
     const p = PLOTS;
     if (info.quarrel) { const o = heroes[info.quarrel]; if (o) return { x: (h.x + o.x) / 2 + (h.x < o.x ? -0.6 : 0.6), z: (h.z + o.z) / 2 }; }
+    const ids = Object.keys(heroes);
+    const me = Math.max(0, ids.indexOf(h.id));
+    const r = routine();
+    if (r === 'sleep' || info.injured) {         // 宿舎の前で横になる
+      const f = Math.atan2(-p.dorm.x, -p.dorm.z);
+      return { x: p.dorm.x + Math.sin(f) * 2.2 + (me % 3 - 1) * 1.1, z: p.dorm.z + Math.cos(f) * 2.2 + Math.floor(me / 3) * 0.9, act: info.injured ? 'sit' : 'sleep' };
+    }
+    if (r === 'meal') { const b = BENCHES[me % BENCHES.length]; return { x: b.x + (me >= 4 ? 0.5 : 0), z: b.z, act: 'eat' }; }
+    if (info.activity === 'social') {
+      // 話し相手（同じく広場にいる仲間）がいれば、その隣へ
+      const mate = ids.find(id => id !== h.id && heroes[id].info && heroes[id].info.activity === 'social' && (!heroes[id].partner || heroes[id].partner === h.id));
+      if (mate) { h.partner = mate; heroes[mate].partner = h.id; const o = heroes[mate]; const ox = o.tx != null ? o.tx : o.x, oz = o.tz != null ? o.tz : o.z; return { x: ox + 1.2, z: oz + 0.2, act: 'talk' }; }
+      const b = BENCHES[(me + 1) % BENCHES.length];
+      return { x: b.x, z: b.z, act: 'sit' };
+    }
+    if (info.activity === 'rest' && chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, z: b.z, act: 'sit' }; }
+    if (!info.activity || info.activity === 'wander') {
+      if (opts.fallenCount() > 0 && chance(0.12)) return { x: MEMORIAL.x + 0.2, z: MEMORIAL.z + 1.3, act: 'mourn' };
+    }
     switch (info.activity) {
       case 'work': { const w = info.work && p[info.work]; return w && levels[info.work] > 0 ? { x: w.x + rnd(-1.6, 1.6), z: w.z + rnd(-0.5, 2.2), act: 'work' } : null; }
       case 'train': return (levels.training > 0) ? { x: p.training.x + rnd(-2, 2), z: p.training.z + rnd(-0.5, 2.6), act: 'train' } : null;
@@ -519,13 +576,14 @@
       }
       const h = heroes[info.id];
       h.info = info;
-      if (info.activity !== h.act || (info.quarrel && h.act !== 'quarrel')) { h.act = info.quarrel ? 'quarrel' : info.activity; h.wait = 0; h.tx = null; }
+      if (info.activity !== h.act || (info.quarrel && h.act !== 'quarrel')) { if (info.quarrel && h.act !== 'quarrel') setTimeout(() => say(info.id, 'quarrel', true), 300); h.act = info.quarrel ? 'quarrel' : info.activity; h.wait = 0; h.tx = null; }
     }
     sync.started = true;
   }
 
   function update(dt) {
     t += dt;
+    updateBubbles(dt);
     // 次元の門のうず
     if (portalCanvas && Math.floor(t * 12) !== update.pf) {
       update.pf = Math.floor(t * 12);
@@ -551,17 +609,42 @@
       h.moving = false;
       if (h.tx != null) {
         const dx = h.tx - h.x, dz = h.tz - h.z, d = Math.hypot(dx, dz);
-        if (d < 0.08) { h.tx = null; h.wait = info.quarrel ? 1 : rnd(5, 12); h.arrived = h.dest; }
+        if (d < 0.08) {
+          h.tx = null; h.wait = info.quarrel ? 1 : rnd(5, 12); h.arrived = h.dest;
+          if (h.dest === 'sleep' || h.dest === 'eat' || h.dest === 'talk' || h.dest === 'sit') h.wait = rnd(14, 26);
+          const k = { eat: 'eat', train: 'train', work: 'work', sit: 'rest', sleep: 'night' }[h.dest];
+          if (k && chance(h.dest === 'sleep' ? 0.35 : 0.3)) say(h.id, k);
+          if (h.dest === 'talk') h.talkT = rnd(1, 3);
+        }
         else { const sp = Math.min(d, 1.5 * dt); h.x += dx / d * sp; h.z += dz / d * sp; h.moving = true; h.arrived = null; h.dirX = dx; h.dirZ = dz; }
       }
       // 画面での向き（カメラから見て右へ進んでいるか）
       if (h.moving) { const sx = h.dirX * Math.cos(world.cam.az) - h.dirZ * Math.sin(world.cam.az); if (Math.abs(sx) > 0.01) h.face = sx >= 0 ? 1 : -1; }
       if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; const sx = (o.x - h.x) * Math.cos(world.cam.az) - (o.z - h.z) * Math.sin(world.cam.az); h.face = sx >= 0 ? 1 : -1; }
       let pose = 'idle' + (Math.floor(t * 1.6 + h.phase) % 2);
+      const art = S.isArt && S.isArt(h.id);
+      const ap = (name, fallback) => (art ? name : fallback);
       if (h.moving) pose = 'walk' + (Math.floor(t * 8 + h.phase) % 4);
+      else if (h.gesture && h.gesture.t > 0) { h.gesture.t -= dt; pose = h.gesture.kind === 'wave' ? ap('wave' + (Math.floor(t * 4) % 2), 'cast') : ap('cheer', 'cast'); }
+      else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
       else if (h.arrived === 'train') pose = Math.floor(t * 2.5 + h.phase) % 2 ? 'atk1' : 'atk0';
       else if (h.arrived === 'work') pose = Math.floor(t * 1.8 + h.phase) % 2 ? 'atk0' : 'idle0';
-      else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
+      else if (h.arrived === 'sleep') pose = ap('sleep', 'idle1');
+      else if (h.arrived === 'eat') pose = ap(Math.floor(t * 0.9 + h.phase) % 3 === 0 ? 'eat1' : 'eat0', 'idle0');
+      else if (h.arrived === 'sit') pose = ap('sit', 'idle0');
+      else if (h.arrived === 'mourn') pose = ap('kneel', 'hurt');
+      else if (h.arrived === 'talk') {
+        pose = ap(Math.floor(t * 1.3 + h.phase) % 2 ? 'talk1' : 'talk0', 'idle0');
+        const o = h.partner && heroes[h.partner];
+        if (o) { const sx = (o.x - h.x) * Math.cos(world.cam.az) - (o.z - h.z) * Math.sin(world.cam.az); h.face = sx >= 0 ? 1 : -1; }
+        h.talkT = (h.talkT || 0) - dt;
+        if (h.talkT <= 0) { h.talkT = rnd(4, 7); if (!o || o.arrived === 'talk') say(h.id, 'talk'); }
+      }
+      // 歩いている仲間とすれ違ったら、手を振る
+      if (!h.moving && !info.quarrel && (!h.gesture || h.gesture.t <= 0) && h.arrived !== 'sleep' && chance(dt * 0.15)) {
+        const o = Object.values(heroes).find(x => x !== h && x.moving && Math.hypot(x.x - h.x, x.z - h.z) < 3);
+        if (o) { h.gesture = { kind: 'wave', t: 2.2 }; const sx = (o.x - h.x) * Math.cos(world.cam.az) - (o.z - h.z) * Math.sin(world.cam.az); h.face = sx >= 0 ? 1 : -1; }
+      }
       W3.setBillboardCanvas(h.mesh, S.heroCanvasWide(h.id, pose), h.face < 0);
       const shake = info.quarrel ? Math.sin(t * 30) * 0.03 : 0;
       h.mesh.position.set(h.x + shake, 0, h.z);
@@ -572,6 +655,27 @@
       setIcon(h, ik);
       if (h.icon) h.icon.position.set(h.x, HERO_H + 0.5 + Math.sin(t * 3 + h.phase) * 0.06, h.z);
       if (h.selected) h.shadow.material.color.set(0xffe27a); else h.shadow.material.color.set(0xffffff);
+    }
+  }
+
+  /** 吹き出しを英雄の頭の上に動かす。ときどき、だれかがひとりごとを言う */
+  function updateBubbles(dt) {
+    if (!bubbleLayer) return;
+    const rect = container.getBoundingClientRect();
+    for (const b of bubbles.slice()) {
+      b.t += dt;
+      const h = heroes[b.id];
+      if (!h || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
+      const p = world.toScreen(new THREE.Vector3(h.x, HERO_H + 0.35, h.z));
+      b.el.style.transform = `translate(${p.x - rect.left}px, ${p.y - rect.top}px) translate(-50%, -100%)`;
+      b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
+      b.el.hidden = !p.visible;
+    }
+    updateBubbles.idle = (updateBubbles.idle || rnd(8, 16)) - dt;
+    if (updateBubbles.idle <= 0) {
+      updateBubbles.idle = rnd(22, 40);
+      const awake = Object.values(heroes).filter(h => h.arrived !== 'sleep');
+      if (awake.length) { const h = awake[Math.floor(Math.random() * awake.length)]; const hr = clockHour(); say(h.id, hr >= 6 && hr < 9 ? 'morning' : 'idle'); }
     }
   }
 
@@ -596,24 +700,38 @@
       if (world) { world.dispose(); world = null; heroes = {}; sync.key = ''; }
       container = el;
       mats();
-      world = W3.createWorld(el, { dist: 32, az: 0.55, pol: 0.8, fov: 30, minDist: 12, maxDist: 58, bounds: 15, shadowSize: 28, dots: 240, onTap });
+      world = W3.createWorld(el, { dist: 19, az: 0.55, pol: 0.82, fov: 30, minDist: 9, maxDist: 52, bounds: 15, shadowSize: 26, pixel: false, tilt: false, onTap });
       buildGround();
       sync.key = ''; sync.started = false;
       sync();
       world.onFrame = (dt) => update(dt);
       world.setTimeOfDay();
+      bubbleLayer = document.createElement('div');
+      bubbleLayer.className = 'bubble-layer';
+      el.appendChild(bubbleLayer);
       this.start();
     },
     start() { if (world) world.start(); },
     stop() { if (world) world.stop(); },
     refresh() { if (opts && world) sync(); },
     resize() { if (world) world.resize(); },
-    setTime(hour) { if (world) world.setTimeOfDay(hour); },
+    setTime(hour) { hourOverride = hour; if (world) world.setTimeOfDay(hour); for (const h of Object.values(heroes)) { h.tx = null; h.wait = 0; h.arrived = null; } },
+    /** 塔から帰ってきた: 編成の英雄は門の前で（勝てば喜ぶ）、ほかの英雄は出迎えて手を振る */
+    welcomeBack(partyIds, win) {
+      const g = PLOTS.gate;
+      Object.values(heroes).forEach((h, i) => {
+        const inParty = partyIds.includes(h.id);
+        if (inParty) { h.x = g.x + (i % 3 - 1) * 1.1; h.z = g.z + 2.6 + Math.floor(i / 3) * 0.8; h.tx = null; h.arrived = null; h.wait = 3; h.gesture = win ? { kind: 'cheer', t: 2.5 } : null; setTimeout(() => say(h.id, win ? 'victory' : 'defeat', true), 400 + i * 500); }
+        else { h.tx = g.x + (i % 4 - 1.5) * 1.0; h.tz = g.z + 4.6; h.dest = 'welcome'; h.wait = 0; setTimeout(() => { h.gesture = { kind: 'wave', t: 2.6 }; say(h.id, 'wave', true); }, 2600 + i * 300); }
+      });
+    },
+    say(id, key) { return say(id, key, true); },
+    bubbleCount() { return bubbles.length; },
     rotate(d) { if (world) world.rotate(d); },
     zoom(f) { if (world) world.zoom(f); },
     clearSelection() { for (const h of Object.values(heroes)) h.selected = false; },
     follow(id) { const h = heroes[id]; if (h && world) world.cam.follow = () => new THREE.Vector3(h.x, 0, h.z); },
-    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: +h.x.toFixed(2), z: +h.z.toFixed(2), act: h.act, moving: h.moving })); },
+    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: +h.x.toFixed(2), z: +h.z.toFixed(2), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null })); },
     screenPos(id) { const h = heroes[id]; return h && world ? world.toScreen(new THREE.Vector3(h.x, 1.0, h.z)) : null; },
     fortPos() { if (!world) return null; const a = Math.PI * 0.75; return world.toScreen(new THREE.Vector3(Math.sin(a) * WALL_R, 1.4, -Math.cos(a) * WALL_R)); },
     plotPos(key) { const p = key === 'memorial' ? MEMORIAL : PLOTS[key]; return p && world ? world.toScreen(new THREE.Vector3(p.x, key === 'training' ? 0.4 : 1.2, p.z)) : null; },

@@ -7,7 +7,7 @@
   const HG = isNode ? require('./herogen.js') : root.HeroGen;
 
   const SAVE_KEY = 'seikan-tower-save-v1';
-  const VERSION = 7;
+  const VERSION = 8;
 
   function expToNext(lv) { return 30 + 25 * (lv - 1); }
   const isBossFloor = (fi) => (fi + 1) % D.FLOORS_PER_ZONE === 0;
@@ -68,7 +68,13 @@
     const usedNames = D.HEROES.map(h => h.name);
     const used = new Set(usedNames);
     const starters = [];
-    ['warrior', 'priest', 'swordsman'].forEach((cls, i) => {
+    const handmade = D.HANDMADE_ONLY && D.ROSTER.length > 0;
+    if (handmade) {                                  // 第9版: はじめにいるのは、手作りの英雄の最初の1人
+      const def = D.ROSTER[0];
+      heroes[def.id] = newOwned(def.id);
+      heroes[def.id].trust += 10;
+      starters.push(def.id);
+    } else ['warrior', 'priest', 'swordsman'].forEach((cls, i) => {
       const def = registerDef(HG.generate(Math.random, 1, used, i + 1, cls));
       used.add(def.name); usedNames.push(def.name);
       heroDefs[def.id] = def;
@@ -84,7 +90,8 @@
       gold: D.START_GOLD,
       shards: 0,
       heroes,
-      party: starters.concat([null, null]).slice(0, D.PARTY_SIZE),
+      party: starters.concat([null, null, null, null]).slice(0, D.PARTY_SIZE),
+      leader: starters[0],                          // 第9版: パーティーのリーダー
       rows: {},
       tactics: Object.assign({}, D.DEFAULT_TACTICS),
       cleared: 0,
@@ -105,7 +112,7 @@
       // 第5版
       heroDefs,                                     // 自動で作った英雄の定義（id → 定義）
       usedNames,                                    // 一度でも出た名前（同じ英雄は二度と出ない）
-      everSummoned: [],                             // 一度でも出た特別な英雄
+      everSummoned: handmade ? starters.slice() : [],   // 一度でも出た特別な英雄（第9版: 手作りの英雄）
       serial: 4,
       rel,                                          // 英雄どうしの仲（"a|b" → -100〜100）
       quarrels: [],                                 // 喧嘩 [{ id, a, b, at }]
@@ -182,7 +189,8 @@
   /** 保存データを確かめて整える（前の版のデータもここで引き継ぐ） */
   function sanitize(s) {
     const base = newState();
-    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7].includes(s.v)) return base;
+    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7, 8].includes(s.v)) return base;
+    if (D.HANDMADE_ONLY && s.v < 8) return base;      // 第9版: 英雄が手作りだけになったので、前の版の保存データは引き継がない（はじめから）
     const version = s.v;
     // 自動で作った英雄の定義を先に登録する
     const defs = {};
@@ -660,7 +668,21 @@
     },
 
     /** 戦闘に渡す設定（難易度・命令ゲージ） */
-    battleOptions() { return { enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
+    battleOptions() { return { leader: this.leader(), enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
+
+    // ---------- リーダー（第9版） ----------
+    /** パーティーのリーダー（決めていなければ、編成の先頭） */
+    leader() {
+      const s = this.state;
+      const ids = s.party.filter(Boolean);
+      return ids.includes(s.leader) ? s.leader : (ids[0] || null);
+    },
+    setLeader(id) {
+      if (!this.state.party.includes(id)) return false;
+      this.state.leader = id;
+      this.save();
+      return true;
+    },
 
     // ---------- 武器（第7版） ----------
     weaponOf(id) { const h = this.owned(id); return h ? h.weapon : null; },
@@ -1063,7 +1085,9 @@
     ensureSomeone() {
       const s = this.state;
       if (Object.keys(s.heroes).length > 0 || s.gems >= D.GACHA.cost1) return null;
-      const r = this.welcome(this.newHeroDef(1, this.rng));
+      const def = this.newHeroDef(1, this.rng);
+      if (!def) return null;                          // もう誰も来ない
+      const r = this.welcome(def);
       s.party[0] = r.id;
       this.save();
       return r.id;
@@ -1107,6 +1131,10 @@
     /** 新しく英雄を1人作る（特別な英雄は、一度も出ていなければ低い確率で出る） */
     newHeroDef(rarity, rng) {
       const s = this.state;
+      if (D.HANDMADE_ONLY) {                          // まだ一度も出ていない手作りの英雄（いなければ null）
+        const left = D.ROSTER.filter(h => !s.everSummoned.includes(h.id) && !s.heroes[h.id]);
+        return left.length ? left[Math.floor(rng() * left.length)] : null;
+      }
       const specials = D.HEROES.filter(h => h.rarity === rarity && !s.everSummoned.includes(h.id) && !s.heroes[h.id]);
       if (specials.length && rng() < 0.12) return specials[Math.floor(rng() * specials.length)];
       const def = HG.generate(rng, rarity, new Set(s.usedNames), s.serial++);
@@ -1130,6 +1158,32 @@
       return { id, isNew: false, shards };
     },
 
+    /** 新しい英雄がいないときに召喚で出るもの（武器・物資・星のかけら） */
+    gachaMaterial(rng) {
+      const s = this.state, G = D.GACHA_MATERIAL;
+      const r = rng();
+      const k = 1 + s.cleared / 30;
+      if (r < G.weapon) {
+        const item = this.addWeaponItem(E.makeLoot(Math.max(0, s.cleared - 1), rng, rng() < G.rare));
+        return { material: 'weapon', item, name: E.weaponName(item) };
+      }
+      if (r < G.weapon + G.res) {
+        const keys = Object.keys(G.res_amount);
+        const key = keys[Math.floor(rng() * keys.length)];
+        const [lo, hi] = G.res_amount[key];
+        const got = Math.round(this.addRes(key, Math.round((lo + rng() * (hi - lo)) * k)));
+        if (got > 0) return { material: 'res', res: key, amount: got };   // 倉庫がいっぱいなら、代わりに星のかけら
+      }
+      const [lo, hi] = G.shards_amount;
+      const n = Math.round((lo + rng() * (hi - lo)) * k);
+      s.shards += n;
+      return { material: 'shards', amount: n };
+    },
+    /** まだ出ていない手作りの英雄の数 */
+    unsummonedCount() { return D.ROSTER.filter(h => !this.state.everSummoned.includes(h.id) && !this.state.heroes[h.id]).length; },
+    /** 英雄が一人もおらず、もう誰も来ない（世界は滅びた） */
+    worldLost() { return D.HANDMADE_ONLY && Object.keys(this.state.heroes).length === 0 && this.unsummonedCount() === 0; },
+
     pull(n, rng) {
       rng = rng || this.rng;
       const cost = n === 10 ? D.GACHA.cost10 : D.GACHA.cost1 * n;
@@ -1137,6 +1191,16 @@
       if (s.gems < cost) return null;
       s.gems -= cost;
       const results = [];
+      if (D.HANDMADE_ONLY) {
+        for (let i = 0; i < n; i++) {
+          const def = this.newHeroDef(3, rng);
+          results.push(def ? this.welcome(def) : this.gachaMaterial(rng));
+        }
+        s.stats.pulls += n;
+        for (const r of results) if (r.isNew && s.party.includes(null) && !s.party.includes(r.id)) s.party[s.party.indexOf(null)] = r.id;
+        this.save();
+        return results;
+      }
       for (let i = 0; i < n; i++) {
         const lastOfTen = n === 10 && i === n - 1 && !results.some(r => r.rarity >= 2);
         const rarity = this.rollRarity(rng, lastOfTen);

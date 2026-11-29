@@ -256,6 +256,9 @@
     this.events = [];
     this.proposal = null; this.proposed = {}; this.trustDelta = {}; this.betrayals = [];
     this.loot = [];                       // 塔で拾った武器
+    this.leaderId = opts.leader || null;  // 第9版: リーダー（英雄の id）
+    this.plan = 'together';               // リーダーの指示: together まとまって / split 二手に / scout 偵察 / hold 守りを固める
+    this.leaderDown = false;
     this.summary = { deaths: 0, healed: 0, skills: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
     const map = this.map = makeMap(opts.floorIndex, opts.seed || 1);
@@ -857,11 +860,39 @@
     u.action = 'attack';
   };
 
-  /** 隊列の先頭（生きている英雄のうち、編成の最初の人） */
-  P.leader = function () { return this.aliveHeroes()[0] || null; };
+  /** 隊のリーダー（決めた英雄。倒れたら、信頼度のいちばん高い英雄が代わる） */
+  P.leader = function () {
+    const alive = this.aliveHeroes();
+    if (!alive.length) return null;
+    const chosen = alive.find(h => h.heroId === this.leaderId);
+    if (chosen) return chosen;
+    return alive.slice().sort((a, b) => b.trust - a.trust)[0];
+  };
+  /** リーダーの指示を変える（二手に分かれる・偵察を出すなど） */
+  P.setPlan = function (plan) {
+    const L = this.leader();
+    if (!L || !['together', 'split', 'scout', 'hold'].includes(plan)) return false;
+    const others = this.aliveHeroes().filter(h => h !== L);
+    if ((plan === 'split' || plan === 'scout') && !others.length) return false;
+    this.plan = plan;
+    for (const h of this.heroes) h.group = 'A';
+    if (plan === 'split') others.forEach((h, i) => { h.group = i % 2 ? 'A' : 'B'; });
+    if (plan === 'scout') others.slice().sort((a, b) => b.spd - a.spd)[0].group = 'S';
+    const msg = { together: 'まとまって進む', split: '二手に分かれて探す', scout: `${(others.find(h => h.group === 'S') || {}).name || ''}を偵察に出す`, hold: '守りを固めて待つ' }[plan];
+    this.note(`${L.name}が指示を出した —— ${msg}`, 'order', L);
+    this.emit({ type: 'plan', plan, leader: L.id });
+    return true;
+  };
+  /** その英雄がついて行く人（自分の組の先頭） */
+  P.groupLeader = function (u) {
+    const L = this.leader();
+    if (!L || this.plan === 'together' || this.plan === 'hold' || (u.group || 'A') === 'A') return L;
+    const mates = this.aliveHeroes().filter(h => h.group === u.group);
+    return mates[0] || L;
+  };
   /** 先頭のうしろの、自分の場所 */
   P.slotOf = function (u, leader) {
-    const others = this.aliveHeroes().filter(h => h !== leader);
+    const others = this.aliveHeroes().filter(h => h !== leader && this.groupLeader(h) === leader);
     const k = Math.max(0, others.indexOf(u));
     const back = 1.3 + Math.floor(k / 2) * 1.1, side = (k % 2 ? 0.9 : -0.9);
     const x = leader.x - leader.dirX * back - leader.dirY * side, y = leader.y - leader.dirY * back + leader.dirX * side;
@@ -908,9 +939,32 @@
       else this.note(`${u.name}が${this.npc.name}を見つけた。出口まで連れて行こう`, 'mission', u);
     }
     if (m.kind === 'explore' && !m.exitFound && this.dist(u, this.map.exit) < 3) { m.exitFound = true; this.note(`${u.name}が隠された出口を見つけた`, 'mission', u); }
-    // 先頭以外は、先頭のうしろについて歩く（いっしょに探索する）
-    if (leader && leader !== u) {
-      const slot = this.slotOf(u, leader);
+    // リーダーが倒れたら、隊が動揺する（一度だけ）
+    if (this.leaderId && !this.leaderDown && !this.heroes.some(h => h.alive && h.heroId === this.leaderId) && this.heroes.some(h => h.heroId === this.leaderId)) {
+      this.leaderDown = true;
+      for (const h of this.aliveHeroes()) if (this.rng() < 0.5) this.inflict(h, 'fear');
+      if (leader) this.note(`リーダーが倒れ、隊が動揺している。${leader.name}が代わりに隊を率いる`, 'warn', leader);
+      if (this.plan !== 'together') this.setPlan('together');
+    }
+    // 任務がわかったら、分かれていた組は合流する
+    if ((this.plan === 'split' || this.plan === 'scout') && (m.revealed || m.exitOpen) && u === leader) {
+      this.plan = 'together';
+      for (const h of this.heroes) h.group = 'A';
+      this.note(`${leader.name}が仲間を呼び戻した。合流して進む`, 'order', leader);
+      this.emit({ type: 'plan', plan: 'together', leader: leader.id });
+    }
+    // 守りを固める: その場で構えて待つ
+    if (this.plan === 'hold') {
+      const L = leader;
+      if (L && L !== u && this.dist(u, L) > 2.2) { u.action = 'follow'; u.pace = 0.9; this.moveToward(u, L.x, L.y, dt, 1.2); return; }
+      u.action = 'guard';
+      return;
+    }
+    const myLead = this.groupLeader(u);
+    // 先頭以外は、自分の組の先頭のうしろについて歩く（いっしょに探索する）
+    if (myLead && myLead !== u) {
+      const slot = this.slotOf(u, myLead);
+      const leader = myLead;
       const d = this.dist(u, slot);
       u.action = 'follow';
       if (d < 0.5) { u.face = leader.face; return; }
@@ -930,23 +984,27 @@
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
     if (!goal && !m.exitOpen) goal = nearest(this.caches.filter(r => !r.taken && known(r)));
     if (!goal && !m.exitOpen && m.revealed && m.kind === 'survive') { u.action = 'guard'; return; }
+    // 別の組の先頭（二手に分かれた・偵察）は、本隊から離れた場所を探す
+    const sub = leader && u !== leader;
+    if (sub && !m.exitOpen) goal = this.frontier(u, leader);
     if (!goal) goal = this.frontier(u);
     if (!goal) { u.action = 'wait'; return; }
-    // 遅れている仲間を待つ
-    if (this.aliveHeroes().some(h => h !== u && this.dist(h, u) > 5.5 && h.action !== 'flee')) { u.action = 'wait'; return; }
+    // 遅れている仲間（同じ組）を待つ
+    if (this.aliveHeroes().some(h => h !== u && this.groupLeader(h) === u && this.dist(h, u) > 5.5 && h.action !== 'flee')) { u.action = 'wait'; return; }
     u.action = 'explore';
     u.pace = 0.7;
     this.moveToward(u, goal.x, goal.y, dt, 0.6);
   };
 
   /** まだ見ていない場所のうち近いところ */
-  P.frontier = function (u) {
-    if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0) return u.explore;
+  P.frontier = function (u, avoid) {
+    if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0 && (!avoid || Math.hypot(u.explore.x - avoid.x, u.explore.y - avoid.y) > 6)) return u.explore;
     const { w, h, tiles } = this.map;
     let best = null, bd = Infinity;
     for (let i = 0; i < 160; i++) {
       const x = 1 + Math.floor(this.rng() * (w - 2)), y = 1 + Math.floor(this.rng() * (h - 2));
       if (this.explored[y * w + x] || !passable(tiles[y * w + x]) || this.map.dist[y * w + x] < 0) continue;
+      if (avoid && Math.hypot(x - avoid.x, y - avoid.y) < 8) continue;       // 本隊から離れたところ
       const d = Math.hypot(x - u.x, y - u.y);
       if (d < bd) { bd = d; best = { x, y }; }
     }

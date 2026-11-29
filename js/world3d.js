@@ -194,6 +194,7 @@
     // 後から加える効果（光のにじみ・ミニチュア風のぼかし・周辺の暗さ）
     let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null;
     const pixel = opts.pixel !== false && THREE.Pass && THREE.FullScreenQuad && THREE.DepthTexture;
+    if (!pixel) camera.layers.enableAll();          // ドットにしないときは、英雄の層も景色と一緒に描く
     if (opts.post !== false && THREE.EffectComposer) {
       composer = new THREE.EffectComposer(renderer);
       if (pixel) { pixelPass = new PixelRenderPass(scene, camera, opts.dots); composer.addPass(pixelPass); }
@@ -207,7 +208,7 @@
         composer.addPass(hTilt); composer.addPass(vTilt);
       }
       const vig = new THREE.ShaderPass(THREE.VignetteShader);
-      vig.uniforms.offset.value = 0.95; vig.uniforms.darkness.value = 1.15;
+      vig.uniforms.offset.value = 0.95; vig.uniforms.darkness.value = 0.75;
       composer.addPass(vig);
     }
 

@@ -459,3 +459,20 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
   .mvp { margin: 4px auto; padding: 4px 12px; }
   .mvp img.px { width: 24px; height: 48px; }
 }
+
+/* 第9版: 吹き出し（英雄の台詞） */
+.bubble-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 3; }
+.bubble { position: absolute; left: 0; top: 0; max-width: 220px; padding: 6px 10px; border-radius: 12px; background: rgba(250, 250, 255, .94); color: #1a1830; font-size: 13px; font-weight: 700; line-height: 1.35; white-space: pre-wrap; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); transition: opacity .2s; }
+.bubble::after { content: ""; position: absolute; left: 50%; bottom: -7px; margin-left: -6px; border: 6px solid transparent; border-top-color: rgba(250, 250, 255, .94); border-bottom: 0; }
+.bubble.lead { background: rgba(255, 244, 210, .96); }
+.bubble.lead::after { border-top-color: rgba(255, 244, 210, .96); }
+.leadbtn { min-width: 30px; height: 26px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); font-size: 14px; opacity: .45; }
+.leadbtn.on { opacity: 1; border-color: var(--gold); background: rgba(255, 210, 90, .16); }
+.px.body.art { width: 128px; height: 128px; }
+.mat-card .mat { font-size: 40px; display: block; line-height: 64px; }
+.tag.mt { background: rgba(111, 227, 255, .2); color: #bff2ff; }
+.pull-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.pull-grid.one { grid-template-columns: minmax(0, 160px); }
+.mat-card .pn { font-size: 10px; line-height: 1.25; word-break: break-all; }
+.mat-card .wicon.big { width: 48px; height: 48px; }
+.mat-card .mat { font-size: 30px; line-height: 48px; }

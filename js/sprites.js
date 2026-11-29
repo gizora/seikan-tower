@@ -440,27 +440,53 @@
 
   // ---------- Blender で作った武器の絵（js/weapon_art.js）を重ねる ----------
   const ART = root.WEAPON_ART || null;
-  const artImg = {};
+  const HART = root.HERO_ART || {};          // 第9版: VRoid で作った英雄の絵（js/hero_art.js）
+  const artImg = {}, bigImg = {}, heroImg = {};
   let artReady = false, iconImg = null, weaponSource = null;
   function loadArt(onReady) {
-    if (!ART || typeof Image === 'undefined') return;
-    const list = Object.entries(ART.img);
-    let n = list.length + 1;
+    if (typeof Image === 'undefined') return;
+    const jobs = [];
+    const img = (src, store, key) => { const im = new Image(); jobs.push(im); im.src = src; if (store) store[key] = im; return im; };
+    if (ART) {
+      for (const [t, src] of Object.entries(ART.img)) img(src, artImg, t);
+      if (ART.big) for (const [t, src] of Object.entries(ART.big.img)) img(src, bigImg, t);
+      iconImg = img(ART.icons);
+    }
+    for (const [id, a] of Object.entries(HART)) { heroImg[id] = { sheet: img(a.sheet), face: img(a.face) }; }
+    let n = jobs.length;
+    if (!n) return;
     const done = () => { if (--n === 0) { artReady = true; onReady(); } };
-    for (const [t, src] of list) { const im = new Image(); im.onload = done; im.onerror = done; im.src = src; artImg[t] = im; }
-    iconImg = new Image(); iconImg.onload = done; iconImg.onerror = done; iconImg.src = ART.icons;
+    for (const im of jobs) { if (im.complete && im.naturalWidth) done(); else { im.onload = done; im.onerror = done; } }
+  }
+  // 手作りの英雄: くつろいでいるポーズでは武器を持たない
+  const NO_WEAPON_POSES = new Set(['sit', 'eat0', 'eat1', 'sleep', 'wave0', 'wave1', 'cheer', 'talk0', 'talk1', 'fallen']);
+  /** 手作りの英雄の1枚（F×F）。武器は手の位置に大きい武器の絵を重ねる */
+  function artCanvas(def, pose, w) {
+    const A = HART[def.art], I = heroImg[def.art];
+    const F = A.frame;
+    const c = document.createElement('canvas');
+    c.width = c.height = F;
+    if (!I || !artReady) return c;
+    const i = Math.max(0, A.poses.indexOf(pose) >= 0 ? A.poses.indexOf(pose) : A.poses.indexOf(pose.replace(/\d$/, '0')));
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(I.sheet, i * F, 0, F, F, 0, 0, F, F);
+    const name = A.poses[i];
+    if (w && ART && ART.big && !NO_WEAPON_POSES.has(name)) drawWeapon(c, A.grips[name], w, name, ART.big, bigImg);
+    return c;
   }
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
-  function drawWeapon(c, g, w, pose) {
-    const meta = ART.meta, CELL = meta.cell;
+  function drawWeapon(c, g, w, pose, set, imgs) {
+    set = set || ART; imgs = imgs || artImg;
+    const meta = set.meta, CELL = meta.cell;
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
     const put = (type, x, y, deg) => {
       const T = meta.types[type];
-      if (!T || !artImg[type]) return;
+      if (!T || !imgs[type]) return;
       const n = T.angles;
       const ai = n > 1 ? Math.round((((deg % 360) + 360) % 360) / (360 / n)) % n : 0;
-      ctx.drawImage(artImg[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
+      ctx.drawImage(imgs[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
     };
     switch (w.type) {
       case 'sword': case 'greatsword': case 'axe': put(w.type, g.x, g.y, g.a); break;
@@ -569,6 +595,7 @@
     heroCanvas(id, pose) {
       pose = pose || 'idle0';
       if (typeof pose === 'number') pose = pose ? 'walk0' : 'idle0';
+      if (D.heroById[id] && D.heroById[id].art && HART[D.heroById[id].art]) return this.heroCanvasWide(id, pose);
       if (!weaponSource) {                         // 武器の持ち主がわからないときは、見た目の武器をコードで描く
         const k0 = 'h:' + id + ':' + pose;
         if (!cache[k0]) cache[k0] = toCanvas(heroGrid(D.heroById[id].look, pose));
@@ -589,6 +616,8 @@
       pose = pose || 'idle0';
       const w = weaponSource ? weaponSource(id) : null;
       const k = 'hw:' + id + ':' + pose + ':' + (w ? w.type + w.tier : '-') + (artReady ? '' : '?');
+      const def = D.heroById[id];
+      if (def && def.art && HART[def.art]) { if (!cache[k]) cache[k] = artCanvas(def, pose, w); return cache[k]; }
       if (!cache[k]) {
         const grid = heroGrid(D.heroById[id].look, pose, { noWeapon: !!weaponSource });
         const c = document.createElement('canvas');
@@ -633,6 +662,18 @@
     },
     faceCanvas(id) {
       const k = 'f:' + id;
+      const def = D.heroById[id];
+      if (def && def.art && HART[def.art]) {
+        const kk = k + (artReady ? '' : '?');
+        if (!cache[kk]) {
+          const A = HART[def.art];
+          const c = document.createElement('canvas');
+          c.width = c.height = A.faceSize || 40;
+          if (artReady && heroImg[def.art]) { const g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(heroImg[def.art].face, 0, 0); }
+          cache[kk] = c;
+        }
+        return cache[kk];
+      }
       if (!cache[k]) cache[k] = toCanvas(faceGrid(D.heroById[id].look));
       return cache[k];
     },
@@ -658,7 +699,14 @@
     faceUrl(id, scale) { return this.url(this.faceCanvas(id), scale || 3); },
     enemyUrl(key, scale) { return this.url(this.enemyCanvas(key), scale || 4); },
     /** 全身の <img>。alt は空（名前は別に書くため） */
-    heroImg(id, cls) { return `<img class="px body ${cls || ''}" src="${this.heroUrl(id)}" alt="" width="${HW * 2}" height="${HH * 2}">`; },
+    heroImg(id, cls) {
+      const def = D.heroById[id];
+      if (def && def.art && HART[def.art]) return `<img class="px body art ${cls || ''}" src="${this.url(this.heroCanvas(id, 'idle0'), 2)}" alt="" width="${HH * 2}" height="${HH * 2}">`;
+      return `<img class="px body ${cls || ''}" src="${this.heroUrl(id)}" alt="" width="${HW * 2}" height="${HH * 2}">`;
+    },
+    /** 手作りの英雄（VRoid の絵）か */
+    isArt(id) { const def = D.heroById[id]; return !!(def && def.art && HART[def.art]); },
+    artPoses(id) { const def = D.heroById[id]; return def && HART[def.art] ? HART[def.art].poses : []; },
     faceImg(id, cls) { return `<img class="px facei ${cls || ''}" src="${this.faceUrl(id)}" alt="" width="40" height="40">`; },
     enemyImg(key, cls) {
       const human = D.ENEMIES[key].sprite === 'human';
@@ -671,5 +719,5 @@
 
   root.Sprites = Sprites;
   // 武器の絵を読み込んだら、英雄の絵を描き直す（待機室と塔の中は毎回 heroCanvas を呼ぶので、すぐ反映される）
-  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:')) delete cache[k]; Sprites.version++; });
+  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:') || k.startsWith('f:') || k.startsWith('u:')) delete cache[k]; Sprites.version++; });
 })(window);

@@ -264,7 +264,7 @@
     }
     g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(c);
-    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter; t.generateMipmaps = true;
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;   // なめらかに（第9版）
     if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding;
     t.repeat.set(W / CW, H / CH);
     t.offset.set(0, 1 - H / CH);

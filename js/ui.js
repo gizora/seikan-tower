@@ -133,7 +133,18 @@
     else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="fort"><span>📦 物資がいっぱい。城壁を広げるとたくさんためられる</span></button>');
     $('#notices').innerHTML = list.join('');
   }
-  function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); }
+  function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); checkWorldLost(); }
+  /** 英雄が一人もおらず、もう誰も来ない → 世界は滅びた（はじめからやり直す） */
+  function checkWorldLost() {
+    if (!Game.worldLost() || !$('#modal').hidden && $('#modal').querySelector('[data-action=new-world]')) return;
+    setTimeout(() => {
+      if (!Game.worldLost() || !$('#expedition').hidden) return;
+      openModal(`<h2 id="modal-title" class="center">世界は滅びた</h2>
+        <p class="center">英雄たちは、もう誰もいない。${esc(S().base.name)}の灯りは消えた。</p>
+        <p class="muted center">新しい世界で、はじめからやり直す。</p>
+        <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="new-world">はじめから</button></div>`, { focus: '[data-action="new-world"]' });
+    }, 1500);
+  }
 
   // 喧嘩の仲裁
   function quarrelModal(qid) {
@@ -389,9 +400,9 @@
           <button type="button" class="btn" data-action="pull" data-n="1" ${s.gems < D.GACHA.cost1 ? 'disabled' : ''}>1回<small>💎${D.GACHA.cost1}</small></button>
           <button type="button" class="btn btn-gold" data-action="pull" data-n="10" ${s.gems < D.GACHA.cost10 ? 'disabled' : ''}>10回<small>💎${num(D.GACHA.cost10)}</small></button>
         </div>
-        <p class="gacha-info">★3 ${Math.round(r[3] * 100)}%・天井まで ${Game.pityLeft()}・宿舎 ${Object.keys(s.heroes).length}/${Game.dormCap()}</p>
+        <p class="gacha-info">${D.HANDMADE_ONLY ? `まだ会っていない英雄 ${Game.unsummonedCount()}人` : `★3 ${Math.round(r[3] * 100)}%・天井まで ${Game.pityLeft()}`}・宿舎 ${Object.keys(s.heroes).length}/${Game.dormCap()}</p>
       </div>
-      <p class="muted">呼ばれるのは、記憶をなくした${esc(s.base.name)}の人々。同じ英雄は二度と現れない。</p>
+      <p class="muted">呼ばれるのは、記憶をなくした${esc(s.base.name)}の人々。同じ英雄は二度と現れない。${D.HANDMADE_ONLY ? '新しい英雄がいないときは、武器や物資が届く。' : ''}</p>
       ${Game.roomLeft() <= 0 ? '<p class="note">宿舎がいっぱい（新しい英雄は帰ってしまう）</p>' : ''}${close}`, { back: () => buildingModal('gate') });
   }
   function doPull(n) {
@@ -399,8 +410,13 @@
     if (!res) { toast('召喚石が足りません'); return; }
     renderWallet();
     Room.refresh();
-    const best = Math.max(...res.map(r => r.rarity));
+    const best = Math.max(...res.map(r => r.rarity || 0));
     const cards = res.map((r, i) => {
+      if (r.material) {
+        const body = r.material === 'weapon' ? SP.weaponImg(r.item, 'big') : r.material === 'res' ? `<span class="mat">${D.RESOURCES[r.res].icon}</span>` : '<span class="mat">✦</span>';
+        const name = r.material === 'weapon' ? r.name : r.material === 'res' ? `${D.RESOURCES[r.res].name} +${num(r.amount)}` : `星のかけら +${num(r.amount)}`;
+        return `<div class="pull-card mat-card ${r.material === 'weapon' && r.item.name ? 'r3' : 'r1'}" style="animation-delay:${i * 0.1}s"><span class="tag mt">${r.material === 'weapon' ? '武器' : '物資'}</span><span class="pe">${body}</span><span class="pn">${esc(name)}</span></div>`;
+      }
       const tag = r.isNew ? (D.heroById[r.id] && D.heroById[r.id].special ? '<span class="tag sp">特別</span>' : '<span class="tag">NEW</span>') : `<span class="tag aw">帰還 ✦${r.shards}</span>`;
       return `<div class="pull-card r${r.rarity} ${r.isNew ? '' : 'gone'}" style="animation-delay:${i * 0.1}s">${tag}<span class="pe">${r.isNew ? SP.heroImg(r.id) : '<span class="ghost">?</span>'}</span><span class="pn">${esc(r.name)}</span><span class="ps">${'★'.repeat(r.rarity)}</span></div>`;
     }).join('');
@@ -408,7 +424,8 @@
     openModal(`
       <h2 id="modal-title" class="center">${best === 3 ? '✨ ★3' : '召喚'}</h2>
       <div class="pull-grid ${n === 1 ? 'one' : ''}">${cards}</div>
-      ${res.some(r => !r.isNew) ? '<p class="note">宿舎がいっぱいで、何人かは門の向こうへ帰っていった（二度と会えない）</p>' : ''}
+      ${res.some(r => r.material) && D.HANDMADE_ONLY ? '<p class="muted center">新しい英雄はいなかった。代わりに武器や物資が届いた</p>' : ''}
+      ${res.some(r => !r.isNew && !r.material) ? '<p class="note">宿舎がいっぱいで、何人かは門の向こうへ帰っていった（二度と会えない）</p>' : ''}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close">閉じる</button>
         <button type="button" class="btn btn-gold" data-action="pull" data-n="${n}" ${again ? '' : 'disabled'}>もう一度</button>
@@ -573,14 +590,17 @@
     const slots = s.party.map((id, i) => {
       if (!id) return `<div class="slot">${faceHTML(null)}</div>`;
       const row = Game.rowOf(id);
+      const lead = Game.leader() === id;
       return `<div class="slot"><button type="button" class="face r${Game.owned(id).star} ${Game.isInjured(id) ? 'inj' : ''}" data-action="slot-remove" data-i="${i}" aria-label="${esc(nameOf(id))}を外す">${SP.faceImg(id)}</button>
-        <button type="button" class="rowbtn ${row}" data-action="row" data-id="${id}" aria-label="${esc(nameOf(id))}: ${row === 'front' ? '前衛' : '後衛'}">${row === 'front' ? '前' : '後'}</button></div>`;
+        <button type="button" class="rowbtn ${row}" data-action="row" data-id="${id}" aria-label="${esc(nameOf(id))}: ${row === 'front' ? '前衛' : '後衛'}">${row === 'front' ? '前' : '後'}</button>
+        <button type="button" class="leadbtn ${lead ? 'on' : ''}" data-action="leader" data-id="${id}" aria-pressed="${lead}" aria-label="${esc(nameOf(id))}をリーダーにする">👑</button></div>`;
     }).join('');
     const pots = Object.entries(D.POTIONS).filter(([k]) => s.potions[k] > 0).map(([k, d]) => `${d.icon}${s.potions[k]}`);
     const bad = Game.badPairs().filter(b => s.party.includes(b.a) && s.party.includes(b.b) && b.rel <= D.QUARREL.betrayLine);
     openModal(`
       <h2 id="modal-title">📜 編成 <span class="muted">⚔ ${num(Game.partyPower())}</span></h2>
       <div class="slots">${slots}</div>
+      ${Game.leader() ? `<p class="muted">👑 リーダー: <b>${esc(nameOf(Game.leader()))}</b>（${esc(D.PERSONALITIES[D.heroById[Game.leader()].pers].name)}）。先頭を歩き、塔の中で仲間に指示を出す（まとまって進む・二手に分かれる・偵察を出す・守りを固める）</p>` : ''}
       ${bad.length ? `<p class="note">⚠ ${bad.map(b => `${esc(nameOf(b.a))}と${esc(nameOf(b.b))}`).join('、')}はとても仲が悪い（裏切りに注意）</p>` : ''}
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="auto-party">おまかせ</button></div>
       ${pots.length ? `<p class="muted">持っていく薬 ${pots.join(' ')}</p>` : ''}
@@ -649,7 +669,10 @@
     stop() {
       cancelAnimationFrame(this.raf);
       Field.stop();
+      const back = this.partyIds ? this.partyIds.filter(id => S().heroes[id]) : [];
+      const won = !!this.lastWin;
       this.ex = null;
+      setTimeout(() => { if (back.length || Object.keys(S().heroes).length) Room.welcomeBack(back, won); }, 300);
       this.closeCmd();
       $('#expedition').hidden = true;
       $('#scene').hidden = false;
@@ -723,6 +746,26 @@
       g.setAttribute('aria-label', ready ? '命令できる' : '命令の準備中');
     },
     updateSpeed() { $('#x-speed').textContent = '×' + S().speed; },
+    planMenu() {
+      const x = this.ex;
+      if (!x) return;
+      const L = x.leader();
+      const many = x.aliveHeroes().length > 1;
+      const P = [['together', '🧭 まとまって進む', '全員で同じ道を探す'], ['split', '🔀 二手に分かれる', '別の組が本隊から離れた場所を探す。任務がわかったら合流'], ['scout', '👁 偵察を出す', 'いちばん速い仲間が先に行って探す'], ['hold', '🛡 守りを固める', 'その場で構えて待つ']];
+      this.cmd = null;
+      const box = $('#x-cmd');
+      box.innerHTML = `<div class="cmd-head">👑 ${esc(L ? L.name : '')}の指示 <span class="muted">いま: ${esc((P.find(p => p[0] === x.plan) || P[0])[1])}</span></div>
+        <div class="cmd-btns">${P.map(([k, n, d]) => `<button type="button" class="btn btn-small ${x.plan === k ? 'btn-gold' : ''}" data-action="plan-set" data-plan="${k}" title="${esc(d)}" ${!many && (k === 'split' || k === 'scout') ? 'disabled' : ''}>${n}</button>`).join('')}</div>
+        ${many ? '' : '<p class="muted">仲間がいないので、分かれられない</p>'}<button type="button" class="btn btn-small" data-action="x-cancel">閉じる</button>`;
+      box.hidden = false;
+    },
+    setPlan(plan) {
+      if (!this.ex) return;
+      if (!this.ex.setPlan(plan)) { toast('いまは、その指示は出せない'); return; }
+      Field.events(this.ex.events.splice(0));
+      $('#x-cmd').hidden = true;
+      this.updateTop();
+    },
     updateOrderMode() { $('#x-order').classList.toggle('on', this.orderMode); $('#x-order').setAttribute('aria-pressed', String(this.orderMode)); $('#expedition').classList.toggle('order-mode', this.orderMode); },
 
     // 英雄の一覧（誰が何をしているか）
@@ -839,6 +882,7 @@
     },
 
     showResult(e) {
+      this.lastWin = !!e.win;
       const x = this.ex;
       const win = e.win;
       const daily = this.daily;
@@ -947,6 +991,7 @@
         <li>🏰 建物や英雄をタップ（次元の門 → 塔・召喚）</li>
         <li>👆 ドラッグで見回す・ピンチで寄る</li>
         <li>⏳ 待機室の時間は現実と同じ。英雄は勝手に訓練し、喧嘩もする。仲裁はマスターの役目</li>
+        <li>👑 編成でリーダーを決める。リーダーは塔の中で仲間に指示を出し、二手に分かれて探すこともできる</li>
         <li>🗡️ 英雄は素手で呼ばれる。英雄をタップして、はじめの武器（無料）を受け取ろう。武器は武器倉庫で作れて、塔でも拾える</li>
         <li>🗼 塔の中は英雄まかせ。一緒に探索し、手掛かりを調べると任務がわかる。英雄をタップで命令</li>
         <li>📦 畑・石切り場・鉱山で物資を作る。城壁を広げて陣地を大きくする</li>
@@ -1027,6 +1072,10 @@
       }
       case 'brew': { const r = Game.brew(el.dataset.key); if (!r.ok) { toast(r.reason === 'cap' ? 'これ以上持てない' : lackText(r.reason)); break; } renderWallet(); buildingModal('alchemy'); break; }
       case 'equip': equipModal(id, el.dataset.kind); break;
+      case 'leader': if (Game.setLeader(id)) { toast(`${nameOf(id)}をリーダーにした`); Room.say && Room.say(id, 'start'); } partyModal(); break;
+      case 'x-plan': EX.planMenu(); break;
+      case 'plan-set': EX.setPlan(el.dataset.plan); break;
+      case 'new-world': { try { localStorage.removeItem('seikan-tower-save-v1'); } catch (e) { /* 保存できない環境 */ } location.reload(); break; }
       case 'weapon': weaponModal(id); break;
       case 'armory-type': armorySel = el.dataset.type; buildingModal('armory'); break;
       case 'starter': {

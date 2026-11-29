@@ -67,6 +67,47 @@
    *   hat 帽子・フードの色 / gem 宝石の色 / beard ひげの色 / cape マントの色 / scarf えりまきの色 / metal 金属の色
    * land は故郷（この世界の地方）、memories は★2〜★5 に昇級したときに思い出す記憶。
    */
+  // ---------- 第9版: 召喚で出るのは、VRoid で作った手作りの英雄だけ（ROSTER） ----------
+  // art: js/hero_art.js の絵（Blender で VRoid のキャラを書き出したもの）
+  // voice: 吹き出しの台詞（口調）。場面ごとに、そのときどれか1つを言う
+  const ROSTER = [
+    { id: 'shiel', name: 'シエル', title: '銀の影', cls: 'swordsman', rarity: 3, special: true, handmade: true, art: 'shiel',
+      pers: 'careful', land: 'nox',
+      profile: 'クールで無口。必要なことしか言わない。仲間をよく見ていて、危ないときは黙って前に出る。甘いものには少し弱い。',
+      tone: '一人称は「私」。短く言い切る（「……行く」「問題ない」）。',
+      skill: { name: '影縫い', type: 'single', mult: 2.7, cd: 4, sure: true, desc: '影から踏み込む、必ず当たる重い一撃' }, line: '……終わり。',
+      look: { skin: '#f6e2d8', hair: '#d8d8de', style: 'bob', eye: '#5a5a6a', top: 'coat', c1: '#1e1e26', c2: '#8a8a96', pants: '#3a3a44', boots: '#2a2a32', weapon: 'sword', gear: [], build: 'slim', h: 0 },
+      voice: {
+        hello: ['……シエル。剣なら、使える。', '呼んだのは、あなた？ ……そう。'],
+        idle: ['……静か。', '風が、変わった。', '……何か用？', '見てるだけ。気にしないで。'],
+        morning: ['……おはよう。', '朝は、苦手。'],
+        night: ['……もう寝る。', '見張りは、私がやる。……少しだけ。'],
+        eat: ['……おいしい。', '甘いのは、ある？', '……おかわり。'],
+        train: ['……もう一回。', '遅い。今の私は、遅い。'],
+        work: ['これくらい、問題ない。', '……運ぶ。'],
+        talk: ['……そう。', '悪くない。', 'あなたは、よくしゃべる。', '……覚えておく。'],
+        rest: ['少し、休む。'],
+        wave: ['……おかえり。', '無事なら、それでいい。'],
+        quarrel: ['……下がって。', '言いたいことは、それだけ？'],
+        start: ['……行く。ついてきて。', '前は私が見る。', '離れないで。'],
+        clue: ['……これ。見て。', 'ここに、何かある。'],
+        enemy: ['来る。', '……数が多い。気をつけて。'],
+        hurt: ['……っ。まだ、平気。', '問題ない。……少しだけ、痛い。'],
+        allyDown: ['……！ 待って……！', '……許さない。'],
+        victory: ['……終わり。', '問題ない。帰ろう。'],
+        defeat: ['……ごめん。', '次は、負けない。'],
+        levelup: ['……少し、強くなった。'],
+        weapon: ['……いい剣。大事にする。'],
+      },
+      memories: ['暗い場所のほうが、落ち着く。……理由は、わからない。',
+        '影の都ノクスでは、灯りを守る者がいた。私は、その影を歩く役目だった。',
+        'ある夜、灯りがひとつずつ消えていった。影の中から、何かが街を食べていた。',
+        '最後の灯りを守れなかった。……だから今度は、この手を離さない。'] },
+  ];
+  const HANDMADE_ONLY = true;          // true: 召喚で出るのは ROSTER の英雄だけ（テストでは false にして自動の英雄も使う）
+  // 新しい英雄がいないときに召喚で出るもの（武器と物資）
+  const GACHA_MATERIAL = { weapon: 0.4, res: 0.45, shards: 0.15, rare: 0.12, res_amount: { ore: [40, 120], mana: [8, 30], wood: [60, 160] }, shards_amount: [20, 60] };
+
   const HEROES = [
     // ★3
     { id: 'seres',    name: 'セレス',   title: '光の剣士',   cls: 'swordsman', rarity: 3, special: true, pers: 'brave', land: 'astra',
@@ -640,12 +681,13 @@
     DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
+    ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, MISSIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
-    heroById: Object.fromEntries(HEROES.map(h => [h.id, h])),
+    heroById: Object.fromEntries(HEROES.concat(ROSTER).map(h => [h.id, h])),
   };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = data;

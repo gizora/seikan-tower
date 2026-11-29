@@ -33,6 +33,28 @@
   let numbers = [];
   let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [];
   let t = 0, targeting = false, picked = null, followAll = true;
+  // 第9版: 吹き出し（口調つきの台詞）と、出来事に合わせた動き
+  const bubbles = [];
+  const lastSay = {};
+  function say(uid, key, force) {
+    const rec = units[uid];
+    if (!rec || !layer || rec.u.side !== 'hero') return false;
+    const def = D.heroById[rec.u.heroId];
+    const v = def && def.voice && def.voice[key];
+    if (!v || !v.length) return false;
+    const now = performance.now();
+    if (!force && lastSay[uid] && now - lastSay[uid] < 5000) return false;
+    lastSay[uid] = now;
+    for (const b of bubbles.filter(b => b.id === uid)) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
+    const el = document.createElement('div');
+    el.className = 'bubble' + (ex && ex.leader() && ex.leader().id === uid ? ' lead' : '');
+    el.textContent = v[Math.floor(Math.random() * v.length)];
+    layer.appendChild(el);
+    bubbles.push({ el, id: uid, t: 0, life: 2.4 + el.textContent.length * 0.12 });
+    while (bubbles.length > 3) { const b = bubbles.shift(); b.el.remove(); }
+    return true;
+  }
+  const isArt = (u) => u.side === 'hero' && S.isArt && S.isArt(u.heroId);
   let movePreview = null;
 
   const toWorld = (x, y, map) => new THREE.Vector3(x - map.w / 2, 0, y - map.h / 2);
@@ -44,6 +66,8 @@
     fxList = [];
     for (const n of numbers) n.el.remove();
     numbers = [];
+    for (const b of bubbles) b.el.remove();
+    bubbles.length = 0;
     const keep = new Set([world.sun, world.sun.target, world.hemi]);
     for (const o of world.scene.children.slice()) if (!keep.has(o)) world.scene.remove(o);
     units = {};
@@ -446,7 +470,7 @@
     if (rec.icon) { world.scene.remove(rec.icon); rec.icon = null; }
     rec.iconKey = key;
     if (!key) return;
-    const spec = { fear: ['恐', '#c9a6ff'], bleed: ['血', '#ff6a6a'], slack: ['Z', '#e0c880'], order: ['!', '#ffd040'], flee: ['逃', '#a8e0ff'] }[key];
+    const spec = { fear: ['恐', '#c9a6ff'], bleed: ['血', '#ff6a6a'], slack: ['Z', '#e0c880'], order: ['!', '#ffd040'], flee: ['逃', '#a8e0ff'], lead: ['★', '#ffd040'] }[key];
     if (!spec) return;
     rec.icon = W3.iconSprite(spec[0], spec[1], 0.5);
     world.scene.add(rec.icon);
@@ -482,6 +506,8 @@
     switch (e.type) {
       case 'hit': {
         const tgt = units[e.to];
+        if (tgt && tgt.u.side === 'hero' && !e.heal && tgt.u.alive && tgt.u.hp / tgt.u.maxHp < 0.35 && !tgt.saidHurt) { tgt.saidHurt = true; say(e.to, 'hurt'); }
+        if (tgt && tgt.u.side === 'hero' && !e.heal && !onEvent.saidEnemy && ex.leader()) { onEvent.saidEnemy = true; say(ex.leader().id, 'enemy'); }
         if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') fxAtUnit('holy/heal', e.to, 0.6, 1 / 30); break; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
@@ -508,13 +534,22 @@
       case 'death': {
         const rec = units[e.id];
         if (rec) rec.downT = 0.01;
+        if (e.side === 'hero') { const mate = ex.aliveHeroes().find(h => h.id !== e.id); if (mate) setTimeout(() => say(mate.id, 'allyDown', true), 500); }
         fxAtUnit(e.side === 'hero' ? 'spawn/soul-rise' : 'spawn/poof', e.id, 0.6, 1 / 26);
         break;
       }
       case 'spawn': for (const id of e.ids || []) { const u = ex.unitById(id); if (u && !units[id]) makeUnit(u); fxAtUnit('spawn/spawn-portal', id, 0.2, 1 / 28); } break;
       case 'relic': { const p = toWorld(e.x, e.y, ex.map); addFx('pickups/collect-burst', p.x, 0.8, p.z, 1 / 24); break; }
       case 'mission': { if (npcObj && !ex.npc.hidden && ex.npc.met) addFx('ui/exclamation', npcObj.obj.position.x, 2.6, npcObj.obj.position.z, 1 / 26); break; }
-      case 'clue': { const p = toWorld(e.x, e.y, ex.map); addFx('ui/exclamation', p.x, 1.8, p.z, 1 / 28); addFx('pickups/collect-burst', p.x, 0.5, p.z, 1 / 26); break; }
+      case 'plan': if (e.leader) say(e.leader, 'start', true); break;
+      case 'end': {
+        const alive = ex.aliveHeroes();
+        for (const h of alive) { const r = units[h.id]; if (r) r.gesture = { pose: e.win ? 'cheer' : 'kneel', t: 9 }; }
+        const L = ex.leader();
+        if (L) say(L.id, e.win ? 'victory' : 'defeat', true);
+        break;
+      }
+      case 'clue': { if (e.unit && units[e.unit]) { units[e.unit].gesture = { pose: 'point', t: 1.6 }; say(e.unit, 'clue', true); } const p = toWorld(e.x, e.y, ex.map); addFx('ui/exclamation', p.x, 1.8, p.z, 1 / 28); addFx('pickups/collect-burst', p.x, 0.5, p.z, 1 / 26); break; }
       case 'potion': fxAtUnit('nature/healing-bloom', e.id, 0.4, 1 / 30); break;
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
@@ -554,12 +589,19 @@
       else if (rec.atkT > 0) pose = rec.atkT > 0.2 ? 'atk0' : 'atk1';
       else if (u.moving) pose = 'walk' + (Math.floor(t * 9 + u.uid) % 4);
       else if (u.action === 'slack') pose = 'idle1';
+      if (isArt(u) && rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; if (u.alive && !(rec.hitT > 0.1)) pose = rec.gesture.pose; }
+      if (isArt(u) && !u.alive) pose = 'fallen';
       const flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
       W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' ? !flip : flip);
       if (u.alive) {
         rec.mesh.position.set(p.x, y + (rec.hitT > 0 ? 0.04 : 0), p.z);
         rec.mesh.rotation.set(0, az, 0);
         rec.mesh.material.color.setRGB(1, rec.hitT > 0.1 ? 0.55 : 1, rec.hitT > 0.1 ? 0.55 : 1);
+      } else if (isArt(u)) {
+        // 手作りの英雄は、倒れた姿の絵で横たわる
+        rec.mesh.position.set(p.x, y, p.z);
+        rec.mesh.rotation.set(0, az, 0);
+        rec.mesh.material.color.setRGB(0.6, 0.6, 0.66);
       } else {
         // 倒れる
         rec.downT = Math.min(1, (rec.downT || 0) + dt * 2);
@@ -582,7 +624,8 @@
         rec.bar.material.color.set(u.side === 'hero' ? (r < 0.25 ? 0xf0575a : r < 0.5 ? 0xf0b13c : 0x4cd486) : (u.shield > 0 ? 0xb08aff : 0xe0603a));
       }
       // 頭の上のアイコン
-      const ik = !u.alive ? '' : u.side !== 'hero' ? '' : u.action === 'slack' ? 'slack' : u.action === 'flee' ? 'flee' : u.fear > 0 ? 'fear' : u.bleed > 0 ? 'bleed' : u.order ? 'order' : '';
+      const lead = ex.leader();
+      const ik = !u.alive ? '' : u.side !== 'hero' ? '' : u.action === 'slack' ? 'slack' : u.action === 'flee' ? 'flee' : u.fear > 0 ? 'fear' : u.bleed > 0 ? 'bleed' : u.order ? 'order' : (lead && lead.id === u.id && ex.heroes.length > 1) ? 'lead' : '';
       setIcon(rec, ik);
       if (rec.icon) rec.icon.position.set(p.x, y + rec.h + 0.65, p.z);
       // 選んで狙う敵を光らせる
@@ -643,6 +686,17 @@
       n.el.style.transform = `translate(${s.x - r.left + n.dx}px, ${s.y - r.top}px) translate(-50%, -50%)`;
       n.el.style.opacity = String(1 - n.t * n.t);
     }
+    // 吹き出しを頭の上に
+    const crect = container.getBoundingClientRect();
+    for (const b of bubbles.slice()) {
+      b.t += dt;
+      const rec = units[b.id];
+      if (!rec || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
+      const p = rec.mesh.position.clone(); p.y += rec.h + 0.55;
+      const sp = world.toScreen(p);
+      b.el.style.transform = `translate(${sp.x - crect.left}px, ${sp.y - crect.top}px) translate(-50%, -100%)`;
+      b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
+    }
     // カメラ: いつもは生きている英雄の真ん中を追う
     if (followAll && !world.cam.follow) world.cam.follow = () => center();
     if (movePreview) movePreview.material.opacity = 0.5 + Math.sin(t * 6) * 0.3;
@@ -672,7 +726,7 @@
       opts = options || {};
       if (world && container === el) return;
       container = el;
-      world = W3.createWorld(el, { dist: 17, az: 0.5, pol: 0.74, fov: 34, minDist: 8, maxDist: 40, bounds: 30, shadowSize: 18, bloom: 0.45, dots: 240, onTap });
+      world = W3.createWorld(el, { dist: 12.5, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 36, bounds: 30, shadowSize: 16, bloom: 0.35, pixel: false, tilt: false, onTap });
       layer = document.createElement('div');
       layer.className = 'num-layer';
       el.appendChild(layer);
@@ -688,11 +742,15 @@
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
       world.cam.follow = () => center();
-      world.cam.dist = 17;
+      world.cam.dist = 12.5;
+      onEvent.saidEnemy = false;
+      setTimeout(() => { if (ex && ex.leader()) say(ex.leader().id, 'start', true); }, 1200);
       world.resize();
     },
     /** 戦いの出来事を演出に変える */
     events(list) { for (const e of list) onEvent(e); },
+    say(uid, key) { return say(uid, key, true); },
+    bubbleCount() { return bubbles.length; },
     start() { if (world) world.start(); },
     stop() { if (world) world.stop(); },
     resize() { if (world) world.resize(); },
