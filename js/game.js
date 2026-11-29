@@ -7,7 +7,7 @@
   const HG = isNode ? require('./herogen.js') : root.HeroGen;
 
   const SAVE_KEY = 'seikan-tower-save-v1';
-  const VERSION = 8;
+  const VERSION = 9;
 
   function expToNext(lv) { return 30 + 25 * (lv - 1); }
   const isBossFloor = (fi) => (fi + 1) % D.FLOORS_PER_ZONE === 0;
@@ -28,10 +28,12 @@
     rng = rng || Math.random;
     const def = D.heroById[id];
     const traits = [];
-    for (let i = 0; i < traitSlots(def.rarity); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
-    return { lv: 1, exp: 0, star: def.rarity, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
+    for (let i = 0; i < traitSlots(1); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
+    const arts = {}; arts[D.CLASS_ART[def.cls]] = 0;     // 第10版: はじめは職業の術が「下級」
+    return { lv: 1, exp: 0, star: 1, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
+      arts, artProgress: {}, techs: [],                 // 術（練度）・まだ覚えていない術の練度・技
       weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
-      bonus: { hp: 0, atk: 0, def: 0, spd: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now() };
+      bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now() };
   }
 
   function rollDifficulty(rng) {
@@ -49,6 +51,7 @@
     if (!cost) return '';
     const out = [];
     if (cost.gold) out.push('🪙' + cost.gold);
+    if (cost.shards) out.push('✦' + cost.shards);
     for (const k of D.RES_KEYS) if (cost[k]) out.push(D.RESOURCES[k].icon + cost[k]);
     return out.join(' ');
   }
@@ -149,12 +152,21 @@
     const def = D.heroById[id];
     const out = newOwned(id);
     const b = (h.bonus && typeof h.bonus === 'object') ? h.bonus : {};
-    for (const k of D.STAT_KEYS) out.bonus[k] = Math.max(0, Math.min(1, Number(b[k]) || 0));
+    const OLD = { str: 'atk', int: 'atk', vit: 'hp', agi: 'spd' };   // 第9版までの能力（体力・攻撃・防御・速さ）から
+    for (const k of D.STAT_KEYS) out.bonus[k] = Math.max(0, Math.min(1, Number(b[k] != null ? b[k] : b[OLD[k]]) || 0));
+    const arts = (h.arts && typeof h.arts === 'object') ? h.arts : {};
+    out.arts = {};
+    for (const [k, v] of Object.entries(arts)) if (D.ARTS[k]) out.arts[k] = Math.max(0, Math.min(99999, int(v, 0)));
+    if (!Object.keys(out.arts).length) out.arts[D.CLASS_ART[def.cls]] = 0;
+    const ap = (h.artProgress && typeof h.artProgress === 'object') ? h.artProgress : {};
+    out.artProgress = {};
+    for (const [k, v] of Object.entries(ap)) if (D.ARTS[k] && out.arts[k] == null) out.artProgress[k] = Math.max(0, Math.min(D.ART_LEARN, int(v, 0)));
+    out.techs = Array.isArray(h.techs) ? [...new Set(h.techs.filter(id => D.TECHS[id] && (!D.TECHS[id].signature || def.signature === id)))].slice(0, D.MAX_TECHS) : [];
     out.injured = Math.max(0, int(h.injured, 0));
     out.activity = typeof h.activity === 'string' ? h.activity : 'wander';
     out.work = typeof h.work === 'string' ? h.work : null;
     out.joined = int(h.joined, Date.now());
-    out.star = Math.min(D.MAX_STAR, Math.max(def.rarity, int(h.star, def.rarity)));
+    out.star = version < 9 ? 1 : Math.min(D.MAX_STAR, Math.max(1, int(h.star, 1)));   // 第10版: だれでも★1から
     out.lv = Math.min(D.STARS[out.star].maxLv, Math.max(1, int(h.lv, 1)));
     out.exp = Math.max(0, int(h.exp, 0));
     if (version >= 2) {
@@ -189,7 +201,7 @@
   /** 保存データを確かめて整える（前の版のデータもここで引き継ぐ） */
   function sanitize(s) {
     const base = newState();
-    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7, 8].includes(s.v)) return base;
+    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(s.v)) return base;
     if (D.HANDMADE_ONLY && s.v < 8) return base;      // 第9版: 英雄が手作りだけになったので、前の版の保存データは引き継がない（はじめから）
     const version = s.v;
     // 自動で作った英雄の定義を先に登録する
@@ -478,12 +490,14 @@
       const s = this.state;
       if (!cost) return null;
       if (cost.gold && s.gold < cost.gold) return 'gold';
+      if (cost.shards && s.shards < cost.shards) return 'shards';
       for (const k of D.RES_KEYS) if (cost[k] && (s.res[k] || 0) < cost[k]) return k;
       return null;
     },
     pay(cost) {
       if (!cost || this.lack(cost)) return false;
       if (cost.gold) this.state.gold -= cost.gold;
+      if (cost.shards) this.state.shards -= cost.shards;
       for (const k of D.RES_KEYS) if (cost[k]) this.state.res[k] -= cost[k];
       return true;
     },
@@ -669,6 +683,37 @@
 
     /** 戦闘に渡す設定（難易度・命令ゲージ） */
     battleOptions() { return { leader: this.leader(), enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
+
+    // ---------- 能力値・術・技（第10版） ----------
+    attrs(id) { return E.attrsOf(D.heroById[id], this.owned(id)); },
+    /** 術の一覧 [{ art, rank, exp, next, name }]（まだ覚えていない術の練度も） */
+    arts(id) {
+      const h = this.owned(id);
+      const out = Object.entries(h.arts || {}).map(([art, exp]) => {
+        const rank = E.artRank(h.arts, art);
+        const nx = D.ART_RANKS[rank + 1];
+        return { art, rank, exp, next: nx ? nx.exp : null, name: E.artName(art, rank) };
+      }).sort((a, b) => b.exp - a.exp);
+      for (const [art, p] of Object.entries(h.artProgress || {})) if (p > 0) out.push({ art, rank: -1, exp: p, next: D.ART_LEARN, name: D.ARTS[art].name + '（修行中）' });
+      return out;
+    },
+    techs(id) { return (this.owned(id).techs || []).map(t => Object.assign({ id: t }, D.TECHS[t])); },
+    /** 術の練度を足す。級が上がったり、新しく覚えたりしたら返す */
+    addArtExp(id, art, n) {
+      const h = this.owned(id);
+      if (!h || !D.ARTS[art] || n <= 0) return null;
+      if (h.arts[art] == null) {
+        h.artProgress[art] = (h.artProgress[art] || 0) + n;
+        if (h.artProgress[art] < D.ART_LEARN) return null;
+        delete h.artProgress[art];
+        h.arts[art] = 0;
+        return { art, rank: 0, learned: true, name: E.artName(art, 0) };
+      }
+      const before = E.artRank(h.arts, art);
+      h.arts[art] += Math.round(n);
+      const after = E.artRank(h.arts, art);
+      return after > before ? { art, rank: after, name: E.artName(art, after) } : null;
+    },
 
     // ---------- リーダー（第9版） ----------
     /** パーティーのリーダー（決めていなければ、編成の先頭） */
@@ -992,20 +1037,29 @@
     },
 
     // ---------- ★の昇級 ----------
+    /** 昇級できるか（★ごとの上限のレベル・素材。素材がそろえば「試練」に挑める） */
     promoteInfo(id) {
       const h = this.owned(id);
       if (h.star >= D.MAX_STAR) return { can: false, reason: 'max' };
       const cost = D.STARS[h.star].cost;
       if (h.lv < this.maxLv(id)) return { can: false, reason: 'level', cost, needLv: this.maxLv(id) };
-      if (this.state.shards < cost) return { can: false, reason: 'shards', cost };
-      return { can: true, cost };
+      const l = this.lack(cost);
+      if (l) return { can: false, reason: 'materials', lack: l, cost };
+      if (this.isInjured(id)) return { can: false, reason: 'injured', cost };
+      return { can: true, cost, trial: D.STARS[h.star].trial };
     },
-
-    promote(id) {
+    /** 試練（その英雄ひとりで挑む特別な階）の設定 */
+    trialOptions(id) {
+      const h = this.owned(id);
+      return { trial: true, floorIndex: D.STARS[h.star].trial, mission: 'hunt', label: `試練 ★${h.star + 1}への昇級` };
+    },
+    /** 昇級する（ふつうは試練を突破したとき。素材を払う） */
+    promote(id, viaTrial) {
       const info = this.promoteInfo(id);
       if (!info.can) return Object.assign({ ok: false }, info);
+      if (!viaTrial) return { ok: false, reason: 'trial', cost: info.cost };
       const h = this.owned(id);
-      this.state.shards -= info.cost;
+      this.pay(info.cost);
       h.star++;
       h.trust = clampTrust(h.trust + 10);
       let newTrait = null;
@@ -1016,7 +1070,7 @@
       this.state.stats.promotions++;
       this.save();
       const memory = D.heroById[id].memories[this.memoryCount(id) - 1] || null;
-      return { ok: true, star: h.star, newTrait, cost: info.cost, memory };
+      return { ok: true, star: h.star, newTrait, cost: info.cost, memory, maxLv: this.maxLv(id) };
     },
 
     // ---------- 送り出す（特性の継承・合成） ----------
@@ -1237,7 +1291,7 @@
       const exp = daily ? Math.round((40 + 9 * dailyLv) * (win ? (daily.def.reward.exp || 1) : 0.3))
         : Math.round(floorExp(fi) * (win ? 1 : 0.3));
       const rm = this.difficulty().reward;
-      let gold = win && !daily ? Math.round(floorGold(fi) * rm) : 0;
+      let gold = win && !daily && !extra.trial ? Math.round(floorGold(fi) * rm) : 0;   // 試練は階の進み具合にも報酬にもならない
       let gems = 0;
       let shards = 0;
       let firstClear = false;
@@ -1250,7 +1304,7 @@
           dailyGot[k] = v;
         }
         if (win) s.stats.wins++;
-      } else if (win) {
+      } else if (win && !extra.trial) {
         s.stats.wins++;
         if (fi + 1 > s.cleared) {
           s.cleared = fi + 1;
@@ -1273,7 +1327,7 @@
       }
       // 物資（勝つと、その階で集めた木材と石材・鉱石・魔石を持ち帰る）
       const supplies = daily ? dailyGot : {};
-      if (win && !daily) {
+      if (win && !daily && !extra.trial) {
         const add = (k, n) => { const g = this.addRes(k, Math.round(n * rm)); if (g > 0) supplies[k] = Math.round(g); };
         add('wood', 8 + fi * 0.5);
         add('ore', 3 + fi * 0.3);
@@ -1282,6 +1336,22 @@
 
       // 戦闘を通して伸びる（使った能力が伸びる。才能がないと少しだけ）
       const growth = {};
+      const artUps = [];
+      // 閃いた技を覚える
+      const learned = [];
+      for (const l of extra.learned || []) {
+        const h = s.heroes[l.heroId];
+        if (!h || fallenIds.includes(l.heroId) || !D.TECHS[l.tech] || h.techs.includes(l.tech) || h.techs.length >= D.MAX_TECHS) continue;
+        h.techs.push(l.tech);
+        learned.push(l);
+      }
+      // 昇級の試練: 勝てば昇級。負けてもけがで済む
+      let promoted = null;
+      if (extra.trial && partyIds[0] && s.heroes[partyIds[0]]) {
+        const tid = partyIds[0];
+        if (win) { const r = this.promote(tid, true); if (r.ok) promoted = Object.assign({ id: tid }, r); }
+        else s.heroes[tid].injured = D.INJURY_TICKS;
+      }
       for (const st of extra.heroStats || []) {
         const id = st.heroId;
         if (!s.heroes[id] || fallenIds.includes(id)) continue;
@@ -1289,11 +1359,15 @@
         const k = win ? 1 : 0.5;
         const g = {};
         const add = (stat, n) => { const m = Math.max(0.25, D.TALENT_MULT[tal[stat]]); const v = this.addBonus(id, stat, D.TRAIN_GAIN * m * n * k); if (v >= 0.0005) g[stat] = v; };
-        add('atk', Math.min(5, (st.hits || 0) / 6));
-        add('hp', Math.min(4, (st.taken || 0) / (this.stats(id).hp * 0.6)));
-        add('def', Math.min(3, (st.taken || 0) / (this.stats(id).hp * 0.9)));
-        add('spd', Math.min(3, (st.acts || 0) / 15));
+        const magic = D.MAGIC_CLASSES.includes(D.heroById[id].cls);
+        add(magic ? 'int' : 'str', Math.min(5, (st.hits || 0) / 6));
+        add('int', Math.min(2, ((st.heal || 0) / 200) + (magic ? 0 : (st.acts || 0) / 60)));
+        add('vit', Math.min(4, (st.taken || 0) / (this.stats(id).hp * 0.6)));
+        add('agi', Math.min(3, (st.acts || 0) / 15));
         if (Object.keys(g).length) growth[id] = g;
+        // 術: 使った武器の術の練度がたまる
+        const up = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), (st.hits || 0) * 3 + (win ? 20 : 6));
+        if (up) artUps.push(Object.assign({ id }, up));
       }
       // 裏切り: 仲は戻らないほど悪くなる
       const betrayed = new Map();
@@ -1364,7 +1438,7 @@
       const proposal = this.maybePropose();
       this.save();
       return { win, reason: reason || null, exp, gold, gems, shards, firstClear, levelUps, fallen, trust, newcomer, freedZone, worldSaved, mvp,
-        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot };
+        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, artUps, learned, promoted };
     },
   };
 

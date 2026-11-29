@@ -14,30 +14,76 @@
   function trustBonus(trust) { return trust >= 90 ? 0.1 : trust >= 60 ? 0.05 : 0; }
   function trustTier(trust) { let i = 0; D.TRUST_TIERS.forEach((t, k) => { if (trust >= t.min) i = k; }); return i; }
 
-  /** 英雄の能力（レベル・★・信頼度・特性・装備・訓練と戦闘で伸びた分） */
+  // ---------- 第10版: 能力値（筋力・知能・体力・敏捷）・術・技 ----------
+  /** 能力値（★1 Lv1 で 10 前後。レベルと★で伸び、訓練と戦闘で伸びた分も入る） */
+  function attrsOf(def, owned) {
+    const base = D.CLASS_ATTR[def.cls], mod = def.attrMod || {};
+    const star = D.STARS[owned.star || 1] || D.STARS[1];
+    const g = (1 + 0.07 * ((owned.lv || 1) - 1)) * star.mult;
+    const b = owned.bonus || {};
+    const out = {};
+    for (const k of D.STAT_KEYS) out[k] = Math.round((base[k] + (mod[k] || 0)) * g * (1 + (b[k] || 0)) * 10) / 10;
+    return out;
+  }
+  /** 武器の術（素手は体術） */
+  function artOfWeapon(w) { return w && D.WEAPON_ART[w.type] ? D.WEAPON_ART[w.type] : 'fist'; }
+  /** 術の級（-1 = まだ覚えていない / 0 下級 / 1 中級 / 2 上級 / 3 極） */
+  function artRank(arts, art) {
+    const e = arts && arts[art];
+    if (e == null) return -1;
+    let r = 0;
+    D.ART_RANKS.forEach((k, i) => { if (e >= k.exp) r = i; });
+    return r;
+  }
+  function artName(art, rank) { return (rank >= 0 ? D.ART_RANKS[rank].name : '') + D.ARTS[art].name; }
+
+  /** 英雄の戦う力（能力値・信頼度・特性・装備・術から） */
   function heroStats(def, owned) {
     const c = D.CLASSES[def.cls];
-    const star = D.STARS[owned.star || def.rarity];
-    const g = (1 + 0.07 * (owned.lv - 1)) * star.mult;
+    const base = D.CLASS_ATTR[def.cls], mod = def.attrMod || {};
+    const star = D.STARS[owned.star || 1] || D.STARS[1];
+    const g = (1 + 0.07 * ((owned.lv || 1) - 1)) * star.mult;
+    const A = attrsOf(def, owned);
+    const nA = (k) => A[k] / g;                         // レベルと★を除いた能力値（生まれと鍛えた分）
     const tb = 1 + trustBonus(owned.trust == null ? 50 : owned.trust);
     const tr = owned.traits || [];
     const eq = owned.equip || {};
     const at = D.EQUIP_TIERS[eq.armor || 0];
-    const b = owned.bonus || {};
-    // 武器: 合う武器なら強くスキルも使える。合わない武器は弱め・スキルなし。素手はもっと弱い
+    // 武器: 合う武器なら強く技も使える。合わない武器は弱め・技なし。素手はもっと弱い（体術の技だけ）
     const wp = owned.weapon && D.WEAPONS[owned.weapon.type] ? owned.weapon : null;
     const fit = !!wp && D.WEAPONS[wp.type].classes.includes(def.cls);
     const wb = wp ? (D.WEAPON_TIERS[wp.tier] ? D.WEAPON_TIERS[wp.tier].atk : 0) + (wp.bonus || 0) : 0;
     const wm = wp ? (D.WEAPONS[wp.type].mod || {}) : {};
     const atkW = !wp ? D.UNARMED_ATK : fit ? 1 + wb : D.WEAPON_UNFIT.atk * (1 + wb * D.WEAPON_UNFIT.bonus);
+    const art = artOfWeapon(wp);
+    const rank = artRank(owned.arts, art);
+    const am = rank >= 0 ? D.ART_RANKS[rank].mult : 0.95;
+    const main = D.MAGIC_CLASSES.includes(def.cls) ? 'int' : 'str';
     return {
-      hp: Math.round(c.hp * g * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0)) * (1 + (b.hp || 0))),
-      atk: Math.round(c.atk * g * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * (1 + (b.atk || 0))),
-      def: Math.round(c.def * g * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1) * (1 + (b.def || 0))),
-      spd: Math.round((c.spd + ((owned.star || def.rarity) - 1) * 5) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * (1 + (b.spd || 0))),
-      armed: !!wp, fit,
+      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0))),
+      atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am),
+      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1)),
+      spd: Math.round((c.spd + ((owned.star || 1) - 1) * 4) * (1 + 0.4 * (nA('agi') / (base.agi + (mod.agi || 0) * 0) - 1)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1)),
+      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004),
+      evade: Math.min(0.25, Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005)),
+      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025),
+      armed: !!wp, fit, attrs: A, art, artRank: rank,
     };
   }
+  /** その英雄が、いまの武器で使える技 */
+  function techsFor(def, owned, st) {
+    const art = st.art;
+    const ok = st.fit || (!st.armed && art === 'fist');
+    if (!ok) return [];
+    return (owned.techs || []).filter(id => D.TECHS[id] && D.TECHS[id].art === art).map(id => Object.assign({ id }, D.TECHS[id]));
+  }
+  /** まだ覚えていない技（閃くときの候補）。その英雄だけの技は、その英雄にだけ */
+  function techPool(def, owned, art) {
+    const have = owned.techs || [];
+    if (have.length >= D.MAX_TECHS) return [];
+    return Object.keys(D.TECHS).filter(id => !have.includes(id) && D.TECHS[id].art === art && (!D.TECHS[id].signature || def.signature === id));
+  }
+
   function enemyStats(tpl, lv) {
     const n = lv - 1;
     return { hp: Math.round(tpl.hp * (1 + 0.08 * n)), atk: Math.round(tpl.atk * (1 + 0.11 * n)), def: Math.round(tpl.def * (1 + 0.05 * n)), spd: tpl.spd };
@@ -259,6 +305,9 @@
     this.leaderId = opts.leader || null;  // 第9版: リーダー（英雄の id）
     this.plan = 'together';               // リーダーの指示: together まとまって / split 二手に / scout 偵察 / hold 守りを固める
     this.leaderDown = false;
+    this.learned = [];                    // 第10版: この戦いで閃いた技 [{ heroId, tech, cond }]
+    this.trial = !!opts.trial;            // 昇級の試練（倒れても死なない）
+    this.lastHeroDeath = -99;
     this.summary = { deaths: 0, healed: 0, skills: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
     const map = this.map = makeMap(opts.floorIndex, opts.seed || 1);
@@ -276,7 +325,9 @@
       const pos = this.freeNear(map.start.x + (i % 2), map.start.y + Math.floor(i / 2));
       return this.unit({
         id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
-        skill: st.fit ? p.def.skill : null, armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen'), range: RANGE[p.def.cls],
+        skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, art: st.art,
+        evade: st.evade, cdMul: st.cdMul,
+        armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen') + st.critAdd, range: RANGE[p.def.cls],
         maxHp: st.hp, hp: st.hp, atk: st.atk, def: st.def, spd: st.spd, star: p.owned.star || p.def.rarity,
         trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: 1 + traitVal(tr, 'mend'), drain: traitVal(tr, 'drain'),
         undying: traitVal(tr, 'undying'), undyingUsed: false, counter: traitVal(tr, 'counter'),
@@ -284,13 +335,14 @@
         hungry: !!opts.hungry,
       });
     });
+    for (const u of this.heroes) u.skill = u.skills[0] || null;
     if (opts.hungry) for (const u of this.heroes) { u.atk = Math.round(u.atk * D.STATUS.hunger.mult); u.def = Math.round(u.def * D.STATUS.hunger.mult); }
     // 敵の巣・NPC・遺物
     this.enemies = [];
     const placed = [map.start];
     const waves = this.floor.waves.slice();
     const normalWaves = waves.filter(wv => !wv.some(k => D.ENEMIES[k].boss));
-    const campCount = kind === 'hunt' ? 4 : 3;
+    const campCount = opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
     this.camps = [];
     for (let c = 0; c < campCount; c++) {
       const isBossCamp = boss && c === campCount - 1;
@@ -417,8 +469,13 @@
   };
 
   // ---------- ダメージ ----------
+  P.nextSkill = function (u) { if (u.skills && u.skills.length > 1) { u.skillIdx = (u.skillIdx + 1) % u.skills.length; u.skill = u.skills[u.skillIdx]; } };
   P.damage = function (a, t, mult, forceCrit, noCounter, kind) {
     const T0 = this.tactics;
+    if (!forceCrit && t.evade > 0 && this.rng() < t.evade) {          // 敏捷が高いと、よける
+      this.emit({ type: 'hit', from: a.id, to: t.id, amount: 0, miss: true, kind: kind || 'attack' });
+      return { from: a.id, to: t.id, amount: 0, miss: true, dead: false };
+    }
     const fearMul = D.STATUS.fear.mult;
     let atkMul = (a.side === 'hero' ? STANCE[T0.stance].atk : 1) * (a.atkUpT > 0 ? 1.25 : 1) * (a.fear > 0 ? fearMul : 1);
     const defMul = (t.side === 'hero' ? STANCE[T0.stance].def : 1) * (t.guardT > 0 ? 2 : 1) * (t.defUpT > 0 ? 1.35 : 1) * (t.fear > 0 ? fearMul : 1);
@@ -451,6 +508,8 @@
     t.alive = false;
     t.action = 'down';
     if (by && by.side === 'hero' && by !== t) by.stats.kills++;
+    if (by && by.side === 'hero' && by !== t && by.alive && t.side === 'enemy') this.tryInspire(by, t);
+    if (t.side === 'hero') this.lastHeroDeath = this.time;
     this.emit({ type: 'death', id: t.id, side: t.side });
     if (t.side === 'hero') {
       this.summary.deaths++;
@@ -461,6 +520,30 @@
       this.emit({ type: 'camp', camp: t.camp.id });
       if (this.mission.kind === 'hunt') this.note(`魔物の巣を潰した（${this.camps.filter(c => c.cleared).length}/${this.camps.length}）`, 'mission');
     }
+  };
+  /** 技を閃く（極限ほど閃きやすい。1回の戦いで1人1つまで） */
+  P.tryInspire = function (u, victim) {
+    if (u.inspired || !u.techPool || !u.techPool.length) return;
+    const near = this.aliveEnemies().filter(e => this.dist(e, u) < 1.9).length + 1;
+    const conds = [];
+    if (u.hp / u.maxHp <= 0.25) conds.push('desperate');
+    if (this.time - this.lastHeroDeath < 6) conds.push('avenge');
+    if (victim.boss) conds.push('boss');
+    if (near >= 3) conds.push('surrounded');
+    conds.push('kill');
+    const cond = conds.sort((a, b) => D.INSPIRE[b] - D.INSPIRE[a])[0];
+    if (this.rng() >= D.INSPIRE[cond]) return;
+    const pool = u.techPool;
+    const id = pool.includes(u.signature) ? u.signature : pool[Math.floor(this.rng() * pool.length)];
+    u.inspired = id;
+    u.techPool = pool.filter(x => x !== id);
+    const tech = Object.assign({ id }, D.TECHS[id]);
+    u.skills.push(tech);
+    if (!u.skill) { u.skill = tech; u.skillIdx = u.skills.length - 1; }
+    u.skillT = Math.min(u.skillT, 0.5);
+    this.learned.push({ heroId: u.heroId, tech: id, cond });
+    this.note(`${u.name}が閃いた —— 技「${tech.name}」を覚えた（${D.INSPIRE_NAMES[cond]}）`, 'inspire', u);
+    this.emit({ type: 'inspire', unit: u.id, tech: id, cond });
   };
   P.heal = function (a, t, mult) {
     const raw = Math.round(a.atk * mult * (a.healMul || 1) * (0.9 + 0.2 * this.rng()));
@@ -762,7 +845,7 @@
         const force = u.order && u.order.type === 'skill';
         if (sk && sk.type === 'heal_all' && u.skillT <= 0 && (force || needy.length >= 2 || needy[0].hp / needy[0].maxHp < 0.3)) {
           if (u.atkT <= 0) {
-            u.skillT = sk.cd * 3.5 * CD; u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
+            u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
             this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, x: u.x, y: u.y });
             for (const a of allies) if (this.dist(a, u) < 7) this.heal(u, a, sk.mult);
             if (force) u.order = null;
@@ -834,7 +917,7 @@
     u.stats.acts++;
     u.face = target.x < u.x ? -1 : 1;
     if (sk && allow && sk.type === 'taunt') {
-      u.skillT = sk.cd * 3.5 * CD; u.tauntT = 6; u.guardT = 4; this.summary.skills++;
+      u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.tauntT = 6; u.guardT = 4; this.summary.skills++;
       for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
       if (sk.partyDef) for (const a of this.aliveHeroes()) if (this.dist(a, u) < 7) a.defUpT = 8;
       this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', x: u.x, y: u.y });
@@ -842,7 +925,7 @@
       return;
     }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe')) {
-      u.skillT = sk.cd * 3.5 * CD; this.summary.skills++;
+      u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
       this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type, x: target.x, y: target.y });
       if (sk.type === 'single') { this.damage(u, target, sk.mult, sk.sure, false, 'skill'); if (sk.partyAtk) for (const a of this.aliveHeroes()) a.atkUpT = 8; }
       else if (sk.type === 'multi') {
@@ -1098,11 +1181,11 @@
     let mvp = null;
     for (const h of this.heroes) if (!mvp || score(h) > score(mvp)) mvp = h;
     this.result = {
-      win, reason: reason || null, fallen: this.fallenHeroIds(), mvp: mvp ? mvp.heroId : null,
+      win, reason: reason || null, fallen: this.trial ? [] : this.fallenHeroIds(), mvp: mvp ? mvp.heroId : null,
       heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats })),
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done }, caches: this.caches.filter(c => c.taken).length,
-      clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(),
+      clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(), learned: this.learned.slice(), trial: this.trial,
     };
     this.emit(Object.assign({ type: 'end' }, this.result));
   };
@@ -1115,7 +1198,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, makeLoot, weaponName, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

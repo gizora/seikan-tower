@@ -476,3 +476,28 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 .mat-card .pn { font-size: 10px; line-height: 1.25; word-break: break-all; }
 .mat-card .wicon.big { width: 48px; height: 48px; }
 .mat-card .mat { font-size: 30px; line-height: 48px; }
+
+/* 第10版: カード・能力値・術と技 */
+.hcard { position: relative; margin: 6px auto 8px; max-width: 340px; border-radius: 16px; overflow: hidden; border: 2px solid rgba(255, 255, 255, .25); background: #120e22; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
+.hcard.r1 { border-color: #9aa4b8; } .hcard.r2 { border-color: #6fe3ff; } .hcard.r3 { border-color: #c8a8ff; } .hcard.r4 { border-color: #ffb86a; } .hcard.r5 { border-color: #ff7aa8; } .hcard.r6 { border-color: #ffe27a; box-shadow: 0 0 24px rgba(255, 226, 122, .5); }
+.hc-art { aspect-ratio: 3 / 4; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #1a1430; }
+.hc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.hc-art img.px.body { width: 70%; height: auto; object-fit: contain; }
+.hc-top { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+.hc-stars { color: #ffe27a; letter-spacing: 1px; } .hc-stars i { color: rgba(255, 255, 255, .3); font-style: normal; }
+.hc-art { position: relative; }
+.hc-name { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; flex-direction: column; text-shadow: 0 2px 6px #000; }
+.hc-name small { color: #c8d4ff; font-size: 12px; } .hc-name b { font-size: 26px; letter-spacing: .1em; } .hc-pers { font-size: 11px; color: #ffeab0; }
+.hc-body { padding: 8px 12px 12px; }
+.hc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
+.hc-st { display: grid; grid-template-columns: 2.6em 2.4em 1fr 1.2em; align-items: center; gap: 4px; font-size: 12px; }
+.hc-st b { font-family: var(--mono, monospace); text-align: right; } .hc-st i { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; } .hc-st i em { display: block; height: 100%; background: linear-gradient(90deg, var(--cyan), var(--violet)); }
+.hc-skills { margin-top: 8px; display: grid; gap: 4px; } .hc-skills h4 { display: inline; margin: 0 6px 0 0; font-size: 11px; color: var(--muted); }
+.chip-s { display: inline-block; margin: 1px 3px 1px 0; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; }
+.chip-s.art { background: rgba(111, 227, 255, .14); color: #bff2ff; } .chip-s.tech { background: rgba(255, 210, 90, .16); color: #ffeab0; }
+.hc-line { margin: 8px 0 2px; font-weight: 700; color: #fff; } .hc-prof { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+.skills-row { align-items: center; } .skills-row .lbl { font-size: 11px; color: var(--muted); margin-left: 4px; } .skills-row .btn { margin-left: auto; }
+.small { font-size: 11px; }
+.num.miss { color: #c8d4ff; font-size: 12px; }
+.x-log .n-inspire { color: #ffe27a; font-weight: 800; }
+.rewards.loot { display: block; } .rewards.loot img { display: inline-block; vertical-align: middle; }

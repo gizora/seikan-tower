@@ -508,6 +508,7 @@
         const tgt = units[e.to];
         if (tgt && tgt.u.side === 'hero' && !e.heal && tgt.u.alive && tgt.u.hp / tgt.u.maxHp < 0.35 && !tgt.saidHurt) { tgt.saidHurt = true; say(e.to, 'hurt'); }
         if (tgt && tgt.u.side === 'hero' && !e.heal && !onEvent.saidEnemy && ex.leader()) { onEvent.saidEnemy = true; say(ex.leader().id, 'enemy'); }
+        if (e.miss) { number(e.to, 'ミス', 'miss'); break; }
         if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') fxAtUnit('holy/heal', e.to, 0.6, 1 / 30); break; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
@@ -542,6 +543,7 @@
       case 'relic': { const p = toWorld(e.x, e.y, ex.map); addFx('pickups/collect-burst', p.x, 0.8, p.z, 1 / 24); break; }
       case 'mission': { if (npcObj && !ex.npc.hidden && ex.npc.met) addFx('ui/exclamation', npcObj.obj.position.x, 2.6, npcObj.obj.position.z, 1 / 26); break; }
       case 'plan': if (e.leader) say(e.leader, 'start', true); break;
+      case 'inspire': { const r = units[e.unit]; if (r) { r.gesture = { pose: 'cheer', t: 1.4 }; say(e.unit, 'inspire', true); fxAtUnit('holy/divine-shield', e.unit, 1.0, 1 / 22); showSkillName(r, '閃き！ ' + D.TECHS[e.tech].name); } break; }
       case 'end': {
         const alive = ex.aliveHeroes();
         for (const h of alive) { const r = units[h.id]; if (r) r.gesture = { pose: e.win ? 'cheer' : 'kneel', t: 9 }; }

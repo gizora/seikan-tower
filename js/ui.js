@@ -410,6 +410,11 @@
     if (!res) { toast('召喚石が足りません'); return; }
     renderWallet();
     Room.refresh();
+    const fresh = res.filter(r => r.isNew).map(r => r.id);
+    if (fresh.length && !doPull.shown) { doPull.shown = true; cardModal(fresh, () => { doPull.shown = false; showPull(res, n); }); return; }
+    showPull(res, n);
+  }
+  function showPull(res, n) {
     const best = Math.max(...res.map(r => r.rarity || 0));
     const cards = res.map((r, i) => {
       if (r.material) {
@@ -430,6 +435,36 @@
         <button type="button" class="btn" data-action="close">閉じる</button>
         <button type="button" class="btn btn-gold" data-action="pull" data-n="${n}" ${again ? '' : 'disabled'}>もう一度</button>
       </div>`, { back: gachaModal, focus: again ? '[data-action="pull"]' : '[data-action="close"]' });
+  }
+
+  // ---------- 第10版: カード（手に入れたとき・英雄の画面から） ----------
+  const starsHTML = (n) => '★'.repeat(n) + '<i>' + '☆'.repeat(D.MAX_STAR - n) + '</i>';
+  function cardHTML(id) {
+    const h = D.heroById[id], o = Game.owned(id);
+    const A = Game.attrs(id), tal = Game.talents(id);
+    const art = SP.cardUrl && SP.cardUrl(id);
+    const hello = h.voice && h.voice.hello ? h.voice.hello[0] : h.line;
+    const techs = Game.techs(id);
+    return `<div class="hcard r${o.star}">
+      <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}
+        <div class="hc-name"><small>${esc(h.title || '')}</small><b>${esc(h.name)}</b><span class="hc-pers">${esc(D.PERSONALITIES[h.pers].name)}</span></div></div>
+      <div class="hc-top"><span class="hc-stars" aria-label="★${o.star}">${starsHTML(o.star)}</span><span class="hc-cls">${D.CLASSES[h.cls].icon} ${esc(D.CLASSES[h.cls].name)}・Lv${o.lv}</span></div>
+      <div class="hc-body">
+        <div class="hc-stats">${D.STAT_KEYS.map(k => `<div class="hc-st"><span>${D.STAT_NAMES[k]}</span><b>${Math.round(A[k])}</b><i><em style="width:${Math.min(100, A[k] / (D.CLASS_ATTR[h.cls][k] * 2.2) * 50)}%"></em></i><small class="tal t${tal[k]}">${D.TALENT_NAMES[tal[k]]}</small></div>`).join('')}</div>
+        <div class="hc-skills"><div><h4>術</h4>${Game.arts(id).map(a => `<span class="chip-s art">${esc(a.name)}</span>`).join('')}</div>
+          <div><h4>技</h4>${techs.length ? techs.map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('') : '<span class="muted small">まだない（戦いの極限で閃く）</span>'}</div></div>
+        ${hello ? `<p class="hc-line">「${esc(hello)}」</p>` : ''}
+        ${h.profile ? `<p class="hc-prof">${esc(h.profile)}</p>` : ''}
+      </div></div>`;
+  }
+  /** カードを順に見せる（queue: 英雄の id の並び）。最後に done を呼ぶ */
+  function cardModal(queue, done, title) {
+    queue = queue.slice();
+    const id = queue.shift();
+    if (!id) { if (done) done(); return; }
+    openModal(`<h2 id="modal-title" class="center">${esc(title || '新しい英雄')}</h2>${cardHTML(id)}
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="card-next">${queue.length ? '次へ' : 'とじる'}</button></div>`,
+      { focus: '[data-action="card-next"]', onClose: () => { if (!cardModal.skip) setTimeout(() => cardModal(queue, done, title), 0); cardModal.skip = false; } });
   }
 
   // ---------- 英雄 ----------
@@ -490,15 +525,17 @@
       ${prop ? `<div class="prop-inline">${esc(Game.proposalText(prop))}${prop.data.cost || prop.data.food ? ` <small>${Game.costText({ gold: prop.data.cost, food: prop.data.food })}</small>` : ''}
         <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ gold: prop.data.cost || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
-      <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${num(st[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
+      <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
+      <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}・回避 ${Math.round(st.evade * 100)}%</p>
+      <div class="chips skills-row"><span class="lbl">術</span>${Game.arts(id).map(a => `<span class="chip-s art" title="練度 ${a.exp}${a.next ? ' / ' + a.next : ''}">${esc(a.name)}</span>`).join('')}<span class="lbl">技</span>${Game.techs(id).length ? Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('') : '<span class="muted small">なし</span>'}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
       <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
-      <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait skill" title="${esc(h.skill.desc)}">✦${esc(h.skill.name)}</span><span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
+      <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
       <details class="mem"><summary>記憶 ${Game.memoryCount(id)}/4・故郷 ${landHTML(id)}</summary>
         <ol>${h.memories.map((m, i) => i < Game.memoryCount(id) ? `<li>${esc(m)}</li>` : `<li class="locked">★${i + 2}</li>`).join('')}</ol></details>
       <div class="modal-actions four">
         <button type="button" class="btn" data-action="train" data-id="${id}" ${atMax || S().gold < cost ? 'disabled' : ''}>特訓<small>${atMax ? '最大' : '🪙' + num(cost)}</small></button>
-        <button type="button" class="btn" data-action="promote" data-id="${id}" ${pi.can ? '' : 'disabled'}>昇級<small>${pi.reason === 'max' ? '★5' : pi.reason === 'level' ? 'Lv' + pi.needLv : '✦' + pi.cost}</small></button>
+        <button type="button" class="btn ${pi.can ? 'btn-gold' : ''}" data-action="promote" data-id="${id}" ${pi.can || pi.reason === 'materials' ? '' : 'disabled'}>昇級<small>${pi.reason === 'max' ? '★' + D.MAX_STAR : pi.reason === 'level' ? 'Lv' + pi.needLv : pi.reason === 'materials' ? '素材が足りない' : pi.reason === 'injured' ? 'けが' : '試練へ'}</small></button>
         <button type="button" class="btn" data-action="toggle-party" data-id="${id}" data-from="detail" ${full ? 'disabled' : ''}>${inP ? '外す' : '編成'}<small>${inP ? '編成中' : full ? '満員' : ''}</small></button>
         <button type="button" class="btn" data-action="farewell" data-id="${id}">送り出す<small>✦${Game.farewellShards(id)}</small></button>
       </div>
@@ -535,6 +572,17 @@
       <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${esc(D.EQUIP_TIERS[it.tier].name)}<small>+${p(it.tier)}%</small></button>`).join('') : '<span class="muted">倉庫にない</span>'}</div></div>
       ${forgeT ? `<h3>作る</h3><div class="forge"><div class="frow">${[1, 2, 3, 4, 5].filter(t => t <= forgeT).map(t => `<button type="button" class="btn btn-small" data-action="forge" data-kind="${kind}" data-tier="${t}" data-id="${id}" ${Game.lack(Game.forgePrice(t)) ? 'disabled' : ''}>${D.EQUIP_TIERS[t].name}<small>${priceText(Game.forgePrice(t))}</small></button>`).join('')}</div></div>` : '<p class="muted">武器倉庫を建てると作れる</p>'}
       ${cur ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="${kind}">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
+  }
+  /** 昇級の試練: その英雄ひとりで特別な階に挑む。勝てば昇級（素材を払う）。負けてもけがで済む */
+  function trialModal(id) {
+    const o = Game.owned(id), pi = Game.promoteInfo(id);
+    const st = D.STARS[o.star];
+    openModal(`<h2 id="modal-title">⚔ 昇級の試練 <span class="muted">★${o.star} → ★${o.star + 1}</span></h2>
+      <p>${esc(nameOf(id))}がひとりで <b>${st.trial + 1}階</b>（試練の間）に挑む。魔物の巣をすべて潰せば、★${o.star + 1}に昇級する。</p>
+      <p class="effect">素材: ${esc(priceText(st.cost))}（昇級したときに払う）・Lv上限 ${st.maxLv} → ${D.STARS[o.star + 1].maxLv}</p>
+      <p class="muted">試練では倒れても死なない（負けたら、けがで少し休む）</p>
+      ${pi.reason === 'materials' ? `<p class="note">素材が足りない（${esc(lackText(pi.lack))}）</p>` : ''}
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="trial-start" data-id="${id}" ${pi.can ? '' : 'disabled'}>試練に挑む</button></div>`, { back: () => heroDetail(id) });
   }
   function farewellModal(id, receiverId, traitIndex) {
     const h = D.heroById[id];
@@ -625,8 +673,10 @@
   const EX = {
     ex: null, floorIndex: 0, partyIds: [], raf: 0, last: 0, acc: 0, paused: false, ending: false, cmd: null, orderMode: false,
 
-    start(floorIndex, dailyTier) {
-      const party = Game.partyForBattle().filter(p => !Game.isInjured(p.def.id));
+    start(floorIndex, dailyTier, trialId) {
+      let party = Game.partyForBattle().filter(p => !Game.isInjured(p.def.id));
+      this.trialId = trialId || null;
+      if (trialId) party = [{ def: D.heroById[trialId], owned: Game.owned(trialId) }];
       if (!party.length) { toast('塔に行ける英雄がいません'); return; }
       let extra = {};
       this.daily = null;
@@ -637,6 +687,7 @@
         this.daily = { def: r.def, tier: dailyTier };
         floorIndex = r.opts.floorIndex;
       }
+      if (trialId) extra = Object.assign({}, Game.trialOptions(trialId), { leader: trialId });
       const bare = party.filter(p => !p.owned.weapon);
       if (bare.length) setTimeout(() => toast(`${bare.map(p => p.def.name).join('・')}は素手のまま（攻撃が弱く、スキルが使えない）`), 900);
       const hungry = Game.takeRations(party.length);
@@ -889,7 +940,7 @@
       const reward = Game.applyBattleResult(this.floorIndex, win, this.partyIds, e.fallen, e.reason, daily ? Object.assign({}, e, { daily: { def: daily.def, tier: daily.tier, caches: e.caches } }) : e);
       renderWallet();
       const fi = this.floorIndex;
-      const hasNext = !daily && win && fi + 1 < D.FLOORS.length && Game.isUnlocked(fi + 1);
+      const hasNext = !daily && !e.trial && win && fi + 1 < D.FLOORS.length && Game.isUnlocked(fi + 1);
       const dailyLeft = daily ? Game.dailyTriesLeft() : 0;
       const sup = {};
       for (const k of D.RES_KEYS) if (reward.supplies && reward.supplies[k]) sup[k] = reward.supplies[k];
@@ -911,13 +962,17 @@
         ${mvp}${lost}${upsHTML}
         ${grow.length ? `<p class="muted center grow">成長: ${grow.join(' / ')}</p>` : ''}
         <p class="rewards center">${reward.gold ? '🪙+' + num(reward.gold) + '　' : ''}${reward.shards ? '✦+' + num(reward.shards) + '　' : ''}${reward.gems ? '💎+' + num(reward.gems) : ''}</p>
+        ${reward.promoted ? `<p class="note gold">✨ ${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった ──「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
+        ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
+        ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
+        ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}が「${esc(a.name)}」${a.learned ? 'を覚えた' : 'になった'}`).join('・')}</p>` : ''}
         ${(reward.loot || []).length ? `<p class="rewards center sup loot">拾った武器 ${reward.loot.map(w => SP.weaponImg(w, 'sm') + esc(Game.weaponName(w))).join('　')}</p>` : ''}
         ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => D.RESOURCES[k].icon + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
         <div class="modal-actions">
-          ${hasNext ? `<button type="button" class="btn btn-gold" data-action="start" data-floor="${fi + 1}">次へ ${fi + 2}階</button>` : ''}
-          ${daily ? `<button type="button" class="btn btn-gold" data-action="daily-start" data-tier="${daily.tier}" ${dailyLeft > 0 && Game.partyIds().length ? '' : 'disabled'}>もう一度<small>今日あと${dailyLeft}回</small></button>`
+          ${e.trial ? '' : hasNext ? `<button type="button" class="btn btn-gold" data-action="start" data-floor="${fi + 1}">次へ ${fi + 2}階</button>` : ''}
+          ${e.trial ? '' : daily ? `<button type="button" class="btn btn-gold" data-action="daily-start" data-tier="${daily.tier}" ${dailyLeft > 0 && Game.partyIds().length ? '' : 'disabled'}>もう一度<small>今日あと${dailyLeft}回</small></button>`
             : `<button type="button" class="btn ${hasNext ? '' : 'btn-gold'}" data-action="start" data-floor="${fi}" ${Game.partyIds().length ? '' : 'disabled'}>${win ? 'もう一度' : '再挑戦'}</button>`}
           <button type="button" class="btn" data-action="result-home">待機室へ</button>
         </div>`, { locked: true, onClose: () => { if (this.ex === x) this.stop(); } });
@@ -991,6 +1046,8 @@
         <li>🏰 建物や英雄をタップ（次元の門 → 塔・召喚）</li>
         <li>👆 ドラッグで見回す・ピンチで寄る</li>
         <li>⏳ 待機室の時間は現実と同じ。英雄は勝手に訓練し、喧嘩もする。仲裁はマスターの役目</li>
+        <li>⭐ 英雄はみんな★1から。レベルの上限まで育てたら、素材をそろえて「試練」に挑み、★6 Lv99 まで昇級できる</li>
+        <li>✦ 技は戦いの中で閃く（ピンチほど閃きやすい）。術は使うほど上達する</li>
         <li>👑 編成でリーダーを決める。リーダーは塔の中で仲間に指示を出し、二手に分かれて探すこともできる</li>
         <li>🗡️ 英雄は素手で呼ばれる。英雄をタップして、はじめの武器（無料）を受け取ろう。武器は武器倉庫で作れて、塔でも拾える</li>
         <li>🗼 塔の中は英雄まかせ。一緒に探索し、手掛かりを調べると任務がわかる。英雄をタップで命令</li>
@@ -1002,7 +1059,7 @@
       <p class="muted center">難易度 ${esc(Game.difficulty().name)}</p>
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="close">はじめる</button></div>
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="reset">最初からやり直す</button></div>`,
-    { onClose: () => { if (!S().seenIntro) { S().seenIntro = true; Game.save(); } } });
+    { onClose: () => { if (!S().seenIntro) { S().seenIntro = true; Game.save(); setTimeout(() => cardModal(Game.ownedList().slice(0, 1), null, 'はじめの英雄'), 0); } } });
   }
 
   // ---------- 操作 ----------
@@ -1094,13 +1151,10 @@
       case 'equip-set': Game.equip(id, Number(el.dataset.uid)); refreshHome(); heroDetail(id); break;
       case 'unequip': Game.unequip(id, el.dataset.kind); refreshHome(); heroDetail(id); break;
       case 'train': { const r = Game.train(id); if (r.ok) toast(`${nameOf(id)} Lv${r.lv}`); else if (r.reason === 'gold') toast('金貨が足りません'); renderWallet(); heroDetail(id); break; }
-      case 'promote': {
-        const r = Game.promote(id);
-        if (!r.ok) break;
-        renderWallet();
-        heroDetail(id, `✨ ★${r.star}${r.newTrait ? `・新しい特性「${esc(D.TRAITS[r.newTrait.id].name)}」` : ''}${r.memory ? `<br><span class="memory-flash">記憶がよみがえった ──「${esc(r.memory)}」</span>` : ''}`);
-        break;
-      }
+      case 'promote': trialModal(id); break;
+      case 'trial-start': closeModal(); EX.start(Game.trialOptions(id).floorIndex, null, id); break;
+      case 'card': cardModal.skip = false; openModal(`<h2 id="modal-title" class="center">カード</h2>${cardHTML(id)}`, { back: () => heroDetail(id) }); break;
+      case 'card-next': closeModal(); break;
       case 'farewell': farewellModal(id, null, 0); break;
       case 'fw': farewellModal(id, el.dataset.r || null, Number(el.dataset.i)); break;
       case 'fw-do': {

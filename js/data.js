@@ -13,14 +13,17 @@
   };
 
   // 星（★）の段階: 能力の倍率・最大レベル・次の★に上げるのに必要な「星の欠片」
+  // 第10版: だれでも★1から。★ごとのレベルの上限まで育てると、素材を払い「試練」を突破して昇級できる（★6 Lv99 まで）
+  // cost: 次の★へ昇級する素材 / trial: 試練の階（その英雄ひとりで挑む）
   const STARS = {
-    1: { mult: 1.0,  maxLv: 20, cost: 20 },
-    2: { mult: 1.25, maxLv: 30, cost: 60 },
-    3: { mult: 1.6,  maxLv: 40, cost: 150 },
-    4: { mult: 2.0,  maxLv: 50, cost: 300 },
-    5: { mult: 2.5,  maxLv: 60, cost: null },
+    1: { mult: 1.0,  maxLv: 10, cost: { shards: 30, wood: 60 },                 trial: 3 },
+    2: { mult: 1.12, maxLv: 25, cost: { shards: 80, wood: 120, ore: 40 },       trial: 17 },
+    3: { mult: 1.25, maxLv: 40, cost: { shards: 200, ore: 150, mana: 20 },      trial: 33 },
+    4: { mult: 1.4,  maxLv: 60, cost: { shards: 450, ore: 300, mana: 60 },      trial: 52 },
+    5: { mult: 1.6,  maxLv: 80, cost: { shards: 900, ore: 500, mana: 150 },     trial: 74 },
+    6: { mult: 1.8,  maxLv: 99, cost: null },
   };
-  const MAX_STAR = 5;
+  const MAX_STAR = 6;
 
   // 性格: 英雄が自分で考えて動くときのくせと、最初の信頼度
   const PERSONALITIES = {
@@ -72,6 +75,7 @@
   // voice: 吹き出しの台詞（口調）。場面ごとに、そのときどれか1つを言う
   const ROSTER = [
     { id: 'shiel', name: 'シエル', title: '銀の影', cls: 'swordsman', rarity: 3, special: true, handmade: true, art: 'shiel',
+      signature: 'kagenui', attrMod: { agi: 1, int: 1, vit: -1 },
       pers: 'careful', land: 'nox',
       profile: 'クールで無口。必要なことしか言わない。仲間をよく見ていて、危ないときは黙って前に出る。甘いものには少し弱い。',
       tone: '一人称は「私」。短く言い切る（「……行く」「問題ない」）。',
@@ -98,6 +102,8 @@
         defeat: ['……ごめん。', '次は、負けない。'],
         levelup: ['……少し、強くなった。'],
         weapon: ['……いい剣。大事にする。'],
+        inspire: ['……見えた。', '今の、覚えた。'],
+        promote: ['……少し、前に進めた。'],
       },
       memories: ['暗い場所のほうが、落ち着く。……理由は、わからない。',
         '影の都ノクスでは、灯りを守る者がいた。私は、その影を歩く役目だった。',
@@ -601,8 +607,53 @@
 
   // ---------- 第5版: 才能・訓練・仲・時間 ----------
   // 能力ごとの才能（0 なし / 1 C / 2 B / 3 A / 4 S）。訓練と戦闘で伸びる量と、伸びる上限が決まる
-  const STAT_KEYS = ['hp', 'atk', 'def', 'spd'];
-  const STAT_NAMES = { hp: '体力', atk: '攻撃', def: '防御', spd: '速さ' };
+  // 第10版: 能力値は 筋力・知能・体力・敏捷（★1 Lv1 で 10 前後。職業で上下する）
+  //   筋力 = 武器の攻撃 / 知能 = 魔法・回復の強さ、技を使える間隔 / 体力 = HP・防御 / 敏捷 = 速さ・よける・会心
+  const STAT_KEYS = ['str', 'int', 'vit', 'agi'];
+  const STAT_NAMES = { str: '筋力', int: '知能', vit: '体力', agi: '敏捷' };
+  const CLASS_ATTR = {
+    warrior:   { str: 13, int: 7,  vit: 14, agi: 8 },
+    swordsman: { str: 12, int: 8,  vit: 11, agi: 12 },
+    thief:     { str: 10, int: 9,  vit: 8,  agi: 15 },
+    archer:    { str: 11, int: 9,  vit: 9,  agi: 13 },
+    mage:      { str: 6,  int: 15, vit: 8,  agi: 10 },
+    priest:    { str: 7,  int: 14, vit: 11, agi: 9 },
+  };
+  const MAGIC_CLASSES = ['mage', 'priest'];           // 攻撃と回復に知能を使う職業
+  // 術（ずっと効く。使うほど練度がたまり、下級→中級→上級→極）。武器の種類で使う術が決まる
+  const ARTS = {
+    sword:  { name: '剣術' }, axe: { name: '斧術' }, shield: { name: '盾術' }, dagger: { name: '短剣術' },
+    bow: { name: '弓術' }, magic: { name: '魔術' }, holy: { name: '神聖術' }, fist: { name: '体術' },
+  };
+  const WEAPON_ART = { sword: 'sword', greatsword: 'sword', axe: 'axe', fork: 'axe', shield: 'shield', daggers: 'dagger', bow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic' };
+  const CLASS_ART = { warrior: 'shield', swordsman: 'sword', thief: 'dagger', archer: 'bow', mage: 'magic', priest: 'holy' };
+  const ART_RANKS = [
+    { name: '下級', exp: 0,    mult: 1.0 },
+    { name: '中級', exp: 300,  mult: 1.08 },
+    { name: '上級', exp: 1200, mult: 1.18 },
+    { name: '極',   exp: 4000, mult: 1.32 },
+  ];
+  const ART_LEARN = 60;                                // まだ覚えていない術は、これだけ練度がたまると「下級」になる
+  // 技（戦いの中で閃いて覚える。極限ほど閃きやすい）。art: その術の武器を持っていると使える
+  const TECHS = {
+    kagenui:  { name: '影縫い',   art: 'sword',  type: 'single', mult: 2.7, cd: 4, sure: true, desc: '影から踏み込む、必ず当たる重い一撃', signature: true },
+    shippu:   { name: '疾風斬り', art: 'sword',  type: 'single', mult: 2.2, cd: 3, desc: '踏み込んで斬る' },
+    kaiten:   { name: '回転斬り', art: 'sword',  type: 'aoe',    mult: 1.2, cd: 4, desc: 'まわりの敵をまとめて斬る' },
+    daichi:   { name: '大地割り', art: 'axe',    type: 'aoe',    mult: 1.4, cd: 4, desc: '地面ごと叩き割る' },
+    teppeki:  { name: '鉄壁',     art: 'shield', type: 'taunt',  cd: 5, partyDef: true, desc: '敵を引きつけ、仲間の守りも固める' },
+    midare:   { name: '乱れ突き', art: 'dagger', type: 'multi',  mult: 0.75, hits: 4, cd: 3, desc: 'すばやく何度も突く' },
+    nerai:    { name: '狙い撃ち', art: 'bow',    type: 'single', mult: 2.4, cd: 3, sure: true, desc: '急所を狙って射る' },
+    ame:      { name: '雨矢',     art: 'bow',    type: 'multi',  mult: 0.6, hits: 5, spread: true, cd: 4, desc: '矢の雨を降らせる' },
+    kaen:     { name: '火球',     art: 'magic',  type: 'aoe',    mult: 1.3, cd: 4, desc: '燃える球が弾ける' },
+    raigeki:  { name: '雷撃',     art: 'magic',  type: 'single', mult: 2.6, cd: 4, desc: '雷を落とす' },
+    iyashi:   { name: '癒しの光', art: 'holy',   type: 'heal_all', mult: 1.2, cd: 5, desc: '仲間みんなの傷を癒す' },
+    seiken:   { name: '聖なる槌', art: 'holy',   type: 'single', mult: 2.0, cd: 4, desc: '光の槌を振り下ろす' },
+    sutemi:   { name: '捨て身',   art: 'fist',   type: 'single', mult: 2.0, cd: 4, desc: '身を投げ出して殴る' },
+  };
+  const MAX_TECHS = 4;
+  // 閃きやすさ（1回の戦いで、1人1つまで）
+  const INSPIRE = { desperate: 0.3, avenge: 0.35, boss: 0.45, surrounded: 0.08, kill: 0.01 };
+  const INSPIRE_NAMES = { desperate: '窮地で敵を倒した', avenge: '仲間が倒れた直後に敵を倒した', boss: 'ボスにとどめを刺した', surrounded: '囲まれながら戦った', kill: '敵を倒した' };
   const TALENT_NAMES = ['—', 'C', 'B', 'A', 'S'];
   const TALENT_MULT = [0, 0.5, 1, 1.5, 2];
   const TALENT_CAP = [0, 0.12, 0.22, 0.36, 0.5];      // 訓練と戦闘で伸ばせる上限（基本の能力に対する割合。★で増える）
@@ -682,6 +733,7 @@
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
+    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, MISSIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,

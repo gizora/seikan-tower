@@ -92,12 +92,12 @@
   }
 
   // ---------- 才能 ----------
-  const TALENT_WEIGHT = {
-    warrior: { hp: 3, atk: 1, def: 3, spd: 1 }, swordsman: { hp: 1.5, atk: 3, def: 1.5, spd: 1.5 }, thief: { hp: 1, atk: 2, def: 1, spd: 3 },
-    archer: { hp: 1, atk: 3, def: 1, spd: 2 }, mage: { hp: 1, atk: 3.5, def: 1, spd: 1.5 }, priest: { hp: 2.5, atk: 2.5, def: 2, spd: 1 },
+  const TALENT_WEIGHT = {                     // 第10版: 筋力・知能・体力・敏捷
+    warrior: { str: 3, int: 0.5, vit: 3, agi: 1 }, swordsman: { str: 3, int: 1, vit: 1.5, agi: 2 }, thief: { str: 1.5, int: 1, vit: 1, agi: 3.5 },
+    archer: { str: 2.5, int: 1, vit: 1, agi: 3 }, mage: { str: 0.5, int: 4, vit: 1, agi: 1.5 }, priest: { str: 0.5, int: 3.5, vit: 2.5, agi: 1 },
   };
   function makeTalents(rng, cls, r) {
-    const t = { hp: 0, atk: 0, def: 0, spd: 0 };
+    const t = { str: 0, int: 0, vit: 0, agi: 0 };
     let left = D.TALENT_TOTAL[r] + (chance(rng, 0.25) ? 1 : 0) - (chance(rng, 0.2) ? 1 : 0);
     const w = TALENT_WEIGHT[cls];
     let guard = 0;

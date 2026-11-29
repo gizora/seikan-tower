@@ -704,6 +704,8 @@
       if (def && def.art && HART[def.art]) return `<img class="px body art ${cls || ''}" src="${this.url(this.heroCanvas(id, 'idle0'), 2)}" alt="" width="${HH * 2}" height="${HH * 2}">`;
       return `<img class="px body ${cls || ''}" src="${this.heroUrl(id)}" alt="" width="${HW * 2}" height="${HH * 2}">`;
     },
+    /** 手に入れたときのカードのイラスト（data URL）。なければ null */
+    cardUrl(id) { const def = D.heroById[id]; return def && def.art && HART[def.art] && HART[def.art].card ? HART[def.art].card : null; },
     /** 手作りの英雄（VRoid の絵）か */
     isArt(id) { const def = D.heroById[id]; return !!(def && def.art && HART[def.art]); },
     artPoses(id) { const def = D.heroById[id]; return def && HART[def.art] ? HART[def.art].poses : []; },
