@@ -728,7 +728,7 @@
       opts = options || {};
       if (world && container === el) return;
       container = el;
-      world = W3.createWorld(el, { dist: 12.5, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 36, bounds: 30, shadowSize: 16, bloom: 0.35, pixel: false, tilt: false, onTap });
+      world = W3.createWorld(el, { dist: 13, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 34, bounds: 30, shadowSize: 16, bloom: 0.35, pixel: false, tilt: false, autoPitch: [0.98, 0.62], keepFollow: true, followResume: 3000, onTap });
       layer = document.createElement('div');
       layer.className = 'num-layer';
       el.appendChild(layer);
@@ -744,7 +744,7 @@
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
       world.cam.follow = () => center();
-      world.cam.dist = 12.5;
+      world.setDist(13); world.cam.home.dist = 13;
       onEvent.saidEnemy = false;
       setTimeout(() => { if (ex && ex.leader()) say(ex.leader().id, 'start', true); }, 1200);
       world.resize();
@@ -760,7 +760,8 @@
     setPicked(uid) { picked = uid; },
     follow(uid) {
       followAll = !uid;
-      if (!uid) { world.cam.follow = () => center(); return; }
+      world.cam.pauseUntil = 0; world.cam.targetGoal = null;           // すぐに追いかける
+      if (!uid) { world.cam.follow = () => center(); world.cam.distGoal = world.cam.home.dist; return; }
       world.cam.follow = () => { const u = ex.unitById(uid); return u ? toWorld(u.x, u.y, ex.map) : center(); };
     },
     showMoveTarget(tx, ty) {
@@ -773,6 +774,8 @@
       setTimeout(() => { if (movePreview) { world.scene.remove(movePreview); movePreview = null; } }, 1600);
     },
     rotate(d) { if (world) world.rotate(d); },
+    /** 視点の状態（テスト用） */
+    camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     /** 小さな地図（見た場所・英雄・見えている敵・出口・巣・手掛かり） */
     drawMap(cv) {

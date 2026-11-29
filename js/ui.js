@@ -125,6 +125,7 @@
     const list = [];
     for (const q of s.quarrels) list.push(`<button type="button" class="notice quarrel" data-action="quarrel" data-qid="${q.id}">${faceHTML(q.a)}${faceHTML(q.b)}<span>${esc(nameOf(q.a))}と${esc(nameOf(q.b))}が喧嘩しています</span></button>`);
     if (s.proposals.length) list.push(`<button type="button" class="notice prop" data-action="building" data-key="plaza"><span class="badge">${s.proposals.length}</span><span>提案があります</span></button>`);
+    if (!Object.keys(s.heroes).length && Game.unsummonedCount() > 0) list.push(`<button type="button" class="notice summon" data-action="gacha"><span>🔮 英雄がいない。召喚で呼ぼう${s.freePull ? '（はじめの1回は無料）' : ''}</span></button>`);
     const inj = Object.keys(s.heroes).filter(id => s.heroes[id].injured > 0);
     const bare = Object.keys(s.heroes).filter(id => Game.canClaimStarter(id));
     if (bare.length) list.push(`<button type="button" class="notice bare" data-action="weapon" data-id="${bare[0]}"><span>✊ ${bare.map(nameOf).map(esc).slice(0, 3).join('・')}${bare.length > 3 ? ' ほか' : ''}は素手。はじめの武器を受け取ろう</span></button>`);
@@ -396,19 +397,21 @@
     openModal(`
       <h2 id="modal-title">🔮 召喚</h2>
       <div class="portal-card"><div class="portal" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div class="pull-row">
+        ${s.freePull ? `<div class="pull-row one"><button type="button" class="btn btn-gold big free-pull" data-action="pull" data-n="1">はじめての召喚<small>無料</small></button></div><p class="gacha-info">まずは1人、英雄を呼ぼう</p>` : ''}
+        <div class="pull-row" ${s.freePull ? 'hidden' : ''}>
           <button type="button" class="btn" data-action="pull" data-n="1" ${s.gems < D.GACHA.cost1 ? 'disabled' : ''}>1回<small>💎${D.GACHA.cost1}</small></button>
           <button type="button" class="btn btn-gold" data-action="pull" data-n="10" ${s.gems < D.GACHA.cost10 ? 'disabled' : ''}>10回<small>💎${num(D.GACHA.cost10)}</small></button>
         </div>
         <p class="gacha-info">${D.HANDMADE_ONLY ? `まだ会っていない英雄 ${Game.unsummonedCount()}人` : `★3 ${Math.round(r[3] * 100)}%・天井まで ${Game.pityLeft()}`}・宿舎 ${Object.keys(s.heroes).length}/${Game.dormCap()}</p>
       </div>
       <p class="muted">呼ばれるのは、記憶をなくした${esc(s.base.name)}の人々。同じ英雄は二度と現れない。${D.HANDMADE_ONLY ? '新しい英雄がいないときは、武器や物資が届く。' : ''}</p>
-      ${Game.roomLeft() <= 0 ? '<p class="note">宿舎がいっぱい（新しい英雄は帰ってしまう）</p>' : ''}${close}`, { back: () => buildingModal('gate') });
+      ${Game.roomLeft() <= 0 ? '<p class="note">宿舎がいっぱい（新しい英雄は帰ってしまう）</p>' : ''}${close}`, { back: () => buildingModal('gate'), focus: s.freePull ? '.free-pull' : undefined });
   }
   function doPull(n) {
     const res = Game.pull(n);
     if (!res) { toast('召喚石が足りません'); return; }
     renderWallet();
+    renderNotices();
     Room.refresh();
     const fresh = res.filter(r => r.isNew).map(r => r.id);
     if (fresh.length && !doPull.shown) { doPull.shown = true; cardModal(fresh, () => { doPull.shown = false; showPull(res, n); }); return; }
@@ -438,6 +441,7 @@
   }
 
   // ---------- 第10版: カード（手に入れたとき・英雄の画面から） ----------
+  const CLASS_EN = { warrior: 'Warrior', swordsman: 'Swordsman', thief: 'Thief', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
   const starsHTML = (n) => '★'.repeat(n) + '<i>' + '☆'.repeat(D.MAX_STAR - n) + '</i>';
   function cardHTML(id) {
     const h = D.heroById[id], o = Game.owned(id);
@@ -445,10 +449,21 @@
     const art = SP.cardUrl && SP.cardUrl(id);
     const hello = h.voice && h.voice.hello ? h.voice.hello[0] : h.line;
     const techs = Game.techs(id);
-    return `<div class="hcard r${o.star}">
-      <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}
-        <div class="hc-name"><small>${esc(h.title || '')}</small><b>${esc(h.name)}</b><span class="hc-pers">${esc(D.PERSONALITIES[h.pers].name)}</span></div></div>
-      <div class="hc-top"><span class="hc-stars" aria-label="★${o.star}">${starsHTML(o.star)}</span><span class="hc-cls">${D.CLASSES[h.cls].icon} ${esc(D.CLASSES[h.cls].name)}・Lv${o.lv}</span></div>
+    // 第11版: カードの形（銀の枠・左上の番号・右の帯に縦の★・しま模様の背景・下の名前の板）
+    const no = String(Math.max(1, D.ROSTER.findIndex(r => r.id === id) + 1 || Object.keys(S().heroes).indexOf(id) + 1)).padStart(2, '0');
+    const slots = Array.from({ length: D.MAX_STAR }, (_, i) => `<i class="${i < o.star ? 'on' : ''}">★</i>`).join('');
+    return `<div class="hcard c-${h.cls} r${o.star}">
+      <div class="hc-frame"><div class="hc-face">
+        <div class="hc-bg" aria-hidden="true"></div>
+        <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}</div>
+        <div class="hc-no" aria-label="No.${no}">${no}</div>
+        <div class="hc-cls"><span>${esc(D.CLASSES[h.cls].name)}</span><small>${CLASS_EN[h.cls] || ''}</small></div>
+        <div class="hc-band" aria-label="★${o.star}">${slots}</div>
+        <div class="hc-corner" aria-hidden="true"></div>
+        <div class="hc-name"><small>${esc(h.title || '')}</small><b>${esc(h.name)}</b></div>
+        <div class="hc-shine" aria-hidden="true"></div>
+      </div></div>
+      <div class="hc-meta"><span class="hc-stars">${starsHTML(o.star)}</span><span>Lv${o.lv} / ${Game.maxLv(id)}</span><span class="hc-pers">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       <div class="hc-body">
         <div class="hc-stats">${D.STAT_KEYS.map(k => `<div class="hc-st"><span>${D.STAT_NAMES[k]}</span><b>${Math.round(A[k])}</b><i><em style="width:${Math.min(100, A[k] / (D.CLASS_ATTR[h.cls][k] * 2.2) * 50)}%"></em></i><small class="tal t${tal[k]}">${D.TALENT_NAMES[tal[k]]}</small></div>`).join('')}</div>
         <div class="hc-skills"><div><h4>術</h4>${Game.arts(id).map(a => `<span class="chip-s art">${esc(a.name)}</span>`).join('')}</div>
@@ -512,7 +527,7 @@
     const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${D.EQUIP_KINDS[kind].icon} ${o.equip[kind] ? esc(D.EQUIP_TIERS[o.equip[kind]].name) : '—'}</button>`;
     openModal(`
       <div class="detail-head" data-hero-detail="${id}">
-        <div class="detail-face r${o.star}">${SP.heroImg(id)}</div>
+        <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
         <div class="dh">
           <h2 id="modal-title">${esc(h.name)} <span class="muted">${c.icon}${esc(c.name)}</span></h2>
           <div class="muted">${esc(h.title || '')}</div>
@@ -1043,8 +1058,9 @@
       <h2 id="modal-title">✦ ${esc(s.base.name)}</h2>
       <p>ここは、滅びかけた世界「${esc(s.base.name)}」の待機室。塔の<b>100階</b>を制覇すれば、世界を救える。</p>
       <ul class="intro">
+        <li>🔮 まずは召喚で英雄を呼ぶ（はじめの1回は無料）</li>
         <li>🏰 建物や英雄をタップ（次元の門 → 塔・召喚）</li>
-        <li>👆 ドラッグで見回す・ピンチで寄る</li>
+        <li>👆 ドラッグで見回す・ピンチで寄り引き・ダブルタップで寄る。⟲⟳で45°ずつ回し、⌂で元の見え方に戻る</li>
         <li>⏳ 待機室の時間は現実と同じ。英雄は勝手に訓練し、喧嘩もする。仲裁はマスターの役目</li>
         <li>⭐ 英雄はみんな★1から。レベルの上限まで育てたら、素材をそろえて「試練」に挑み、★6 Lv99 まで昇級できる</li>
         <li>✦ 技は戦いの中で閃く（ピンチほど閃きやすい）。術は使うほど上達する</li>
@@ -1059,7 +1075,12 @@
       <p class="muted center">難易度 ${esc(Game.difficulty().name)}</p>
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="close">はじめる</button></div>
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="reset">最初からやり直す</button></div>`,
-    { onClose: () => { if (!S().seenIntro) { S().seenIntro = true; Game.save(); setTimeout(() => cardModal(Game.ownedList().slice(0, 1), null, 'はじめの英雄'), 0); } } });
+    { onClose: () => {
+      if (S().seenIntro) return;
+      S().seenIntro = true; Game.save();
+      // 第11版: 英雄は召喚で手に入れる（はじめの1回は無料）
+      setTimeout(() => { if (!Game.ownedList().length) gachaModal(); else cardModal(Game.ownedList().slice(0, 1), null, 'はじめの英雄'); }, 0);
+    } });
   }
 
   // ---------- 操作 ----------
@@ -1184,7 +1205,14 @@
       case 'x-cancel': EX.closeCmd(); break;
       case 'xprop-yes': EX.answerProposal(true); break;
       case 'xprop-no': EX.answerProposal(false); break;
-      case 'cam': { const v = el.dataset.v; const target = EX.ex ? Field : Room; if (v === 'l') target.rotate(0.4); else if (v === 'r') target.rotate(-0.4); else if (v === 'in') target.zoom(0.85); else if (v === 'out') target.zoom(1.18); else if (v === 'all' && EX.ex) Field.follow(null); break; }
+      case 'cam': {                       // 第11版: 回すのは 45° ずつ・⌂ ではじめの見え方に戻す
+        const v = el.dataset.v; const target = EX.ex ? Field : Room;
+        if (v === 'l') target.rotate(Math.PI / 4); else if (v === 'r') target.rotate(-Math.PI / 4);
+        else if (v === 'in') target.zoom(0.78); else if (v === 'out') target.zoom(1.28);
+        else if (v === 'all' && EX.ex) Field.follow(null);
+        else if (v === 'home' && !EX.ex) Room.resetView();
+        break;
+      }
       default: break;
     }
   });

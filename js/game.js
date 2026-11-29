@@ -72,11 +72,8 @@
     const used = new Set(usedNames);
     const starters = [];
     const handmade = D.HANDMADE_ONLY && D.ROSTER.length > 0;
-    if (handmade) {                                  // 第9版: はじめにいるのは、手作りの英雄の最初の1人
-      const def = D.ROSTER[0];
-      heroes[def.id] = newOwned(def.id);
-      heroes[def.id].trust += 10;
-      starters.push(def.id);
+    if (handmade) {
+      // 第11版: はじめは英雄がいない。最初の召喚（無料）で英雄を手に入れる
     } else ['warrior', 'priest', 'swordsman'].forEach((cls, i) => {
       const def = registerDef(HG.generate(Math.random, 1, used, i + 1, cls));
       used.add(def.name); usedNames.push(def.name);
@@ -94,7 +91,8 @@
       shards: 0,
       heroes,
       party: starters.concat([null, null, null, null]).slice(0, D.PARTY_SIZE),
-      leader: starters[0],                          // 第9版: パーティーのリーダー
+      leader: starters[0] || null,                  // 第9版: パーティーのリーダー
+      freePull: handmade,                           // 第11版: 最初の召喚は無料
       rows: {},
       tactics: Object.assign({}, D.DEFAULT_TACTICS),
       cleared: 0,
@@ -308,6 +306,8 @@
     const sd = (s.daily && typeof s.daily === 'object') ? s.daily : {};
     out.daily = { day: typeof sd.day === 'string' ? sd.day : '', tries: Math.max(0, int(sd.tries, 0)) };
     out.hungry = !!s.hungry && out.res.food <= 0;
+    out.freePull = s.freePull === true || (D.HANDMADE_ONLY && Object.keys(out.heroes).length === 0);   // 第11版: 最初の召喚は無料
+    out.leader = out.party.includes(s.leader) ? s.leader : (out.party.find(Boolean) || null);
     for (const id of Object.keys(out.heroes)) { const w = out.heroes[id].work; if (w && !D.PROD_BUILDINGS.includes(w)) out.heroes[id].work = null; }
     // 戦略室でまだ使えない作戦は、ふつうの作戦にそろえる
     for (const key of Object.keys(D.TACTICS)) {
@@ -1240,10 +1240,12 @@
 
     pull(n, rng) {
       rng = rng || this.rng;
-      const cost = n === 10 ? D.GACHA.cost10 : D.GACHA.cost1 * n;
       const s = this.state;
+      const free = n === 1 && s.freePull;           // 最初の召喚は無料
+      const cost = free ? 0 : n === 10 ? D.GACHA.cost10 : D.GACHA.cost1 * n;
       if (s.gems < cost) return null;
       s.gems -= cost;
+      if (free) s.freePull = false;
       const results = [];
       if (D.HANDMADE_ONLY) {
         for (let i = 0; i < n; i++) {

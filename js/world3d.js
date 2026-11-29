@@ -181,6 +181,10 @@
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(opts.fov || 32, 1, 0.5, 400);
     const cam = { target: new THREE.Vector3(0, 0, 0), dist: opts.dist || 26, az: opts.az || 0.6, pol: opts.pol || 0.95, minDist: opts.minDist || 10, maxDist: opts.maxDist || 48, bounds: opts.bounds || 30, follow: null };
+    // 第11版: 見やすい視点（なめらかに動く・寄るほど低い角度・ドラッグのあとは自動で戻る）
+    cam.distGoal = cam.dist; cam.azGoal = cam.az; cam.targetGoal = null; cam.pauseUntil = 0;
+    cam.home = { dist: cam.dist, az: cam.az, target: new THREE.Vector3(0, 0, 0) };
+    const vel = { x: 0, z: 0 };
     // 光
     const hemi = new THREE.HemisphereLight(0xbcc8ff, 0x3a2a24, 0.55);
     scene.add(hemi);
@@ -213,7 +217,18 @@
     }
 
     function updateCamera() {
-      if (cam.follow) cam.target.lerp(cam.follow(), 0.12);
+      const now = performance.now();
+      cam.dist += (cam.distGoal - cam.dist) * 0.16;
+      cam.az += (cam.azGoal - cam.az) * 0.16;
+      if (cam.targetGoal) { cam.target.lerp(cam.targetGoal, 0.12); if (cam.target.distanceTo(cam.targetGoal) < 0.05) cam.targetGoal = null; }
+      else if (cam.follow && now > cam.pauseUntil) cam.target.lerp(cam.follow(), 0.1);
+      if (!pointers.size && (Math.abs(vel.x) > 0.001 || Math.abs(vel.z) > 0.001)) {     // 離したあと少しすべる
+        cam.target.x += vel.x; cam.target.z += vel.z; vel.x *= 0.9; vel.z *= 0.9; clampTarget();
+      }
+      if (opts.autoPitch) {                                                           // 遠いと真上寄り・近いと低い角度
+        const k = Math.max(0, Math.min(1, (cam.dist - cam.minDist) / Math.max(1, cam.maxDist - cam.minDist)));
+        cam.pol = opts.autoPitch[0] + (opts.autoPitch[1] - opts.autoPitch[0]) * k;
+      }
       const r = cam.dist * (cam.aspectK || 1);
       camera.position.set(cam.target.x + Math.sin(cam.az) * Math.sin(cam.pol) * r, cam.target.y + Math.cos(cam.pol) * r, cam.target.z + Math.cos(cam.az) * Math.sin(cam.pol) * r);
       camera.lookAt(cam.target);
@@ -255,7 +270,11 @@
 
     // 操作: ドラッグで移動・ピンチ/ホイールで拡大・2本指でひねって回転。動かさずに離したらタップ
     const pointers = new Map();
-    let downAt = null, moved = false, lastPinch = 0, lastAngle = 0;
+    let downAt = null, moved = false, lastPinch = 0, lastAngle = 0, lastTap = 0;
+    function clampTarget() {
+      if (opts.clamp) opts.clamp(cam.target);
+      else { const len = Math.hypot(cam.target.x, cam.target.z); if (len > cam.bounds) { cam.target.x *= cam.bounds / len; cam.target.z *= cam.bounds / len; } }
+    }
     const raycaster = new THREE.Raycaster();
     raycaster.layers.enableAll();
     const ndc = new THREE.Vector2();
@@ -287,35 +306,48 @@
       if (pointers.size === 1) {
         if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) moved = true;
         if (!moved) return;
-        if (downAt.button === 2 || downAt.shift) { cam.az -= dx * 0.008; cam.pol = Math.max(0.55, Math.min(1.25, cam.pol - dy * 0.005)); }
+        if (downAt.button === 2 || downAt.shift) { cam.az -= dx * 0.008; cam.azGoal = cam.az; }
         else {
-          cam.follow = null;
+          if (!opts.keepFollow) cam.follow = null;
+          cam.pauseUntil = performance.now() + (opts.followResume || 3500);          // 少したつと、また追いかける
+          cam.targetGoal = null;
           const s = cam.dist / 520;
           const ca = Math.cos(cam.az), sa = Math.sin(cam.az);
           // 横に動かすと右方向へ、縦に動かすと奥行き方向へ（カメラの向きに合わせる）
-          cam.target.x += -ca * dx * s - sa * dy * s;
-          cam.target.z += sa * dx * s - ca * dy * s;
-          if (opts.clamp) opts.clamp(cam.target);
-          else { const len = Math.hypot(cam.target.x, cam.target.z); if (len > cam.bounds) { cam.target.x *= cam.bounds / len; cam.target.z *= cam.bounds / len; } }
+          const mx = -ca * dx * s - sa * dy * s, mz = sa * dx * s - ca * dy * s;
+          cam.target.x += mx; cam.target.z += mz;
+          vel.x = mx * 0.6; vel.z = mz * 0.6;
+          clampTarget();
         }
       } else if (pointers.size === 2) {
         const [a, b] = [...pointers.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y), ang = Math.atan2(b.y - a.y, b.x - a.x);
-        if (lastPinch) cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist * lastPinch / d));
-        cam.az -= (ang - lastAngle);
-        lastPinch = d; lastAngle = ang;
+        if (lastPinch) { cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * lastPinch / d)); cam.dist = cam.distGoal; }
+        lastPinch = d; lastAngle = ang;                                           // 2本指は寄る・引くだけ（ひねっても回らない）
       }
     });
     const up = (e) => {
       const wasSingle = pointers.size === 1;
       pointers.delete(e.pointerId);
-      if (wasSingle && downAt && !moved && opts.onTap) opts.onTap({ x: e.clientX, y: e.clientY, pick: (objs) => pick(e.clientX, e.clientY, objs), ground: () => groundAt(e.clientX, e.clientY) });
+      if (wasSingle && downAt && !moved) {
+        const now = performance.now();
+        if (now - lastTap < 320 && opts.doubleTap !== false) {                     // ダブルタップ: 寄る（寄っていたら戻す）
+          lastTap = 0;
+          const g = groundAt(e.clientX, e.clientY);
+          if (cam.distGoal > cam.minDist * 1.6) { cam.distGoal = Math.max(cam.minDist, cam.distGoal * 0.55); if (g && !cam.follow) cam.targetGoal = g; }
+          else cam.distGoal = cam.home.dist;
+          cam.pauseUntil = now + (opts.followResume || 3500);
+        } else {
+          lastTap = now;
+          if (opts.onTap) opts.onTap({ x: e.clientX, y: e.clientY, pick: (objs) => pick(e.clientX, e.clientY, objs), ground: () => groundAt(e.clientX, e.clientY) });
+        }
+      }
       if (!pointers.size) { downAt = null; lastPinch = 0; }
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', (e) => { pointers.delete(e.pointerId); downAt = null; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-    canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist * (e.deltaY > 0 ? 1.1 : 0.9))); }, { passive: false });
+    canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
 
     let raf = 0, running = false, last = 0;
     const world = {
@@ -337,8 +369,13 @@
         const r = canvas.getBoundingClientRect();
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, visible: p.z < 1 };
       },
-      rotate(d) { cam.az += d; },
-      zoom(f) { cam.dist = Math.max(cam.minDist, Math.min(cam.maxDist, cam.dist * f)); },
+      rotate(d) { cam.azGoal += d; },
+      zoom(f) { cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * f)); },
+      /** その場所へカメラを動かす */
+      focus(x, z, dist) { cam.targetGoal = new THREE.Vector3(x, 0, z); if (dist) cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, dist)); cam.pauseUntil = performance.now() + 2500; },
+      /** はじめの見え方に戻す */
+      resetView() { cam.targetGoal = cam.home.target.clone(); cam.distGoal = cam.home.dist; cam.azGoal = cam.home.az; cam.pauseUntil = 0; },
+      setDist(d) { cam.dist = cam.distGoal = d; },
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
     function loop(now) {

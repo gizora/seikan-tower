@@ -690,7 +690,11 @@
     }
     const objs = Object.values(plotGroups).concat(memorialGroup ? [memorialGroup] : [], fortGroup ? [fortGroup] : []);
     const b = ev.pick(objs)[0];
-    if (b && b.object.userData.key) { if (b.object.userData.key === 'memorial') opts.onMemorial && opts.onMemorial(); else opts.onBuilding(b.object.userData.key); }
+    if (b && b.object.userData.key) {
+      const key = b.object.userData.key, p = key === 'memorial' ? MEMORIAL : PLOTS[key];
+      if (p) world.focus(p.x, p.z, Math.min(world.cam.distGoal, 17));            // その建物へカメラを寄せる
+      if (key === 'memorial') opts.onMemorial && opts.onMemorial(); else opts.onBuilding(key);
+    }
   }
 
   const Room = {
@@ -700,7 +704,7 @@
       if (world) { world.dispose(); world = null; heroes = {}; sync.key = ''; }
       container = el;
       mats();
-      world = W3.createWorld(el, { dist: 19, az: 0.55, pol: 0.82, fov: 30, minDist: 9, maxDist: 52, bounds: 15, shadowSize: 26, pixel: false, tilt: false, onTap });
+      world = W3.createWorld(el, { dist: 26, az: 0.55, pol: 0.82, fov: 30, minDist: 8, maxDist: 52, bounds: 15, shadowSize: 26, pixel: false, tilt: false, autoPitch: [1.02, 0.66], onTap });
       buildGround();
       sync.key = ''; sync.started = false;
       sync();
@@ -728,9 +732,12 @@
     say(id, key) { return say(id, key, true); },
     bubbleCount() { return bubbles.length; },
     rotate(d) { if (world) world.rotate(d); },
+    /** 視点の状態（テスト用） */
+    camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     clearSelection() { for (const h of Object.values(heroes)) h.selected = false; },
-    follow(id) { const h = heroes[id]; if (h && world) world.cam.follow = () => new THREE.Vector3(h.x, 0, h.z); },
+    follow(id) { const h = heroes[id]; if (h && world) { world.cam.follow = () => new THREE.Vector3(h.x, 0, h.z); world.cam.pauseUntil = 0; if (world.cam.distGoal > 18) world.cam.distGoal = 14; } },
+    resetView() { if (world) { world.cam.follow = null; world.resetView(); } },
     debug() { return Object.values(heroes).map(h => ({ id: h.id, x: +h.x.toFixed(2), z: +h.z.toFixed(2), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null })); },
     screenPos(id) { const h = heroes[id]; return h && world ? world.toScreen(new THREE.Vector3(h.x, 1.0, h.z)) : null; },
     fortPos() { if (!world) return null; const a = Math.PI * 0.75; return world.toScreen(new THREE.Vector3(Math.sin(a) * WALL_R, 1.4, -Math.cos(a) * WALL_R)); },

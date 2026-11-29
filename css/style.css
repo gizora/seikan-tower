@@ -75,6 +75,7 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 @keyframes drop { from { transform: translateY(-10px); opacity: 0; } }
 @keyframes shake { 0%, 90%, 100% { transform: none; } 92% { transform: translateX(-3px); } 96% { transform: translateX(3px); } }
 .cam-tools { position: absolute; right: calc(10px + var(--safe-r)); bottom: calc(14px + var(--safe-b)); display: flex; flex-direction: column; gap: 6px; }
+body.in-tower .cam-tools:not(.x-cam) { display: none; }   /* 塔の中では待機室の視点ボタンを隠す */
 .cam-tools button { width: 42px; height: 42px; border-radius: 12px; border: 1px solid var(--edge); background: var(--glass); font-size: 17px; font-weight: 900; color: #d8f4ff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
 
 /* ---------- ボタン ---------- */
@@ -250,6 +251,7 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 @keyframes pulse { 50% { transform: scale(1.08); opacity: .85; } }
 .pull-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pull-row .btn { min-height: 56px; }
+.pull-row.one { grid-template-columns: minmax(0, 260px); justify-content: center; }
 .gacha-info { font-size: 12px; color: #d8e8ff; margin: 10px 0 0; font-family: var(--mono); }
 .pull-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 8px 0 12px; }
 .pull-grid.one { grid-template-columns: 1fr; justify-items: center; }
@@ -287,6 +289,11 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 .detail-face { width: 70px; height: 112px; border-radius: 12px; display: grid; place-items: center; background: radial-gradient(circle at 50% 70%, rgba(111, 227, 255, .2), var(--bg2)); border: 1.5px solid var(--r1); flex: none; }
 .detail-face.r2 { border-color: var(--r2); } .detail-face.r3, .detail-face.r4, .detail-face.r5 { border-color: var(--r3); box-shadow: 0 0 14px rgba(255, 211, 106, .25); }
 .detail-face img.px { width: 48px; height: 96px; }
+/* 第11版: 手作りの英雄はカードの絵を、つぶさずに上半身中心で見せる */
+.detail-face { overflow: hidden; }
+.detail-face img.art-thumb { width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transform: scale(1.55); transform-origin: 50% 12%; }
+/* ドット絵の正方形の絵（手作りの英雄）を、縦長の枠でつぶさない */
+img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .dh { flex: 1; min-width: 0; }
 .dh h2 { margin: 0; }
 .dh h2::before { display: none; }
@@ -478,16 +485,39 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 .mat-card .mat { font-size: 30px; line-height: 48px; }
 
 /* 第10版: カード・能力値・術と技 */
-.hcard { position: relative; margin: 6px auto 8px; max-width: 340px; border-radius: 16px; overflow: hidden; border: 2px solid rgba(255, 255, 255, .25); background: #120e22; box-shadow: 0 8px 30px rgba(0, 0, 0, .5); }
-.hcard.r1 { border-color: #9aa4b8; } .hcard.r2 { border-color: #6fe3ff; } .hcard.r3 { border-color: #c8a8ff; } .hcard.r4 { border-color: #ffb86a; } .hcard.r5 { border-color: #ff7aa8; } .hcard.r6 { border-color: #ffe27a; box-shadow: 0 0 24px rgba(255, 226, 122, .5); }
-.hc-art { aspect-ratio: 3 / 4; overflow: hidden; display: flex; align-items: center; justify-content: center; background: #1a1430; }
-.hc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.hc-art img.px.body { width: 70%; height: auto; object-fit: contain; }
-.hc-top { position: absolute; top: 8px; left: 10px; right: 10px; display: flex; justify-content: space-between; font-size: 12px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+/* 第11版: カード（銀の枠・左上の番号・右の帯に縦の★・職業の色のしま模様・下の名前の板） */
+.hcard { --cc: #e8742a; --cc2: #ffb35a; position: relative; margin: 6px auto 8px; max-width: 320px; }
+.hcard.c-warrior { --cc: #b8323a; --cc2: #ff7a6a; } .hcard.c-swordsman { --cc: #e0661f; --cc2: #ffb35a; } .hcard.c-thief { --cc: #2f8f5a; --cc2: #8ef0a8; }
+.hcard.c-archer { --cc: #1f8a8a; --cc2: #7ff0e0; } .hcard.c-mage { --cc: #5a3fd0; --cc2: #b9a2ff; } .hcard.c-priest { --cc: #c99a22; --cc2: #ffe58a; }
+.hc-frame { padding: 7px; border-radius: 16px; background: linear-gradient(145deg, #f4f6fa 0%, #9ea4b0 22%, #e9ecf2 45%, #7c828e 70%, #d8dce4 100%); box-shadow: 0 10px 30px rgba(0, 0, 0, .55), inset 0 0 0 1px rgba(255, 255, 255, .6); animation: card-in .5s cubic-bezier(.2, .9, .3, 1.2) both; }
+.hcard.r6 .hc-frame { background: linear-gradient(145deg, #fff6c8 0%, #c9a24a 22%, #fff1b0 45%, #9a7a2a 70%, #ffe58a 100%); box-shadow: 0 0 26px rgba(255, 226, 122, .55), 0 10px 30px rgba(0, 0, 0, .55); }
+@keyframes card-in { from { transform: rotateY(70deg) scale(.85); opacity: 0; } to { transform: none; opacity: 1; } }
+.hc-face { position: relative; aspect-ratio: 5 / 7; border-radius: 10px; overflow: hidden; background: var(--cc); isolation: isolate; }
+.hc-bg { position: absolute; inset: 0; z-index: 0;
+  background: radial-gradient(circle at 45% 32%, rgba(255, 255, 255, .45), transparent 46%),
+    repeating-linear-gradient(115deg, transparent 0 14px, rgba(0, 0, 0, .13) 14px 22px, transparent 22px 30px, rgba(255, 255, 255, .1) 30px 33px),
+    linear-gradient(170deg, var(--cc2), var(--cc) 55%, #2a1020 120%); }
+.hc-art { position: absolute; inset: 0 17% 0 0; z-index: 1; display: flex; align-items: flex-end; justify-content: center; }
+.hc-art img { width: 118%; max-width: none; height: 100%; object-fit: cover; object-position: 50% 0; display: block; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45)); }
+.hc-art img.px.body { width: 80%; height: auto; object-fit: contain; margin-bottom: 18%; }
+.hc-no { position: absolute; z-index: 3; top: 0; left: 0; padding: 4px 12px 4px 10px; background: #f7f8fb; color: #15131c; font: 900 30px/1 var(--mono, monospace); letter-spacing: -.02em; clip-path: polygon(0 0, 100% 0, 100% 72%, 84% 100%, 0 100%); box-shadow: 0 2px 6px rgba(0, 0, 0, .35); }
+.hc-cls { position: absolute; z-index: 3; top: 6px; left: 64px; right: 19%; display: flex; align-items: baseline; gap: 6px; padding: 2px 8px; border-radius: 3px; background: rgba(255, 255, 255, .85); color: #222; font-size: 11px; font-weight: 800; }
+.hc-cls small { font-size: 9px; color: #555; letter-spacing: .06em; font-weight: 700; }
+.hc-band { position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; width: 17%; display: flex; flex-direction: column; align-items: center; gap: 2px; padding-top: 10px;
+  background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .04) 0 2px, transparent 2px 6px), linear-gradient(180deg, #24232b, #111015); border-left: 2px solid rgba(255, 255, 255, .55); }
+.hc-band i { font-style: normal; font-size: 22px; line-height: 1.05; color: rgba(255, 255, 255, .13); }
+.hc-band i.on { color: #f4f6fa; text-shadow: 0 0 6px rgba(255, 255, 255, .8), 0 0 1px #000; }
+.hcard.r6 .hc-band i.on { color: #ffe27a; text-shadow: 0 0 8px rgba(255, 226, 122, .9); }
+.hc-corner { position: absolute; z-index: 3; right: 0; bottom: 0; width: 17%; height: 15%; background: repeating-linear-gradient(135deg, #3a3944 0 3px, #15141a 3px 7px); border-top: 2px solid rgba(255, 255, 255, .55); }
+.hc-name { position: absolute; z-index: 4; left: 0; right: 17%; bottom: 0; min-height: 15%; display: flex; flex-direction: column; justify-content: center; padding: 4px 12px 5px 22px;
+  background: linear-gradient(180deg, #23222a, #0e0d12); border-top: 2px solid rgba(255, 255, 255, .7); clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px); color: #fff; }
+.hc-name small { color: #c9ccd6; font-size: 11px; } .hc-name b { font-size: 22px; letter-spacing: .14em; line-height: 1.15; }
+.hc-shine { position: absolute; z-index: 5; inset: 0; pointer-events: none; background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .35) 48%, transparent 60%); transform: translateX(-120%); animation: card-shine 1.6s .4s ease-out both; }
+@keyframes card-shine { to { transform: translateX(120%); } }
+@media (prefers-reduced-motion: reduce) { .hc-frame, .hc-shine { animation: none; } .hc-shine { display: none; } }
+.hc-meta { display: flex; justify-content: center; gap: 12px; align-items: baseline; margin-top: 8px; font-size: 12px; font-weight: 800; }
 .hc-stars { color: #ffe27a; letter-spacing: 1px; } .hc-stars i { color: rgba(255, 255, 255, .3); font-style: normal; }
-.hc-art { position: relative; }
-.hc-name { position: absolute; left: 12px; right: 12px; bottom: 10px; display: flex; flex-direction: column; text-shadow: 0 2px 6px #000; }
-.hc-name small { color: #c8d4ff; font-size: 12px; } .hc-name b { font-size: 26px; letter-spacing: .1em; } .hc-pers { font-size: 11px; color: #ffeab0; }
+.hc-pers { font-size: 11px; color: #ffeab0; }
 .hc-body { padding: 8px 12px 12px; }
 .hc-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; }
 .hc-st { display: grid; grid-template-columns: 2.6em 2.4em 1fr 1.2em; align-items: center; gap: 4px; font-size: 12px; }

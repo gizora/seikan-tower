@@ -63,7 +63,8 @@
       hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0))),
       atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am),
       def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1)),
-      spd: Math.round((c.spd + ((owned.star || 1) - 1) * 4) * (1 + 0.4 * (nA('agi') / (base.agi + (mod.agi || 0) * 0) - 1)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1)),
+      // 速さ: 敏捷が高いほど速い（レベルと★で伸びた敏捷も効く。伸び方はゆるやか）
+      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1)),
       critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004),
       evade: Math.min(0.25, Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005)),
       cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025),
