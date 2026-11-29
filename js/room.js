@@ -477,7 +477,7 @@
   }
 
   function makeHero(id) {
-    const mesh = W3.makeBillboard(S.heroCanvas(id, 'idle0'), HERO_W, HERO_H);
+    const mesh = W3.makeBillboard(S.heroCanvasWide(id, 'idle0'), HERO_W * 2, HERO_H);
     mesh.userData.heroId = id;
     const shadow = W3.blobShadow(0.45);
     world.scene.add(mesh); world.scene.add(shadow);
@@ -562,7 +562,7 @@
       else if (h.arrived === 'train') pose = Math.floor(t * 2.5 + h.phase) % 2 ? 'atk1' : 'atk0';
       else if (h.arrived === 'work') pose = Math.floor(t * 1.8 + h.phase) % 2 ? 'atk0' : 'idle0';
       else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
-      W3.setBillboardCanvas(h.mesh, S.heroCanvas(h.id, pose), h.face < 0);
+      W3.setBillboardCanvas(h.mesh, S.heroCanvasWide(h.id, pose), h.face < 0);
       const shake = info.quarrel ? Math.sin(t * 30) * 0.03 : 0;
       h.mesh.position.set(h.x + shake, 0, h.z);
       h.mesh.rotation.y = world.cam.az;

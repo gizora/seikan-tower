@@ -7,7 +7,7 @@
   const HG = isNode ? require('./herogen.js') : root.HeroGen;
 
   const SAVE_KEY = 'seikan-tower-save-v1';
-  const VERSION = 6;
+  const VERSION = 7;
 
   function expToNext(lv) { return 30 + 25 * (lv - 1); }
   const isBossFloor = (fi) => (fi + 1) % D.FLOORS_PER_ZONE === 0;
@@ -29,7 +29,8 @@
     const def = D.heroById[id];
     const traits = [];
     for (let i = 0; i < traitSlots(def.rarity); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
-    return { lv: 1, exp: 0, star: def.rarity, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { weapon: 0, armor: 0 },
+    return { lv: 1, exp: 0, star: def.rarity, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
+      weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
       bonus: { hp: 0, atk: 0, def: 0, spd: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now() };
   }
 
@@ -126,6 +127,17 @@
     return Math.round(base + (rng() - 0.5) * 30 + (da.land && da.land === db.land ? 10 : 0));
   }
 
+  /** 武器（持ち物）を整える。おかしいものは null */
+  function cleanWeapon(w) {
+    if (!w || typeof w !== 'object' || !D.WEAPONS[w.type]) return null;
+    const out = { type: w.type, tier: Math.max(0, Math.min(5, int(w.tier, 0))) };
+    if (typeof w.name === 'string' && w.name) out.name = w.name.slice(0, 24);
+    if (w.bonus) out.bonus = Math.max(0, Math.min(0.3, Number(w.bonus) || 0));
+    return out;
+  }
+  /** その職業に合う武器の種類（はじめの1本に選べるもの） */
+  function fitTypes(cls) { return D.WEAPON_ORDER.filter(t => D.WEAPONS[t].classes.includes(cls)); }
+
   function sanitizeOwned(id, h, version) {
     const def = D.heroById[id];
     const out = newOwned(id);
@@ -141,7 +153,7 @@
     if (version >= 2) {
       out.trust = clampTrust(int(h.trust, out.trust));
       const eq = (h.equip && typeof h.equip === 'object') ? h.equip : {};
-      out.equip = { weapon: Math.max(0, Math.min(5, int(eq.weapon, 0))), armor: Math.max(0, Math.min(5, int(eq.armor, 0))) };
+      out.equip = { armor: Math.max(0, Math.min(5, int(eq.armor, 0))) };
       const tr = Array.isArray(h.traits) ? h.traits.filter(t => t && D.TRAITS[t.id]) : [];
       const seen = new Set();
       const clean = [];
@@ -154,13 +166,23 @@
     } else {
       out.trust = clampTrust(out.trust + 10);
     }
+    if (version < 7) {
+      // 第6版までの英雄は、見た目の武器を、そのときの段階のまま持っている
+      const eq = (h.equip && typeof h.equip === 'object') ? h.equip : {};
+      const type = D.WEAPONS[def.look && def.look.weapon] ? def.look.weapon : (fitTypes(def.cls)[0] || 'sword');
+      out.weapon = { type, tier: Math.max(0, Math.min(5, int(eq.weapon, 0))) };
+      out.starter = true;
+    } else {
+      out.weapon = cleanWeapon(h.weapon);
+      out.starter = !!h.starter || !!out.weapon;
+    }
     return out;
   }
 
   /** 保存データを確かめて整える（前の版のデータもここで引き継ぐ） */
   function sanitize(s) {
     const base = newState();
-    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6].includes(s.v)) return base;
+    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7].includes(s.v)) return base;
     const version = s.v;
     // 自動で作った英雄の定義を先に登録する
     const defs = {};
@@ -214,8 +236,13 @@
     out.stats.commands = Math.max(0, int(out.stats.commands, 0));
     // 第4版: 提案・装備・薬
     out.nextUid = Math.max(1, int(s.nextUid, 1));
-    out.items = Array.isArray(s.items) ? s.items.filter(it => it && D.EQUIP_KINDS[it.kind] && int(it.tier, 0) >= 1 && int(it.tier, 0) <= 5)
-      .map(it => ({ uid: Math.max(1, int(it.uid, out.nextUid++)), kind: it.kind, tier: int(it.tier, 1) })).slice(0, 60) : [];
+    out.items = (Array.isArray(s.items) ? s.items : []).map(it => {
+      if (!it || !D.EQUIP_KINDS[it.kind]) return null;
+      const uid = Math.max(1, int(it.uid, out.nextUid++));
+      if (it.kind === 'armor') { const t = int(it.tier, 0); return t >= 1 && t <= 5 ? { uid, kind: 'armor', tier: t } : null; }
+      const w = cleanWeapon(version < 7 ? { type: 'sword', tier: it.tier } : it);   // 第6版までの武器は剣として残す
+      return w ? Object.assign({ uid, kind: 'weapon' }, w) : null;
+    }).filter(Boolean).slice(0, 80);
     for (const it of out.items) out.nextUid = Math.max(out.nextUid, it.uid + 1);
     const sp = (s.potions && typeof s.potions === 'object') ? s.potions : {};
     out.potions = {};
@@ -635,6 +662,47 @@
     /** 戦闘に渡す設定（難易度・命令ゲージ） */
     battleOptions() { return { enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
 
+    // ---------- 武器（第7版） ----------
+    weaponOf(id) { const h = this.owned(id); return h ? h.weapon : null; },
+    weaponFits(id, w) { const def = D.heroById[id]; w = w === undefined ? this.weaponOf(id) : w; return !!w && !!def && D.WEAPONS[w.type].classes.includes(def.cls); },
+    fitTypes(id) { return fitTypes(D.heroById[id].cls); },
+    weaponName(w) { return E.weaponName(w); },
+    weaponItems() { return this.state.items.filter(it => it.kind === 'weapon'); },
+    /** はじめの1本（木の武器・無料）をもらえるか */
+    canClaimStarter(id) { const h = this.owned(id); return !!h && !h.weapon && !h.starter; },
+    claimStarter(id, type) {
+      const h = this.owned(id);
+      if (!this.canClaimStarter(id) || !this.fitTypes(id).includes(type)) return false;
+      h.weapon = { type, tier: 0 };
+      h.starter = true;
+      this.save();
+      return true;
+    },
+    weaponPrice(tier) { const t = D.WEAPON_TIERS[tier]; return { gold: t.gold || 0, wood: t.wood || 0, ore: t.ore || 0, mana: t.mana || 0 }; },
+    /** 武器を作る（武器倉庫のレベルの素材まで）。heroId があれば、その英雄にそのまま持たせる */
+    forgeWeapon(type, tier, heroId) {
+      const s = this.state;
+      if (!D.WEAPONS[type] || D.WEAPONS[type].special || !D.WEAPON_TIERS[tier]) return { ok: false, reason: 'bad' };
+      if (this.buildingLv('armory') < 1 || tier > this.maxForgeTier()) return { ok: false, reason: 'armory' };
+      const price = this.weaponPrice(tier);
+      const l = this.lack(price);
+      if (l) return { ok: false, reason: l, price };
+      this.pay(price);
+      const item = { uid: s.nextUid++, kind: 'weapon', type, tier };
+      s.items.push(item);
+      if (heroId) this.equip(heroId, item.uid);
+      this.save();
+      return { ok: true, item };
+    },
+    /** 拾った武器を倉庫に入れる */
+    addWeaponItem(w) {
+      const c = cleanWeapon(w);
+      if (!c) return null;
+      const item = Object.assign({ uid: this.state.nextUid++, kind: 'weapon' }, c);
+      this.state.items.push(item);
+      return item;
+    },
+
     // ---------- 装備（武器倉庫） ----------
     maxForgeTier() { return this.buildingLv('armory'); },
     forgeCost(tier) { return D.EQUIP_TIERS[tier].cost; },
@@ -663,17 +731,30 @@
       if (!h || i < 0) return false;
       const item = s.items[i];
       s.items.splice(i, 1);
-      const cur = h.equip[item.kind];
-      if (cur) s.items.push({ uid: s.nextUid++, kind: item.kind, tier: cur });
-      h.equip[item.kind] = item.tier;
+      if (item.kind === 'weapon') {
+        if (h.weapon) s.items.push(Object.assign({ uid: s.nextUid++, kind: 'weapon' }, h.weapon));
+        h.weapon = cleanWeapon(item);
+        h.starter = true;
+      } else {
+        const cur = h.equip[item.kind];
+        if (cur) s.items.push({ uid: s.nextUid++, kind: item.kind, tier: cur });
+        h.equip[item.kind] = item.tier;
+      }
       this.save();
       return true;
     },
     unequip(heroId, kind) {
       const h = this.owned(heroId);
-      if (!h || !h.equip[kind]) return false;
-      this.state.items.push({ uid: this.state.nextUid++, kind, tier: h.equip[kind] });
-      h.equip[kind] = 0;
+      if (!h) return false;
+      if (kind === 'weapon') {
+        if (!h.weapon) return false;
+        this.state.items.push(Object.assign({ uid: this.state.nextUid++, kind: 'weapon' }, h.weapon));
+        h.weapon = null;
+      } else {
+        if (!h.equip[kind]) return false;
+        this.state.items.push({ uid: this.state.nextUid++, kind, tier: h.equip[kind] });
+        h.equip[kind] = 0;
+      }
       this.save();
       return true;
     },
@@ -711,7 +792,8 @@
       const kinds = ['train', 'feast', 'tactic'];
       if (!this.inParty(heroId)) kinds.push('join', 'join');
       if (this.buildingLv('alchemy') >= 1 && this.potionTotal() < this.potionCap()) kinds.push('potion');
-      if (this.buildingLv('armory') >= 1 && (h.equip.weapon < this.maxForgeTier() || h.equip.armor < this.maxForgeTier())) kinds.push('forge');
+      const wTier = h.weapon ? h.weapon.tier : -1;
+      if (this.buildingLv('armory') >= 1 && (wTier < this.maxForgeTier() || h.equip.armor < this.maxForgeTier())) kinds.push('forge');
       const kind = kinds[Math.floor(this.rng() * kinds.length)];
       const p = { id: s.nextUid++, heroId, kind, data: {} };
       if (kind === 'train') p.data.cost = 100 + h.lv * 20;
@@ -722,7 +804,15 @@
         if (s.tactics[p.data.key] === p.data.value) p.data = { key: 'stance', value: s.tactics.stance === 'attack' ? 'balance' : 'attack' };
       }
       if (kind === 'potion') { const keys = Object.keys(D.POTIONS).filter(k => this.canBrew(k)); p.data.potion = keys[Math.floor(this.rng() * keys.length)]; p.data.cost = D.POTIONS[p.data.potion].cost; }
-      if (kind === 'forge') { const k = h.equip.weapon <= h.equip.armor ? 'weapon' : 'armor'; p.data.equip = k; p.data.tier = Math.min(this.maxForgeTier(), h.equip[k] + 1); p.data.cost = this.forgeCost(p.data.tier); }
+      if (kind === 'forge') {
+        const k = wTier < this.maxForgeTier() && (wTier <= h.equip.armor || h.equip.armor >= this.maxForgeTier()) ? 'weapon' : 'armor';
+        p.data.equip = k;
+        if (k === 'weapon') {
+          p.data.type = h.weapon && this.weaponFits(heroId) ? h.weapon.type : (this.fitTypes(heroId)[0] || 'sword');
+          p.data.tier = Math.min(this.maxForgeTier(), Math.max(1, wTier + 1));
+          p.data.cost = this.weaponPrice(p.data.tier).gold;
+        } else { p.data.tier = Math.min(this.maxForgeTier(), h.equip.armor + 1); p.data.cost = this.forgeCost(p.data.tier); }
+      }
       s.proposals.push(p);
       this.save();
       return p;
@@ -736,7 +826,7 @@
         what = p.data.key === 'stance' ? `作戦「${opt ? opt.name : ''}」` : `作戦「${D.TACTICS[p.data.key].label}: ${opt ? opt.name : ''}」`;
       }
       if (p.kind === 'potion') what = `${D.POTIONS[p.data.potion].name}づくり`;
-      if (p.kind === 'forge') what = `${D.EQUIP_TIERS[p.data.tier].name}の${D.EQUIP_KINDS[p.data.equip].name}の新調`;
+      if (p.kind === 'forge') what = p.data.equip === 'weapon' && p.data.type ? `${D.WEAPON_TIERS[p.data.tier].name}の${D.WEAPONS[p.data.type].name}の新調` : `${D.EQUIP_TIERS[p.data.tier].name}の${D.EQUIP_KINDS[p.data.equip].name}の新調`;
       return `${n}が${what}を提案しています`;
     },
     answerProposal(pid, accept) {
@@ -768,7 +858,10 @@
       if (p.kind === 'tactic') s.tactics[p.data.key] = p.data.value;
       if (p.kind === 'feast') for (const id of Object.keys(s.heroes)) s.heroes[id].trust = clampTrust(s.heroes[id].trust + 2);
       if (p.kind === 'potion') { if (this.potionTotal() < this.potionCap()) s.potions[p.data.potion]++; }
-      if (p.kind === 'forge') { const item = { uid: s.nextUid++, kind: p.data.equip, tier: p.data.tier }; s.items.push(item); this.equip(p.heroId, item.uid); }
+      if (p.kind === 'forge') {
+        const item = p.data.equip === 'weapon' ? { uid: s.nextUid++, kind: 'weapon', type: p.data.type || 'sword', tier: p.data.tier } : { uid: s.nextUid++, kind: p.data.equip, tier: p.data.tier };
+        s.items.push(item); this.equip(p.heroId, item.uid);
+      }
       const d = D.PROPOSALS[p.kind].trust;
       h.trust = clampTrust(h.trust + d);
       s.proposals.splice(s.proposals.findIndex(x => x.id === pid), 1);
@@ -947,7 +1040,8 @@
       const shards = this.farewellShards(id);
       s.shards += shards;
       // 送り出す英雄の装備は倉庫に戻る
-      for (const k of Object.keys(D.EQUIP_KINDS)) if (h.equip[k]) s.items.push({ uid: s.nextUid++, kind: k, tier: h.equip[k] });
+      if (h.equip.armor) s.items.push({ uid: s.nextUid++, kind: 'armor', tier: h.equip.armor });
+      if (h.weapon) s.items.push(Object.assign({ uid: s.nextUid++, kind: 'weapon' }, h.weapon));
       this.removeHero(id);
       s.stats.farewells++;
       this.save();
@@ -1106,6 +1200,13 @@
       s.gold += gold;
       s.gems += gems;
       s.shards += shards;
+      // 拾った武器（誰かが帰ってくれば持ち帰れる）。初めての突破でも見つかる（ボスの階は名のある武器）
+      const loot = [];
+      if (survivors.length) for (const w of extra.loot || []) { const it = this.addWeaponItem(w); if (it) loot.push(it); }
+      if (firstClear && !daily) {
+        const boss = isBossFloor(fi);
+        if (boss || this.rng() < D.LOOT.firstClear) { const it = this.addWeaponItem(E.makeLoot(fi, () => this.rng(), boss)); if (it) loot.push(it); }
+      }
       // 物資（勝つと、その階で集めた木材と石材・鉱石・魔石を持ち帰る）
       const supplies = daily ? dailyGot : {};
       if (win && !daily) {
@@ -1199,7 +1300,7 @@
       const proposal = this.maybePropose();
       this.save();
       return { win, reason: reason || null, exp, gold, gems, shards, firstClear, levelUps, fallen, trust, newcomer, freedZone, worldSaved, mvp,
-        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies };
+        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot };
     },
   };
 

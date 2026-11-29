@@ -22,19 +22,43 @@
     const tb = 1 + trustBonus(owned.trust == null ? 50 : owned.trust);
     const tr = owned.traits || [];
     const eq = owned.equip || {};
-    const wt = D.EQUIP_TIERS[eq.weapon || 0], at = D.EQUIP_TIERS[eq.armor || 0];
+    const at = D.EQUIP_TIERS[eq.armor || 0];
     const b = owned.bonus || {};
+    // 武器: 合う武器なら強くスキルも使える。合わない武器は弱め・スキルなし。素手はもっと弱い
+    const wp = owned.weapon && D.WEAPONS[owned.weapon.type] ? owned.weapon : null;
+    const fit = !!wp && D.WEAPONS[wp.type].classes.includes(def.cls);
+    const wb = wp ? (D.WEAPON_TIERS[wp.tier] ? D.WEAPON_TIERS[wp.tier].atk : 0) + (wp.bonus || 0) : 0;
+    const wm = wp ? (D.WEAPONS[wp.type].mod || {}) : {};
+    const atkW = !wp ? D.UNARMED_ATK : fit ? 1 + wb : D.WEAPON_UNFIT.atk * (1 + wb * D.WEAPON_UNFIT.bonus);
     return {
       hp: Math.round(c.hp * g * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0)) * (1 + (b.hp || 0))),
-      atk: Math.round(c.atk * g * tb * (1 + traitVal(tr, 'might')) * (1 + (wt ? wt.atk : 0)) * (1 + (b.atk || 0))),
-      def: Math.round(c.def * g * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (1 + (b.def || 0))),
-      spd: Math.round((c.spd + ((owned.star || def.rarity) - 1) * 5) * (1 + traitVal(tr, 'swift')) * (1 + (b.spd || 0))),
+      atk: Math.round(c.atk * g * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * (1 + (b.atk || 0))),
+      def: Math.round(c.def * g * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1) * (1 + (b.def || 0))),
+      spd: Math.round((c.spd + ((owned.star || def.rarity) - 1) * 5) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * (1 + (b.spd || 0))),
+      armed: !!wp, fit,
     };
   }
   function enemyStats(tpl, lv) {
     const n = lv - 1;
     return { hp: Math.round(tpl.hp * (1 + 0.08 * n)), atk: Math.round(tpl.atk * (1 + 0.11 * n)), def: Math.round(tpl.def * (1 + 0.05 * n)), spd: tpl.spd };
   }
+  /** 塔で拾う武器（階が深いほど良い素材。まれに名のある武器） */
+  function makeLoot(fi, rng, forceRare) {
+    rng = rng || Math.random;
+    const zone = Math.floor(fi / D.FLOORS_PER_ZONE);
+    let tier = Math.min(5, 1 + Math.floor(zone / 2));
+    const r = rng();
+    if (r < 0.2) tier = Math.min(5, tier + 1); else if (r < 0.45) tier = Math.max(0, tier - 1);
+    const type = D.WEAPON_ORDER[Math.floor(rng() * D.WEAPON_ORDER.length)];
+    const item = { kind: 'weapon', type, tier };
+    if (forceRare || rng() < D.LOOT.rare) {
+      item.name = D.RARE_WEAPON_NAMES[Math.floor(rng() * D.RARE_WEAPON_NAMES.length)] + D.WEAPONS[type].name;
+      item.bonus = Math.round((0.08 + rng() * 0.07) * 100) / 100;
+    }
+    return item;
+  }
+  function weaponName(w) { return !w ? '素手' : w.name || (D.WEAPON_TIERS[w.tier].name + 'の' + D.WEAPONS[w.type].name); }
+
   function power(st) { return Math.round(st.hp * 0.25 + st.atk * 3 + st.def * 2 + st.spd * 0.5); }
 
   // ---------- マップ ----------
@@ -231,6 +255,7 @@
     this.result = null;
     this.events = [];
     this.proposal = null; this.proposed = {}; this.trustDelta = {}; this.betrayals = [];
+    this.loot = [];                       // 塔で拾った武器
     this.summary = { deaths: 0, healed: 0, skills: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
     const map = this.map = makeMap(opts.floorIndex, opts.seed || 1);
@@ -248,7 +273,7 @@
       const pos = this.freeNear(map.start.x + (i % 2), map.start.y + Math.floor(i / 2));
       return this.unit({
         id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
-        skill: p.def.skill, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen'), range: RANGE[p.def.cls],
+        skill: st.fit ? p.def.skill : null, armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen'), range: RANGE[p.def.cls],
         maxHp: st.hp, hp: st.hp, atk: st.atk, def: st.def, spd: st.spd, star: p.owned.star || p.def.rarity,
         trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: 1 + traitVal(tr, 'mend'), drain: traitVal(tr, 'drain'),
         undying: traitVal(tr, 'undying'), undyingUsed: false, counter: traitVal(tr, 'counter'),
@@ -529,6 +554,12 @@
     this.mission.clues = Math.min(D.CLUE_NEED, this.mission.clues + def.pts);
     const verb = def.verb.replace('{npc}', this.npc.name);
     this.emit({ type: 'clue', id: c.id, kind: c.kind, x: c.x, y: c.y, unit: u.id });
+    if (c.kind === 'corpse' && this.rng() < D.LOOT.corpse) {
+      const it = makeLoot(this.floorIndex || 0, this.rng);
+      this.loot.push(it);
+      this.note(`${u.name}が亡骸のそばで「${weaponName(it)}」を見つけた`, 'loot', u);
+      this.emit({ type: 'loot', item: it, x: c.x, y: c.y, unit: u.id });
+    }
     if (this.mission.revealed) { this.note(`${u.name}が${verb}。${hint}`, 'clue', u); return; }
     if (this.mission.clues < D.CLUE_NEED) this.note(`${u.name}が${verb}。${hint}（手掛かり ${this.mission.clues}/${D.CLUE_NEED}）`, 'clue', u);
     else this.revealMission(u, `${verb}。${hint}`);
@@ -1013,7 +1044,7 @@
       heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats })),
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done }, caches: this.caches.filter(c => c.taken).length,
-      clues: this.clues.filter(c => c.found).length,
+      clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(),
     };
     this.emit(Object.assign({ type: 'end' }, this.result));
   };
@@ -1026,7 +1057,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, makeLoot, weaponName, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -522,6 +522,35 @@
   ];
   const EQUIP_KINDS = { weapon: { name: '武器', icon: '🗡️' }, armor: { name: '防具', icon: '🛡️' } };
 
+  // ---------- 武器（第7版: 召喚したときは素手。はじめの1本はもらえる。武器倉庫で作る・塔で拾う） ----------
+  // classes: この武器が合う職業（合うと強く、スキルも使える）。mod: 種類ごとのくせ
+  const WEAPONS = {
+    sword:      { name: '剣',     classes: ['swordsman', 'warrior'], mod: {} },
+    greatsword: { name: '大剣',   classes: ['swordsman', 'warrior'], mod: { atk: 1.08, spd: 0.94 } },
+    axe:        { name: '斧',     classes: ['warrior'],              mod: { atk: 1.06, spd: 0.97 } },
+    shield:     { name: '剣と盾', classes: ['warrior'],              mod: { atk: 0.95, def: 1.12 } },
+    daggers:    { name: '短剣',   classes: ['thief'],                mod: { spd: 1.05 } },
+    bow:        { name: '弓',     classes: ['archer'],               mod: {} },
+    staff:      { name: '杖',     classes: ['mage', 'priest'],       mod: {} },
+    wand:       { name: 'ワンド', classes: ['mage', 'priest'],       mod: { spd: 1.04, atk: 0.97 } },
+    orb:        { name: '宝玉',   classes: ['mage'],                 mod: { atk: 1.04, spd: 0.97 } },
+    fork:       { name: '農具のフォーク', classes: ['warrior'], mod: {}, special: true },
+  };
+  const WEAPON_ORDER = ['sword', 'greatsword', 'axe', 'shield', 'daggers', 'bow', 'staff', 'wand', 'orb'];
+  // 素材（0 = 木。1〜5 は防具と同じ段階）
+  const WEAPON_TIERS = [
+    { name: '木',       atk: 0,    gold: 0,    wood: 20 },
+    { name: '鉄',       atk: 0.08, gold: 200,  wood: 10, ore: 25 },
+    { name: '鋼',       atk: 0.16, gold: 600,  wood: 15, ore: 70 },
+    { name: '銀',       atk: 0.25, gold: 1500, wood: 20, ore: 160 },
+    { name: 'ミスリル', atk: 0.35, gold: 3500, wood: 30, ore: 350, mana: 30 },
+    { name: '星鉄',     atk: 0.5,  gold: 8000, wood: 40, ore: 700, mana: 80 },
+  ];
+  const WEAPON_UNFIT = { atk: 0.85, bonus: 0.6 };   // 合わない武器: 攻撃 ×0.85、武器の強さは 6 割。スキルは使えない
+  const UNARMED_ATK = 0.6;                          // 素手: 攻撃 ×0.6。スキルは使えない
+  const RARE_WEAPON_NAMES = ['古王の', '風切りの', '月影の', '紅蓮の', '霜の', '雷鳴の', '聖なる', '黒鉄の', '星詠みの', '獅子の', '竜殺しの', '夜明けの'];
+  const LOOT = { corpse: 0.35, firstClear: 0.2, rare: 0.15 };   // 亡骸のそばで見つかる・初めての突破で拾う・名のある武器の割合
+
   // ---------- 薬（錬金場で作る。戦闘中、英雄が自分で使う） ----------
   const POTIONS = {
     styptic: { name: '止血薬', icon: '🩹', cures: 'bleed', cost: 80,  mana: 4, lv: 1, desc: '出血を止める' },
@@ -610,6 +639,7 @@
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
     DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
+    WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, MISSIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,

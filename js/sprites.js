@@ -158,8 +158,9 @@
   const rad = (d) => d * Math.PI / 180;
 
   /** look とポーズから 32×64 の絵を作る */
-  function heroGrid(look, pose) {
+  function heroGrid(look, pose, opts) {
     const P = POSES[pose] || POSES.idle0;
+    const noW = !!(opts && opts.noWeapon);      // 武器は描かない（あとから Blender の武器の絵を重ねる）
     const cv = new Canvas2(HW, HH);
     const gear = look.gear || [];
     const has = (k) => gear.includes(k);
@@ -214,7 +215,7 @@
     const longHair = look.style === 'long' || look.style === 'ponytail' || look.style === 'twin';
     if (look.style === 'long' && !has('helmet')) cv.poly([[hc.x - 4.5, hc.y - 1], [hc.x + 2, hc.y - 1], [hc.x + 1, hc.y + 13], [hc.x - 6, hc.y + 14]], shade(H, 0.85));
     if (look.style === 'ponytail' && !has('helmet')) { cv.capsule(hc.x - 3.5, hc.y - 1.5, hc.x - 6.5, hc.y + 4, 1.6, H); cv.capsule(hc.x - 6.5, hc.y + 4, hc.x - 6, hc.y + 11, 1.3, shade(H, 0.9)); }
-    if (look.weapon === 'bow') { cv.capsule(sB.x + 0.5, shY - 3, sB.x - 2.5, shY + 9, 1.4, '#6a4026'); cv.capsule(sB.x + 1, shY - 5, sB.x + 0.5, shY - 3, 0.8, CLOTH_W); }
+    if (!noW && look.weapon === 'bow') { cv.capsule(sB.x + 0.5, shY - 3, sB.x - 2.5, shY + 9, 1.4, '#6a4026'); cv.capsule(sB.x + 1, shY - 5, sB.x + 0.5, shY - 3, 0.8, CLOTH_W); }
 
     // ===== 2. 奥の腕と脚 =====
     const drawLeg = (L, back) => {
@@ -376,18 +377,19 @@
     // ===== 8. 手前の腕と武器 =====
     const wdir = { x: Math.cos(rad(armF.a2)), y: Math.sin(rad(armF.a2)) };
     const hx = armF.h.x, hy = armF.h.y;
-    const weaponBehind = look.weapon === 'staff' || look.weapon === 'orb' || look.weapon === 'fork';
+    const weaponBehind = !noW && (look.weapon === 'staff' || look.weapon === 'orb' || look.weapon === 'fork');
     const staffTopY = Math.min(headTop - 3, hy - 22);
+    const upS = pose === 'atk1' ? { x: hx + 14, y: hy - 8 } : pose === 'cast' || pose === 'atk0' ? { x: hx + 3, y: hy - 22 } : { x: hx + 1.5, y: staffTopY };
     if (weaponBehind) {
       const grip = { x: hx, y: hy };
-      const up = pose === 'atk1' ? { x: grip.x + 14, y: grip.y - 8 } : pose === 'cast' || pose === 'atk0' ? { x: grip.x + 3, y: grip.y - 22 } : { x: grip.x + 1.5, y: staffTopY };
+      const up = upS;
       const down = { x: grip.x - (up.x - grip.x) * 0.45, y: grip.y + (grip.y - up.y) * 0.45 };
       cv.capsule(down.x, down.y, up.x, up.y, 0.75, WOOD);
       if (look.weapon === 'staff') { cv.ellipse(up.x, up.y - 1.5, 1.6, 1.6, GEM, true); cv.capsule(up.x - 2, up.y, up.x - 1.5, up.y - 3, 0.5, WOOD); cv.capsule(up.x + 2, up.y, up.x + 1.5, up.y - 3, 0.5, WOOD); }
       if (look.weapon === 'orb') cv.ellipse(up.x, up.y - 2, 2.4, 2.4, GEM);
       if (look.weapon === 'fork') { cv.capsule(up.x - 1.6, up.y, up.x + 1.6, up.y, 0.5, METAL); for (const dx of [-1.6, 0, 1.6]) cv.capsule(up.x + dx, up.y, up.x + dx, up.y - 3.5, 0.45, METAL); }
     }
-    if (look.weapon === 'shield') {
+    if (!noW && look.weapon === 'shield') {
       const s0 = { x: armB.h.x + 4, y: armB.h.y - 4 };
       cv.poly([[s0.x - 4, s0.y - 5], [s0.x + 4, s0.y - 5], [s0.x + 4, s0.y + 3], [s0.x, s0.y + 8], [s0.x - 4, s0.y + 3]], M);
       cv.poly([[s0.x - 2.8, s0.y - 3.8], [s0.x + 2.8, s0.y - 3.8], [s0.x + 2.8, s0.y + 2.4], [s0.x, s0.y + 6], [s0.x - 2.8, s0.y + 2.4]], C1);
@@ -402,7 +404,7 @@
       cv.capsule(hx + px2 * 2.2 + wdir.x, hy + py2 * 2.2 + wdir.y, hx - px2 * 2.2 + wdir.x, hy - py2 * 2.2 + wdir.y, 0.6, GOLD);   // つば
       cv.capsule(hx - wdir.x * 2, hy - wdir.y * 2, hx, hy, 0.6, '#3a2418');
     };
-    switch (look.weapon) {
+    switch (noW ? '' : look.weapon) {
       case 'sword': blade(14, 1.0, M); break;
       case 'greatsword': blade(20, 1.6, M); break;
       case 'shield': blade(11, 0.9, METAL); break;
@@ -430,7 +432,46 @@
       }
       default: break;
     }
-    return cv.finish(new Set([EYE, GEM, GOLD, shade(EYE, 1.4), '#f4f0f0']));
+    const grid = cv.finish(new Set([EYE, GEM, GOLD, shade(EYE, 1.4), '#f4f0f0']));
+    // 武器を持たせる位置（手前の手・奥の手・向き。角度は 0 = 右・時計回り）
+    grid.grip = { x: hx, y: hy, a: armF.a2, staffA: Math.atan2(upS.y - hy, upS.x - hx) * 180 / Math.PI, bx: armB.h.x, by: armB.h.y, ba: armB.a2 };
+    return grid;
+  }
+
+  // ---------- Blender で作った武器の絵（js/weapon_art.js）を重ねる ----------
+  const ART = root.WEAPON_ART || null;
+  const artImg = {};
+  let artReady = false, iconImg = null, weaponSource = null;
+  function loadArt(onReady) {
+    if (!ART || typeof Image === 'undefined') return;
+    const list = Object.entries(ART.img);
+    let n = list.length + 1;
+    const done = () => { if (--n === 0) { artReady = true; onReady(); } };
+    for (const [t, src] of list) { const im = new Image(); im.onload = done; im.onerror = done; im.src = src; artImg[t] = im; }
+    iconImg = new Image(); iconImg.onload = done; iconImg.onerror = done; iconImg.src = ART.icons;
+  }
+  /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
+  function drawWeapon(c, g, w, pose) {
+    const meta = ART.meta, CELL = meta.cell;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    const put = (type, x, y, deg) => {
+      const T = meta.types[type];
+      if (!T || !artImg[type]) return;
+      const n = T.angles;
+      const ai = n > 1 ? Math.round((((deg % 360) + 360) % 360) / (360 / n)) % n : 0;
+      ctx.drawImage(artImg[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
+    };
+    switch (w.type) {
+      case 'sword': case 'greatsword': case 'axe': put(w.type, g.x, g.y, g.a); break;
+      case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); break;
+      case 'shield': put('shieldBody', g.bx + 3, g.by - 3, 0); put('sword', g.x, g.y, g.a); break;
+      case 'staff': case 'fork': put(w.type, g.x, g.y, g.staffA); break;
+      case 'wand': put('wand', g.x, g.y, pose === 'atk1' ? g.a : -60); break;
+      case 'orb': put('orb', g.x + 1, g.y - 5, 0); break;
+      case 'bow': put('bow', g.x + 1, g.y - 1, 0); break;
+      default: break;
+    }
   }
 
   /** 顔のまわり（20×20）を切り出す */
@@ -528,9 +569,61 @@
     heroCanvas(id, pose) {
       pose = pose || 'idle0';
       if (typeof pose === 'number') pose = pose ? 'walk0' : 'idle0';
-      const k = 'h:' + id + ':' + pose;
-      if (!cache[k]) cache[k] = toCanvas(heroGrid(D.heroById[id].look, pose));
+      if (!weaponSource) {                         // 武器の持ち主がわからないときは、見た目の武器をコードで描く
+        const k0 = 'h:' + id + ':' + pose;
+        if (!cache[k0]) cache[k0] = toCanvas(heroGrid(D.heroById[id].look, pose));
+        return cache[k0];
+      }
+      const w = weaponSource(id);
+      const k = 'h:' + id + ':' + pose + ':' + (w ? w.type + w.tier : '-') + (artReady ? '' : '?');
+      if (!cache[k]) {
+        const grid = heroGrid(D.heroById[id].look, pose, { noWeapon: true });
+        const c = toCanvas(grid);
+        if (w && artReady) drawWeapon(c, grid.grip, w, pose);
+        cache[k] = c;
+      }
       return cache[k];
+    },
+    /** 立体の画面用: 横 64 ドット（真ん中に英雄・武器が枠からはみ出さない） */
+    heroCanvasWide(id, pose) {
+      pose = pose || 'idle0';
+      const w = weaponSource ? weaponSource(id) : null;
+      const k = 'hw:' + id + ':' + pose + ':' + (w ? w.type + w.tier : '-') + (artReady ? '' : '?');
+      if (!cache[k]) {
+        const grid = heroGrid(D.heroById[id].look, pose, { noWeapon: !!weaponSource });
+        const c = document.createElement('canvas');
+        c.width = HW * 2; c.height = HH;
+        const g = c.getContext('2d');
+        g.drawImage(toCanvas(grid), HW / 2, 0);
+        if (w && artReady) { const gp = Object.assign({}, grid.grip); gp.x += HW / 2; gp.bx += HW / 2; drawWeapon(c, gp, w, pose); }
+        cache[k] = c;
+      }
+      return cache[k];
+    },
+    /** 英雄が持っている武器を返す関数（id → { type, tier } か null）を決める */
+    setWeaponSource(fn) { weaponSource = fn; },
+    get weaponArtReady() { return artReady; },
+    /** 武器のアイコン（32×32 の data URL）。絵がまだなら null */
+    weaponIconUrl(type, tier, scale) {
+      if (!artReady || !iconImg) return null;
+      const T = ART.meta.types[type === 'shield' ? 'shieldBody' : type];
+      if (!T) return null;
+      const k = 'wi:' + type + ':' + tier + ':' + (scale || 2);
+      if (!cache[k]) {
+        const I = ART.meta.icon, sc = scale || 2;
+        const c = document.createElement('canvas');
+        c.width = c.height = I * sc;
+        const g = c.getContext('2d');
+        g.imageSmoothingEnabled = false;
+        g.drawImage(iconImg, Math.min(5, tier) * I, T.row * I, I, I, 0, 0, I * sc, I * sc);
+        cache[k] = c.toDataURL();
+      }
+      return cache[k];
+    },
+    weaponImg(w, cls) {
+      if (!w) return '<span class="wicon none" aria-hidden="true">✊</span>';
+      const u = this.weaponIconUrl(w.type, w.tier, 2);
+      return u ? `<img class="px wicon ${cls || ''}" src="${u}" alt="" width="32" height="32">` : '<span class="wicon" aria-hidden="true">🗡️</span>';
     },
     /** look から直接（人型の敵など） */
     lookCanvas(key, look, pose) {
@@ -571,9 +664,12 @@
       const human = D.ENEMIES[key].sprite === 'human';
       return `<img class="px ${human ? 'body' : 'mon'} ${cls || ''}" src="${this.enemyUrl(key)}" alt="" width="${(human ? HW : 16) * 2}" height="${(human ? HH : 16) * 2}">`;
     },
+    version: 0,
     POSES: Object.keys(POSES),
     HW, HH,
   };
 
   root.Sprites = Sprites;
+  // 武器の絵を読み込んだら、英雄の絵を描き直す（待機室と塔の中は毎回 heroCanvas を呼ぶので、すぐ反映される）
+  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:')) delete cache[k]; Sprites.version++; });
 })(window);

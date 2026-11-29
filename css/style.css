@@ -69,6 +69,7 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 .notice.prop { border-color: var(--violet); color: #e6dcff; box-shadow: 0 0 14px rgba(169, 139, 255, .3); }
 .notice.inj { border-color: #8a6a7a; color: #e0c8d0; padding-left: 12px; }
 .notice.hunger { border-color: #ffa05a; color: #ffd8b8; padding-left: 12px; }
+.notice.bare { border-color: #8ad8ff; color: #d8f4ff; padding-left: 12px; }
 .notice.full { border-color: var(--gold); color: #ffeab0; padding-left: 12px; }
 .badge { background: var(--violet); color: #120a28; border-radius: 999px; min-width: 20px; height: 20px; display: inline-grid; place-items: center; font-size: 12px; }
 @keyframes drop { from { transform: translateY(-10px); opacity: 0; } }
@@ -301,6 +302,28 @@ img.px.mono { filter: grayscale(1) brightness(.8); }
 .stat-row em { display: block; font-style: normal; font-size: 10px; }
 .stat-row em.t0 { color: #5a6880; } .stat-row em.t1 { color: #c8d4e4; } .stat-row em.t2 { color: #6fc8ff; } .stat-row em.t3 { color: #ffd36a; } .stat-row em.t4 { color: #ff8ad8; }
 .eq-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+/* 武器（第7版） */
+.eq-row { grid-template-columns: 1.6fr 1fr; }
+.weq { display: flex; align-items: center; gap: 6px; text-align: left; padding: 3px 8px; }
+.weq > span { flex: 1; display: flex; flex-direction: column; line-height: 1.2; }
+.weq em { font-style: normal; font-size: 10px; color: var(--gold); }
+.weq.unarmed { border-color: #8ad8ff; }
+.wicon { width: 32px; height: 32px; flex: none; image-rendering: pixelated; display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+.wicon.big { width: 64px; height: 64px; font-size: 34px; }
+.wicon.sm { width: 24px; height: 24px; font-size: 14px; vertical-align: middle; }
+.wt { font-size: 10px; padding: 1px 6px; border-radius: 6px; white-space: nowrap; }
+.wt.ok { color: #8affc0; background: rgba(90, 220, 150, .12); }
+.wt.bad { color: #ffb88a; background: rgba(255, 160, 90, .12); }
+.wbtn { display: inline-flex; align-items: center; gap: 4px; text-align: left; }
+.wbtn > span { display: flex; flex-direction: column; line-height: 1.2; }
+.wcur { display: flex; gap: 10px; align-items: center; margin: 4px 0 6px; }
+.wcur p { margin: 2px 0 0; font-size: 12px; }
+.wtypes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 6px; }
+.wtype { display: flex; align-items: center; gap: 3px; padding: 4px 6px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .03); color: var(--text); font-size: 12px; font-weight: 700; }
+.wtype.on { border-color: var(--cyan); background: rgba(111, 227, 255, .14); }
+.wname { display: inline-flex; align-items: center; gap: 4px; min-width: 5.5em; font-weight: 700; font-size: 12px; }
+.rewards.loot img { vertical-align: middle; }
+.x-log .n-loot { color: #ffe27a; font-weight: 800; }
 .eq { min-height: 38px; border-radius: 8px; border: 1px dashed var(--edge-2); background: rgba(255, 255, 255, .03); font-size: 13px; font-weight: 700; }
 .rels { margin: 4px 0; }
 .mem { background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; font-size: 13px; }

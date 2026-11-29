@@ -415,13 +415,13 @@
 
   // ---------- 英雄と敵 ----------
   function unitSize(u) {
-    if (u.side === 'hero') return [1, 2];
+    if (u.side === 'hero') return [2, 2];                 // 横 64 ドットの絵（武器がはみ出さない）
     const tpl = D.ENEMIES[u.key];
     if (tpl.sprite === 'human') return u.boss ? [1.3, 2.6] : [1, 2];
     return u.boss ? [2.8, 2.8] : [1.5, 1.5];
   }
   function unitCanvas(u, pose) {
-    if (u.side === 'hero') return S.heroCanvas(u.heroId, pose);
+    if (u.side === 'hero') return S.heroCanvasWide(u.heroId, pose);
     const tpl = D.ENEMIES[u.key];
     if (tpl.sprite === 'human') return S.lookCanvas(u.key, tpl.look, pose);
     return S.enemyCanvas(u.key);
@@ -430,7 +430,7 @@
     const [w, h] = unitSize(u);
     const mesh = W3.makeBillboard(unitCanvas(u, 'idle0'), w, h);
     mesh.userData.uid = u.id;
-    const shadow = W3.blobShadow(w * 0.42);
+    const shadow = W3.blobShadow((u.side === 'hero' ? 1 : w) * 0.42);
     const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120a10, depthTest: false }));
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: u.side === 'hero' ? 0x4cd486 : 0xe0603a, depthTest: false }));
     barBg.center.set(0, 0.5); bar.center.set(0, 0.5);
