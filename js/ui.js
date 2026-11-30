@@ -66,9 +66,14 @@
     }
     $('#world-name').textContent = S().base.name;
     const cap = Game.resCap();
+    const prodRate = Game.productionPerHour();
+    const total = D.BUILDING_ORDER.reduce((a, k) => a + Game.buildingLv(k), 0);
+    const bi = $('#base-info');
+    if (bi) bi.innerHTML = `<span title="英雄の数 / 宿舎で暮らせる数">⚔ 英雄 <b>${Object.keys(S().heroes).length}</b>/${D.DORM_CAP[Game.buildingLv('dorm')]}</span><span title="すべての施設のレベルの合計">🏰 拠点 Lv<b>${total}</b></span><span title="物資をためておける量（城壁のレベルで増える）">📦 上限 ${num(cap)}</span>`;
     $('#res-bar').innerHTML = D.RES_KEYS.map(k => {
       const v = resNum(k);
-      return `<span class="res ${v >= cap ? 'full' : ''} ${k === 'food' && S().hungry ? 'empty' : ''}" title="${D.RESOURCES[k].name}"><span aria-hidden="true">${D.RESOURCES[k].icon}</span><span class="sr-only">${D.RESOURCES[k].name}</span><b>${num(v)}</b><i style="--p:${Math.min(1, v / cap)}"></i></span>`;
+      const rate = Math.round(prodRate[k] || 0);
+      return `<span class="res ${v >= cap ? 'full' : ''} ${k === 'food' && S().hungry ? 'empty' : ''}" title="${D.RESOURCES[k].name}（1時間に ${rate >= 0 ? '+' : ''}${rate}）"><span aria-hidden="true">${D.RESOURCES[k].icon}</span><span class="sr-only">${D.RESOURCES[k].name}</span><b>${num(v)}</b><em class="rate ${rate < 0 ? 'neg' : ''}">${rate >= 0 ? '+' : ''}${rate}/時</em><i style="--p:${Math.min(1, v / cap)}"></i></span>`;
     }).join('');
   }
 
@@ -119,7 +124,7 @@
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
       onHero: (id) => heroDetail(id),
-      onBuilding: (key) => (key === 'fort' ? fortModal() : buildingModal(key)),
+      onBuilding: (key) => (key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
     syncViewBtn();
@@ -144,10 +149,7 @@
   }
   function syncViewBtn() {
     syncSoundBtn();
-    const on = Room.is2D();
-    document.body.classList.toggle('view-2d', on);
-    const b = $('.view-btn');
-    if (b) { b.textContent = on ? '3D' : '2D'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+    document.body.classList.add('view-2d');
   }
   function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); checkWorldLost(); }
   /** 英雄が一人もおらず、もう誰も来ない → 世界は滅びた（はじめからやり直す） */
@@ -187,6 +189,7 @@
     switch (key) {
       case 'gate': return `★3 ${Math.round(D.GATE_RATE3[lv] * 100)}%`;
       case 'dorm': return `${D.DORM_CAP[lv]}人`;
+      case 'dock': return lv ? `物資 ×${D.DOCK_MULT[lv]}・1日${D.DOCK_TRIES[lv]}回` : '飛行船なし';
       case 'plaza': return `提案 ${Math.round(D.PLAZA_CHANCE[lv] * 100)}%・仲が深まる`;
       case 'training': return `訓練の効果 ×${(1 + 0.2 * (lv - 1)).toFixed(1)}`;
       case 'strategy': return `命令 ${D.CMD_COST[lv]}秒`;
@@ -209,11 +212,14 @@
     const def = D.BUILDINGS[key];
     const lv = Game.buildingLv(key);
     let body = '';
-    if (key === 'gate') { const dd = Game.dailyToday(); body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">🗼 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
-      <div class="big-actions"><button type="button" class="btn big" data-action="daily">${dd.icon} 曜日のダンジョン<small>${D.DAY_NAMES[new Date().getDay()]}曜日・${esc(dd.name)}・あと${Game.dailyTriesLeft()}回</small></button><button type="button" class="btn big" data-action="gacha">🔮 召喚</button></div>`; }
+    if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">🔮 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 💎' + num(S().gems)}</small></button></div>
+      <p class="muted center small">★3 の英雄が出る確率 ${Math.round(D.GATE_RATE3[Math.max(1, lv)] * 100)}%・英雄 ${Object.keys(S().heroes).length} / ${Game.dormCap ? Game.dormCap() : D.DORM_CAP[Game.buildingLv('dorm')]}人</p>`;
+    else if (key === 'dock') { const dd = Game.dailyToday(); body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="daily">⛵ 飛行船で出発（曜日のダンジョン）<small>${D.DAY_NAMES[new Date().getDay()]}曜日・${dd.icon}${esc(dd.name)}・今日あと${Game.dailyTriesLeft()}回</small></button></div>
+      <p class="muted center small">持ち帰る物資 ×${D.DOCK_MULT[lv]}・1日 ${D.DOCK_TRIES[lv]}回</p>` : '<p class="muted center">建てると、飛行船で別の島へ渡れる（曜日のダンジョン）</p>'; }
     else if (D.BUILDINGS[key].prod) body = prodHTML(key);
     else if (key === 'dorm') body = heroListHTML();
-    else if (key === 'strategy') body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="party">📜 編成と作戦</button></div>` : `<div class="big-actions"><button type="button" class="btn big" data-action="party">📜 編成</button></div><p class="muted center">建てると細かい作戦が使える</p>`;
+    else if (key === 'strategy') body = `<p class="muted center small">双子の天使の像が守る、塔への門。そばに「作戦の間」がある</p><div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">🗼 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
+      <div class="big-actions">${lv ? '<button type="button" class="btn big" data-action="party">📜 編成と作戦</button>' : '<button type="button" class="btn big" data-action="party">📜 編成</button>'}</div>${lv ? '' : '<p class="muted center">作戦の間を建てると、細かい作戦が使える</p>'}`;
     else if (key === 'plaza') body = plazaHTML();
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = `<h3>武器を作る <span class="muted">（${D.WEAPON_TIERS[lv].name}まで）</span></h3><div class="wtypes" role="tablist">${D.WEAPON_ORDER.map(t => `<button type="button" class="wtype ${t === armorySel ? 'on' : ''}" role="tab" aria-selected="${t === armorySel}" data-action="armory-type" data-type="${t}">${SP.weaponImg({ type: t, tier: Math.min(lv, 5) }, 'sm')}${esc(D.WEAPONS[t].name)}</button>`).join('')}</div>
@@ -225,7 +231,8 @@
       `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ gold: p.cost, mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? priceText({ gold: p.cost, mana: p.mana }) : 'Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦闘で英雄が自分で使う</p>`;
     else if (key === 'fusion' && lv) body = `<p class="muted">英雄の「送り出す」で特性を受け継がせる</p>`;
     openModal(`
-      <h2 id="modal-title">${def.icon} ${esc(def.name)} <span class="muted">${lv ? 'Lv' + lv : '未建設'}</span></h2>
+      <h2 id="modal-title">${key === 'strategy' ? '🌀 時空の隙間' : def.icon + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
+      <p class="muted small bdesc">${esc(def.desc)}</p>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${body}
       ${upgradeHTML(key)}
@@ -400,7 +407,7 @@
       <h2 id="modal-title">${def.icon} ${esc(def.name)} <span class="muted">${D.DAY_NAMES[today]}曜日</span></h2>
       <div class="week" role="list" aria-label="曜日ごとのダンジョン">${week}</div>
       <p class="muted">${esc(def.desc)}。任務ははじめからわかっている（魔物の巣をすべて潰す）。物資の箱を見つけると報酬が増え、負けても箱の分は持ち帰れる。</p>
-      <p class="tries">今日あと <b>${left}</b> / ${D.DAILY_TRIES} 回</p>
+      <p class="tries">今日あと <b>${left}</b> / ${Game.dailyTries()} 回</p>
       <div class="tiers">${tiers}</div>
       ${partyBoxHTML()}
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="party">編成</button></div>`, { back: () => buildingModal('gate') });
@@ -1269,13 +1276,10 @@
       case 'start-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(Number(el.dataset.floor)); break;
       case 'pull': doPull(Number(el.dataset.n)); break;
       case 'sound': window.Sound.setMuted(!window.Sound.muted); syncSoundBtn(); if (!window.Sound.muted) window.Sound.play('coin'); toast(window.Sound.muted ? '音を消しました' : '音を出します'); break;
-      case 'view2d': {                    // 第12版（試作）: 2D の画面と立体の画面を切り替える
-        const on = !Room.is2D();
-        Room.setView2D(on);
-        syncViewBtn();
-        toast(on ? '2D の画面（試作）にしました。建物は見本の配置です' : '立体の画面に戻しました');
-        break;
-      }
+      // 第19版: 確認用（URL に ?debug を付けたときだけ出る）
+      case 'dbg-res': { const cap = Game.resCap(); for (const k of D.RES_KEYS) S().res[k] = cap; S().gold += 100000; S().gems += 3000; Game.save(); refreshHome(); toast('物資を補充しました（確認用）'); break; }
+      case 'dbg-lv': { const v = el.dataset.lv === 'off' ? null : Number(el.dataset.lv); Room.previewLevels(v); toast(v == null ? '実際のレベルに戻しました' : `全施設を Lv${v} で表示中（見るだけ・保存しない）`); break; }
+      case 'dbg-demo': { Room._demo = !Room._demo; Room.setDemo(Room._demo); toast(Room._demo ? '見本の英雄を歩かせています（保存しない）' : '見本の英雄を戻しました'); break; }
       case 'hero': heroDetail(id); break;
       case 'prop-yes': case 'prop-no': {
         const pid = Number(el.dataset.pid);
@@ -1398,6 +1402,7 @@
   if (!S().seenIntro) showIntro(); else awayModal(away);
   setInterval(clockTick, 5000);
 
+  if (/[?&]debug/.test(location.search) && $('#dbg')) $('#dbg').hidden = false;   // 第19版: 確認用のボタン
   window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail };
 
   if (/^https?:$/.test(location.protocol)) {

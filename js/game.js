@@ -478,7 +478,8 @@
     },
     /** 1時間あたりにできる量（今働いている英雄の数で計算） */
     productionPerHour() {
-      const out = { food: 0, wood: 0, ore: 0, mana: 0 };
+      const out = {};
+      for (const k of D.RES_KEYS) out[k] = 0;
       const workers = {};
       for (const h of Object.values(this.state.heroes)) if (h.work) workers[h.work] = (workers[h.work] || 0) + 1;
       for (const k of D.PROD_BUILDINGS) {
@@ -543,7 +544,9 @@
 
     // ---------- 第6版: 曜日のダンジョン ----------
     dailyToday(now) { return D.DAILY[new Date(now || Date.now()).getDay()]; },
-    dailyTriesLeft(now) { const d = this.state.daily; return d.day === dayKey(now) ? Math.max(0, D.DAILY_TRIES - d.tries) : D.DAILY_TRIES; },
+    /** 第19版: 1日に行ける回数は飛行船発着場で増える */
+    dailyTries() { return D.DOCK_TRIES[Math.max(1, this.buildingLv('dock'))]; },
+    dailyTriesLeft(now) { const d = this.state.daily; return d.day === dayKey(now) ? Math.max(0, this.dailyTries() - d.tries) : this.dailyTries(); },
     dailyTierOpen(t) { return this.state.cleared >= D.DAILY_TIERS[t].req; },
     /** 曜日のダンジョンに入る。戦闘に渡す設定を返す */
     dailyStart(tier, now) {
@@ -571,7 +574,8 @@
       const T = D.DAILY_TIERS[tier];
       const k = (win ? 1 : 0) + 0.25 * (caches || 0);
       const out = {};
-      for (const [r, v] of Object.entries(def.reward)) if (r !== 'exp') out[r] = Math.round(v * T.mult * k);
+      const dm = D.DOCK_MULT[Math.max(1, this.buildingLv('dock'))];       // 第19版: 飛行船発着場で持ち帰る物資が増える
+      for (const [r, v] of Object.entries(def.reward)) if (r !== 'exp') out[r] = Math.round(v * T.mult * k * dm);
       return out;
     },
 

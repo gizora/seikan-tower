@@ -112,7 +112,7 @@
   ];
   const HANDMADE_ONLY = true;          // true: 召喚で出るのは ROSTER の英雄だけ（テストでは false にして自動の英雄も使う）
   // 新しい英雄がいないときに召喚で出るもの（武器と物資）
-  const GACHA_MATERIAL = { weapon: 0.4, res: 0.45, shards: 0.15, rare: 0.12, res_amount: { ore: [40, 120], mana: [8, 30], wood: [60, 160] }, shards_amount: [20, 60] };
+  const GACHA_MATERIAL = { weapon: 0.4, res: 0.45, shards: 0.15, rare: 0.12, res_amount: { ore: [30, 90], mana: [8, 30], wood: [60, 160], stone: [50, 140] }, shards_amount: [20, 60] };
 
   const HEROES = [
     // ★3
@@ -506,53 +506,58 @@
 
   // ---------- 待機所の施設 ----------
   const BUILDINGS = {
-    gate:     { name: '次元の門', icon: '🌀', start: 1, desc: '塔への入口。英雄を呼ぶ門。★3 が出やすくなる' },
+    gate:     { name: '召喚所',   icon: '🔮', start: 1, desc: '英雄を呼ぶ魔法陣。レベルが上がると ★3 が出やすくなる' },
     dorm:     { name: '宿舎',     icon: '🛏️', start: 1, desc: '暮らせる英雄が増える。英雄の一覧' },
     plaza:    { name: '広場',     icon: '⛲', start: 1, desc: '英雄が集まって過ごす。仲が深まり、提案が出やすくなる' },
     training: { name: '訓練所',   icon: '🎯', start: 1, desc: '訓練した英雄の能力が上がる（才能がないと上がらない）' },
-    strategy: { name: '戦略室',   icon: '🗺️', start: 0, desc: '編成と作戦。細かい作戦が使え、命令を出しやすくなる' },
+    strategy: { name: '作戦の間', icon: '🗺️', start: 0, desc: '時空の隙間（塔への門）のそばの部屋。細かい作戦が使え、命令を出しやすくなる' },
     fusion:   { name: '合成所',   icon: '⚗️', start: 0, desc: '送り出す英雄の特性を受け継がせる。費用が下がる' },
     armory:   { name: '武器倉庫', icon: '⚔️', start: 0, desc: '装備を作る。良い装備を作れるようになる' },
     alchemy:  { name: '錬金場',   icon: '🧪', start: 0, desc: '薬を作る。持っていける数が増える' },
   };
   // 第6版: 物資を作る施設（城壁の外側に広げた陣地に建つ）
   BUILDINGS.farm =   { name: '畑',     icon: '🌾', start: 1, prod: true, desc: '食料を作る。働く英雄が多いほど増える' };
-  BUILDINGS.lumber = { name: '石切り場', icon: '🪵', start: 1, prod: true, desc: '木材と石材を作る。建設と陣地に使う' };
-  BUILDINGS.mine =   { name: '鉱山',   icon: '⛏️', start: 0, prod: true, desc: '鉱石と魔石を掘る。装備と薬に使う' };
-  const BUILDING_ORDER = ['gate', 'dorm', 'plaza', 'training', 'strategy', 'fusion', 'armory', 'alchemy', 'farm', 'lumber', 'mine'];
+  BUILDINGS.lumber = { name: '製材所', icon: '🪵', start: 1, prod: true, desc: '木材を作る。建設に使う' };
+  BUILDINGS.mine =   { name: '採掘場', icon: '⛏️', start: 0, prod: true, desc: '石材を掘る。ときどき鉱石と魔石も出る（装備と薬に使う）' };
+  // 第19版: 飛行船で別の島へ（曜日のダンジョン）
+  BUILDINGS.dock =   { name: '飛行船発着場', icon: '⛵', start: 1, desc: '飛行船で別の島へ渡る（曜日のダンジョン）。持ち帰る物資と、1日に行ける回数が増える' };
+  const BUILDING_ORDER = ['gate', 'dorm', 'plaza', 'training', 'strategy', 'fusion', 'armory', 'alchemy', 'farm', 'lumber', 'mine', 'dock'];
+  const DOCK_MULT = [0, 1, 1.15, 1.3, 1.5, 1.75];    // 曜日のダンジョンで持ち帰る物資
+  const DOCK_TRIES = [0, 3, 3, 4, 4, 5];              // 1日に行ける回数
   const PROD_BUILDINGS = ['farm', 'lumber', 'mine'];
   const BUILDING_MAX = 5;
   const BUILD_COST = { 1: 300, 2: 800, 3: 2000, 4: 4500, 5: 9000 };  // そのレベルにするのに必要な金貨
   const BUILD_RES = {                                                  // そのレベルにするのに必要な物資
-    1: { wood: 40 }, 2: { wood: 120 }, 3: { wood: 300, ore: 60 }, 4: { wood: 650, ore: 180 }, 5: { wood: 1200, ore: 400, mana: 80 },
+    1: { wood: 40 }, 2: { wood: 120, stone: 30 }, 3: { wood: 300, stone: 140 }, 4: { wood: 600, stone: 350, ore: 60 }, 5: { wood: 1100, stone: 700, ore: 150, mana: 80 },
   };
 
   // ---------- 第6版: 物資（現実の時間で少しずつ作られる） ----------
   const RESOURCES = {
     food: { name: '食料',       icon: '🍞', short: '食' },
-    wood: { name: '木材と石材', icon: '🪵', short: '材' },
+    wood: { name: '木材',       icon: '🪵', short: '木' },
+    stone: { name: '石材',      icon: '🧱', short: '石' },
     ore:  { name: '鉱石',       icon: '🪨', short: '鉱' },
     mana: { name: '魔石',       icon: '🔮', short: '魔' },
   };
-  const RES_KEYS = ['food', 'wood', 'ore', 'mana'];
-  const START_RES = { food: 120, wood: 80, ore: 20, mana: 10 };
+  const RES_KEYS = ['food', 'wood', 'stone', 'ore', 'mana'];
+  const START_RES = { food: 120, wood: 80, stone: 40, ore: 20, mana: 10 };
   // 1分（待機室の時間1つ）あたりにできる量 = 施設 Lv × base + 働いている英雄1人あたり worker
   const PRODUCTION = {
     farm:   { food: { base: 0.45, worker: 0.35 } },
     lumber: { wood: { base: 0.35, worker: 0.3 } },
-    mine:   { ore: { base: 0.25, worker: 0.22 }, mana: { base: 0.07, worker: 0.06 } },
+    mine:   { stone: { base: 0.3, worker: 0.26 }, ore: { base: 0.2, worker: 0.17 }, mana: { base: 0.06, worker: 0.05 } },
   };
   const FOOD_PER_HERO = 0.04;          // 英雄1人が1分に食べる量（足りないと空腹になり、訓練で伸びず信頼度が下がる）
   const RATION_PER_HERO = 4;           // 塔へ出かけるときに持っていく食料（1人あたり）。足りないと空腹で戦う
 
   // ---------- 第6版: 陣地（城壁と見張り塔。物資で広げる） ----------
   const FORT = {
-    wall:  { name: '城壁',     icon: '🧱', max: 5, desc: '陣地を広げる。物資をためておける量が増え、生産施設のレベルの上限が上がる' },
+    wall:  { name: '城壁',     icon: '🏰', max: 5, desc: '陣地を広げる。物資をためておける量が増え、生産施設のレベルの上限が上がる' },
     tower: { name: '見張り塔', icon: '🗼', max: 5, desc: '塔の偵察。入ったときに見える範囲が広がり、Lv3 から手掛かりの場所、Lv5 から魔物の巣がはじめからわかる' },
   };
   const FORT_COST = {                  // そのレベルにするのに必要なもの
-    wall:  [null, null, { gold: 400, wood: 150 }, { gold: 1200, wood: 400, ore: 80 }, { gold: 3000, wood: 900, ore: 250 }, { gold: 7000, wood: 1800, ore: 600, mana: 120 }],
-    tower: [null, { gold: 300, wood: 100 }, { gold: 800, wood: 250, ore: 40 }, { gold: 2000, wood: 500, ore: 150 }, { gold: 4500, wood: 1000, ore: 350, mana: 60 }, { gold: 9000, wood: 1800, ore: 700, mana: 150 }],
+    wall:  [null, null, { gold: 400, wood: 100, stone: 60 }, { gold: 1200, wood: 250, stone: 250 }, { gold: 3000, wood: 500, stone: 700, ore: 80 }, { gold: 7000, wood: 1000, stone: 1500, ore: 200, mana: 120 }],
+    tower: [null, { gold: 300, wood: 100 }, { gold: 800, wood: 200, stone: 80 }, { gold: 2000, wood: 400, stone: 250, ore: 40 }, { gold: 4500, wood: 800, stone: 600, ore: 120, mana: 60 }, { gold: 9000, wood: 1400, stone: 1200, ore: 300, mana: 150 }],
   };
   const FORT_REQ = [0, 0, 5, 20, 45, 70];                       // そのレベルにするのに必要なクリア階数
   const RES_CAP = [0, 400, 900, 1800, 3500, 6000];              // 城壁のレベルごとの、物資をためておける量（種類ごと）
@@ -564,9 +569,9 @@
     { day: 1, name: '実りの森',     icon: '🍞', zone: 0, reward: { food: 260 },             desc: '食料がたくさん手に入る' },
     { day: 2, name: '炎の坑道',     icon: '🪨', zone: 5, reward: { ore: 200 },              desc: '鉱石がたくさん手に入る' },
     { day: 3, name: '魔石の泉',     icon: '🔮', zone: 6, reward: { mana: 70 },              desc: '魔石がたくさん手に入る' },
-    { day: 4, name: '古代樹の森',   icon: '🪵', zone: 3, reward: { wood: 300 },             desc: '木材と石材がたくさん手に入る' },
+    { day: 4, name: '古代樹の森',   icon: '🪵', zone: 3, reward: { wood: 220, stone: 160 }, desc: '木材と石材がたくさん手に入る' },
     { day: 5, name: '星屑の聖堂',   icon: '✨', zone: 8, reward: { shards: 40, gems: 60 },  desc: '星のかけらと魔晶石が手に入る' },
-    { day: 6, name: '修練の迷宮',   icon: '📘', zone: 4, reward: { exp: 2.5, food: 80, wood: 80, ore: 50, mana: 15 }, desc: '経験値が多く、物資も少しずつ手に入る' },
+    { day: 6, name: '修練の迷宮',   icon: '📘', zone: 4, reward: { exp: 2.5, food: 80, wood: 60, stone: 40, ore: 40, mana: 15 }, desc: '経験値が多く、物資も少しずつ手に入る' },
   ];
   const DAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
   const DAILY_TIERS = [                                           // 難しさ（クリアした階数で選べるようになる）
@@ -762,7 +767,7 @@
     ABYSS, AWAKEN, CLASSES, STARS, MAX_STAR, PERSONALITIES, TRUST_TIERS, TRAITS, MAX_TRAIT_LV, HEROES, STARTER_HEROES, ENEMIES, FLOORS,
     TACTICS, DEFAULT_TACTICS, GACHA, FAREWELL_SHARDS, PARTY_SIZE, START_GEMS, START_GOLD,
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
-    DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
+    DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
