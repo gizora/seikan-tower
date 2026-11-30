@@ -460,37 +460,20 @@
   }
 
   // ---------- 第10版: カード（手に入れたとき・英雄の画面から） ----------
-  const CLASS_EN = { warrior: 'Warrior', swordsman: 'Swordsman', thief: 'Thief', archer: 'Archer', mage: 'Mage', priest: 'Priest' };
-  const starsHTML = (n) => '★'.repeat(n) + '<i>' + '☆'.repeat(D.MAX_STAR - n) + '</i>';
   function cardHTML(id) {
     const h = D.heroById[id], o = Game.owned(id);
-    const A = Game.attrs(id), tal = Game.talents(id);
     const art = SP.cardUrl && SP.cardUrl(id);
-    const hello = h.voice && h.voice.hello ? h.voice.hello[0] : h.line;
-    const techs = Game.techs(id);
-    // 第11版: カードの形（銀の枠・左上の番号・右の帯に縦の★・しま模様の背景・下の名前の板）
-    const no = String(Math.max(1, D.ROSTER.findIndex(r => r.id === id) + 1 || Object.keys(S().heroes).indexOf(id) + 1)).padStart(2, '0');
-    const slots = Array.from({ length: D.MAX_STAR }, (_, i) => `<i class="${i < o.star ? 'on' : ''}">★</i>`).join('');
+    // 第17版: カードに出すのは、いまの★の数と名前だけ（能力や術・技は英雄の画面で見る）
+    const slots = Array.from({ length: o.star }, () => '<i class="on">★</i>').join('');
     return `<div class="hcard c-${h.cls} r${o.star}${art && SP.isIllust(id) ? ' illust' : ''}${o.awakened ? ' awk' : ''}">
       <div class="hc-frame"><div class="hc-face">
         <div class="hc-bg" aria-hidden="true"></div>
         <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}</div>
-        <div class="hc-no" aria-label="No.${no}">${no}</div>
-        <div class="hc-cls"><span>${esc(D.CLASSES[h.cls].name)}</span><small>${CLASS_EN[h.cls] || ''}</small></div>
         <div class="hc-band" aria-label="★${o.star}">${slots}</div>
         <div class="hc-corner" aria-hidden="true"></div>
-        <div class="hc-name"><small>${esc(h.title || '')}</small><b>${esc(h.name)}</b></div>
-        ${o.awakened ? '<div class="hc-awk" aria-label="覚醒">覚醒</div>' : ''}
+        <div class="hc-name"><b>${esc(h.name)}</b></div>
         <div class="hc-shine" aria-hidden="true"></div>
-      </div></div>
-      <div class="hc-meta"><span class="hc-stars">${starsHTML(o.star)}</span><span>Lv${o.lv} / ${Game.maxLv(id)}</span><span class="hc-pers">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
-      <div class="hc-body">
-        <div class="hc-stats">${D.STAT_KEYS.map(k => `<div class="hc-st"><span>${D.STAT_NAMES[k]}</span><b>${Math.round(A[k])}</b><i><em style="width:${Math.min(100, A[k] / (D.CLASS_ATTR[h.cls][k] * 2.2) * 50)}%"></em></i><small class="tal t${tal[k]}">${D.TALENT_NAMES[tal[k]]}</small></div>`).join('')}</div>
-        <div class="hc-skills"><div><h4>術</h4>${Game.arts(id).map(a => `<span class="chip-s art">${esc(a.name)}</span>`).join('')}</div>
-          <div><h4>技</h4>${techs.length ? techs.map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('') : '<span class="muted small">まだない（戦いの極限で閃く）</span>'}</div></div>
-        ${hello ? `<p class="hc-line">「${esc(hello)}」</p>` : ''}
-        ${h.profile ? `<p class="hc-prof">${esc(h.profile)}</p>` : ''}
-      </div></div>`;
+      </div></div></div>`;
   }
   // ---------- 召喚の演出（第12版） ----------
   // 暗くなる → 魔法陣が描かれ光の粒が集まる → 光の柱（結果で色が変わる。英雄なら青から金へ）→ 白く光る → カードの裏が回って表へ
@@ -656,7 +639,7 @@
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
       <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}・回避 ${Math.round(st.evade * 100)}%</p>
-      <div class="chips skills-row"><span class="lbl">術</span>${Game.arts(id).map(a => `<span class="chip-s art" title="練度 ${a.exp}${a.next ? ' / ' + a.next : ''}">${esc(a.name)}</span>`).join('')}<span class="lbl">技</span>${Game.techs(id).length ? Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('') : '<span class="muted small">なし</span>'}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
+      <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).map(a => `<span class="chip-s art" title="練度 ${a.exp}${a.next ? ' / ' + a.next : ''}">${esc(a.name)}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
       <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${rankTag(o.weapon)}${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
       <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
