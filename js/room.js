@@ -775,7 +775,7 @@
       el.appendChild(bubbleLayer);
       this.start();
     },
-    start() { if (world) world.start(); },
+    start() { if (world) { world.start(); if (root.Sound) root.Sound.ambient('room', () => (world ? world.night : 0)); } },
     /** 第12版（試作）: 2D の画面に切り替える */
     is2D() { return view2d; },
     setView2D(on) {
@@ -788,7 +788,7 @@
       for (const b of bubbles.splice(0)) if (b.el) b.el.remove();
       this.mount(el, opts);
     },
-    stop() { if (world) world.stop(); },
+    stop() { if (world) world.stop(); if (root.Sound) root.Sound.ambient(null); },
     refresh() { if (opts && world) sync(); },
     resize() { if (world) world.resize(); },
     setTime(hour) { hourOverride = hour; if (world) world.setTimeOfDay(hour); for (const h of Object.values(heroes)) { h.tx = null; h.wait = 0; h.arrived = null; } },

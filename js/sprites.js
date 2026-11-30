@@ -706,6 +706,8 @@
     },
     /** 手に入れたときのカードのイラスト（data URL）。なければ null */
     cardUrl(id) { const def = D.heroById[id]; return def && def.art && HART[def.art] && HART[def.art].card ? HART[def.art].card : null; },
+    /** 勝ったときの絵（data URL）。なければ null */
+    victoryUrl(id) { const def = D.heroById[id]; return def && def.art && HART[def.art] && HART[def.art].victory ? HART[def.art].victory : null; },
     /** 手作りの英雄（VRoid の絵）か */
     isArt(id) { const def = D.heroById[id]; return !!(def && def.art && HART[def.art]); },
     artPoses(id) { const def = D.heroById[id]; return def && HART[def.art] ? HART[def.art].poses : []; },

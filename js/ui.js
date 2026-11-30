@@ -135,7 +135,12 @@
     else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="fort"><span>📦 物資がいっぱい。城壁を広げるとたくさんためられる</span></button>');
     $('#notices').innerHTML = list.join('');
   }
+  function syncSoundBtn() {
+    const b = $('.sound-btn');
+    if (b && window.Sound) { b.textContent = window.Sound.muted ? '✕' : '♪'; b.setAttribute('aria-pressed', window.Sound.muted ? 'false' : 'true'); b.setAttribute('aria-label', window.Sound.muted ? '音を出す' : '音を消す'); }
+  }
   function syncViewBtn() {
+    syncSoundBtn();
     const on = Room.is2D();
     document.body.classList.toggle('view-2d', on);
     const b = $('.view-btn');
@@ -553,13 +558,14 @@
     };
     raf = requestAnimationFrame(step);
     // 時間の流れ（CSS の段階を切り替える）
-    const at = (ms, cls) => timers.push(setTimeout(() => el.classList.add(cls), ms));
-    at(30, 's1');                     // 暗くなる・魔法陣
-    at(1300, 's2');                   // 光の柱（はじめは青）
-    if (tier !== 'blue') at(1950, 's3');   // 色が変わる（紫・金）
-    at(2450, 's4');                   // 白く光る
-    at(2650, 's5');                   // カードの裏が回って現れる
-    at(3500, 's6');                   // 表に返る
+    const S = window.Sound || { play() {} };
+    const at = (ms, cls, snd) => timers.push(setTimeout(() => { el.classList.add(cls); if (snd) snd(); }, ms));
+    at(30, 's1', () => S.play('summonCharge'));                  // 暗くなる・魔法陣
+    at(1300, 's2', () => S.play('summonPillar', 'blue'));        // 光の柱（はじめは青）
+    if (tier !== 'blue') at(1950, 's3', () => S.play('summonPillar', tier, 0));   // 色が変わる（紫・金）
+    at(2450, 's4', () => S.play('summonFlash'));                 // 白く光る
+    at(2650, 's5', () => S.play('cardIn'));                      // カードの裏が回って現れる
+    at(3500, 's6', () => S.play('cardFlip'));                    // 表に返る
     timers.push(setTimeout(finish, 3800));
   }
   /** カードを順に見せる（queue: 英雄の id の並び）。最後に done を呼ぶ */
@@ -567,6 +573,7 @@
     queue = queue.slice();
     const id = queue.shift();
     if (!id) { if (done) done(); return; }
+    if (window.Sound) window.Sound.play('reveal');
     openModal(`<h2 id="modal-title" class="center">${esc(title || '新しい英雄')}</h2>${cardHTML(id)}
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="card-next">${queue.length ? '次へ' : 'とじる'}</button></div>`,
       { focus: '[data-action="card-next"]', onClose: () => { if (!cardModal.skip) setTimeout(() => cardModal(queue, done, title), 0); cardModal.skip = false; } });
@@ -1050,8 +1057,10 @@
       const sup = {};
       for (const k of D.RES_KEYS) if (reward.supplies && reward.supplies[k]) sup[k] = reward.supplies[k];
       const mvpSt = e.heroStats.find(h => h.heroId === e.mvp);
-      const mvp = e.mvp ? `<div class="mvp">${SP.heroImg(e.mvp)}<span><small>MVP</small><b>${esc(nameOf(e.mvp))}</b>${mvpSt ? `<span class="muted">与えた ${num(mvpSt.dmg)}・回復 ${num(mvpSt.heal)}</span>` : ''}</span></div>` : '';
+      const vArt = win && e.mvp && !e.fallen.includes(e.mvp) && SP.victoryUrl ? SP.victoryUrl(e.mvp) : null;   // 第13版: 勝ったら MVP は勝利の絵
+      const mvp = e.mvp ? `<div class="mvp${vArt ? ' mvp-art' : ''}">${vArt ? `<img class="mvp-v" src="${vArt}" alt="">` : SP.heroImg(e.mvp)}<span><small>MVP</small><b>${esc(nameOf(e.mvp))}</b>${mvpSt ? `<span class="muted">与えた ${num(mvpSt.dmg)}・回復 ${num(mvpSt.heal)}</span>` : ''}</span></div>` : '';
       const ups = reward.levelUps.filter(l => !l.training);
+      if (window.Sound) { if (reward.promoted) setTimeout(() => window.Sound.play('promote'), 1200); else if (ups.length) setTimeout(() => window.Sound.play('levelup'), 1100); }
       const upsHTML = ups.length ? `<ul class="ups">${ups.map(l => `<li>${SP.faceImg(l.id)}<span>${esc(nameOf(l.id))}<b>Lv${l.from}→${l.to}</b></span></li>`).join('')}</ul>` : '';
       const grow = Object.entries(reward.growth || {}).map(([id, g]) => `${esc(nameOf(id))} ${Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + '+' + pct(v) + '%').join(' ')}`);
       const lost = reward.fallen.length ? `<ul class="ups lost">${reward.fallen.map(f => `<li>${SP.faceImg(f.id, 'mono')}<span>${esc(f.name)}<b>${f.cause === 'betrayal' ? esc(f.by) + 'に殺された' : '戦死'}</b></span></li>`).join('')}</ul>` : '';
@@ -1178,6 +1187,7 @@
     const el = e.target.closest('[data-action]');
     if (!el || el.disabled) return;
     const a = el.dataset.action;
+    if (window.Sound && a !== 'sound') window.Sound.play('tap');
     const id = el.dataset.id;
     switch (a) {
       case 'close': closeModal(); break;
@@ -1219,6 +1229,7 @@
       }
       case 'start-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(Number(el.dataset.floor)); break;
       case 'pull': doPull(Number(el.dataset.n)); break;
+      case 'sound': window.Sound.setMuted(!window.Sound.muted); syncSoundBtn(); if (!window.Sound.muted) window.Sound.play('coin'); toast(window.Sound.muted ? '音を消しました' : '音を出します'); break;
       case 'view2d': {                    // 第12版（試作）: 2D の画面と立体の画面を切り替える
         const on = !Room.is2D();
         Room.setView2D(on);

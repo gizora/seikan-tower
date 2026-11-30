@@ -503,6 +503,7 @@
 
   // ---------- 出来事 → 演出 ----------
   function onEvent(e) {
+    if (root.Sound) root.Sound.event(e);
     switch (e.type) {
       case 'hit': {
         const tgt = units[e.to];
