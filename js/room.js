@@ -22,6 +22,13 @@
     strategy: { x: 6.6,  z: 8.6 },
   };
   const MEMORIAL = { x: 3.2, z: -4.4 };
+  // 第12版（試作）: 2D の画面。Blender で描いた一枚絵（js/room2d_art.js）の上を英雄が歩く。
+  // 絵と同じ視点の正投影カメラを使い、景色の立体は「奥行きだけ」描いて、英雄が建物の後ろで隠れるようにする
+  const R2D = { pol: 0.75, w: 56, h: 52, buildingLv: 2, fort: { wall: 1, tower: 0 } };
+  let view2d = false;
+  try { view2d = root.localStorage && localStorage.getItem('seikan-view') === '2d'; } catch (e) { view2d = false; }
+  let bgPlane = null;
+  const DEPTH_ONLY = new THREE.MeshBasicMaterial({ colorWrite: false });
   // 第9版: 暮らし（夜は寝る・朝昼晩に食べる・ベンチに座る・仲間と話す）
   const BENCHES = [1, 3, 5, 7].map(k => ({ x: Math.sin(k * Math.PI / 4) * 3.25, z: Math.cos(k * Math.PI / 4) * 3.25 }));
   let hourOverride = null;
@@ -174,11 +181,12 @@
       const a = i / segs * Math.PI * 2;
       const x = Math.sin(a) * WALL_R, z = -Math.cos(a) * WALL_R;
       if (Math.abs(x) < gap && z < 0) continue;
-      const seg = box(segW, wh, wd, wallMat, 0, 0, 0);
-      seg.position.set(x, wh / 2, z);
+      const sh = view2d && z > 1 ? 0.8 : wh;          // 2D: 手前の城壁は低い
+      const seg = box(segW, sh, wd, wallMat, 0, 0, 0);
+      seg.position.set(x, sh / 2, z);
       seg.rotation.y = -a;
       s.add(seg);
-      if (i % 2 === 0) { const c = box(0.55, 0.5, wd + 0.05, M.stone); c.position.set(x, wh + 0.25, z); c.rotation.y = -a; s.add(c); }
+      if (i % 2 === 0 && sh === wh) { const c = box(0.55, 0.5, wd + 0.05, M.stone); c.position.set(x, wh + 0.25, z); c.rotation.y = -a; s.add(c); }
     }
     // 門の両わきの塔
     for (const sx of [-1, 1]) {
@@ -370,7 +378,7 @@
         portalTex = new THREE.CanvasTexture(portalCanvas); portalTex.magFilter = THREE.NearestFilter; portalTex.minFilter = THREE.NearestFilter;
         const portal = new THREE.Mesh(new THREE.CircleGeometry(1.8, 24), new THREE.MeshBasicMaterial({ map: portalTex, transparent: true }));
         portal.scale.y = (h + 1) / 3.8; portal.position.set(0, (h + 1.2) / 2, 0.1);
-        portal.userData.portal = true;
+        portal.userData.portal = true; portal.userData.live = true;
         g.add(portal);
         addLight(g, 0xa070ff, 0, h / 2, 1.5, 9, 2.2);
         if (lv >= 2) { g.add(box(0.5, 1.1, 0.5, M.stone, -3.6, 0, 1.4)); g.add(box(0.5, 1.1, 0.5, M.stone, 3.6, 0, 1.4)); }
@@ -379,7 +387,7 @@
         const ring = cyl(1.8 * k, 2 * k, 0.5, M.stone); g.add(ring);
         waterTex = W3.TEX.water().clone(); waterTex.needsUpdate = true; waterTex.repeat.set(3, 3);
         const water = new THREE.Mesh(new THREE.CircleGeometry(1.6 * k, 20), new THREE.MeshLambertMaterial({ map: waterTex, emissive: 0x0a2030 }));
-        water.rotation.x = -Math.PI / 2; water.position.y = 0.45; g.add(water);
+        water.rotation.x = -Math.PI / 2; water.position.y = 0.45; water.userData.live = true; g.add(water);
         g.add(cyl(0.25, 0.35, 1.6 + lv * 0.2, M.marble));
         g.add(cyl(0.7, 0.5, 0.2, M.marble, 0, 1.6 + lv * 0.2, 0));
         for (let i = 0; i < Math.min(4, lv + 1); i++) {
@@ -555,9 +563,9 @@
 
   function sync() {
     const lv = {};
-    for (const b of opts.getBuildings()) lv[b.key] = b.lv;
-    const fallen = opts.fallenCount();
-    const fort = opts.getFort ? opts.getFort() : { wall: 1, tower: 0 };
+    for (const b of opts.getBuildings()) lv[b.key] = view2d ? R2D.buildingLv : b.lv;
+    const fallen = view2d ? 0 : opts.fallenCount();
+    const fort = view2d ? R2D.fort : (opts.getFort ? opts.getFort() : { wall: 1, tower: 0 });
     const key = JSON.stringify(lv) + ':' + (fallen > 0) + ':' + fort.wall + ':' + fort.tower;
     if (key !== sync.key) {
       sync.key = key;
@@ -565,6 +573,7 @@
       rebuildPlots(lv, fallen);
       buildFort();
       world.cam.bounds = WALL_R - 4;
+      if (view2d) apply2D();
     }
     const list = opts.getHeroes();
     const ids = new Set(list.map(x => x.id));
@@ -581,7 +590,52 @@
     sync.started = true;
   }
 
+  /** 2D: 景色の立体は奥行きだけ描く（色は一枚絵）。草は描かない。動くもの（門の渦・水・炎）はそのまま */
+  function apply2D() {
+    const skip = new Set(fxList.map(f => f.mesh));
+    const roots = [landGroup, fortGroup].concat(Object.values(plotGroups)).filter(Boolean);
+    for (const g of roots) g.traverse(o => {
+      if (!o.isMesh || skip.has(o) || o.userData.live) return;
+      if (!o.userData.mat0) o.userData.mat0 = o.material;
+      o.castShadow = o.receiveShadow = false;
+      const m0 = Array.isArray(o.userData.mat0) ? o.userData.mat0[0] : o.userData.mat0;
+      if (m0 && m0.alphaTest) { o.visible = false; return; }       // 草の房
+      o.material = DEPTH_ONLY;
+    });
+  }
+  /** 2D: 一枚絵を、カメラと同じ向きの板として奥に置く */
+  function addBackdrop() {
+    const art = root.ROOM2D_ART;
+    if (!art || !world || bgPlane) return;
+    const img = new Image();
+    img.onload = () => {
+      if (!world || !view2d) return;
+      const tex = new THREE.Texture(img);
+      // 色はそのまま画面に出す（後処理を通ると sRGB の変換がかからないため、変換しない）
+      tex.anisotropy = 4; tex.needsUpdate = true;
+      bgPlane = new THREE.Mesh(new THREE.PlaneGeometry(R2D.w, R2D.h), new THREE.MeshBasicMaterial({ map: tex, depthTest: false, depthWrite: false, toneMapped: false, fog: false }));
+      const dir = new THREE.Vector3(0, Math.cos(R2D.pol), Math.sin(R2D.pol));
+      bgPlane.position.copy(dir).multiplyScalar(-80);
+      bgPlane.lookAt(bgPlane.position.clone().add(dir));
+      bgPlane.renderOrder = -100; bgPlane.frustumCulled = false;
+      bgPlane.layers.enableAll();
+      world.scene.add(bgPlane);
+    };
+    img.src = art;
+  }
+  function loadBackdrop() {
+    if (root.ROOM2D_ART) { addBackdrop(); return; }
+    const sc = document.createElement('script');
+    sc.src = 'js/room2d_art.js';
+    sc.onload = addBackdrop;
+    document.head.appendChild(sc);
+  }
+
   function update(dt) {
+    if (bgPlane) {                                  // 2D: 夜は絵を暗く青く
+      const n = world.night || 0;
+      bgPlane.material.color.setRGB(1 - n * 0.55, 1 - n * 0.5, 1 - n * 0.3);
+    }
     t += dt;
     updateBubbles(dt);
     // 次元の門のうず
@@ -649,6 +703,7 @@
       const shake = info.quarrel ? Math.sin(t * 30) * 0.03 : 0;
       h.mesh.position.set(h.x + shake, 0, h.z);
       h.mesh.rotation.y = world.cam.az;
+      if (view2d) h.mesh.scale.y = 1 / Math.sin(R2D.pol) * 0.9;      // 2D: 見下ろしでつぶれないように
       if (h.alpha < 1) { h.alpha = Math.min(1, h.alpha + dt * 0.8); h.mesh.material.opacity = h.alpha; }
       h.shadow.position.set(h.x, 0.02, h.z);
       const ik = info.quarrel ? 'quarrel' : info.proposal ? 'proposal' : info.injured ? 'injured' : (h.arrived && !h.moving ? (h.arrived === 'train' ? 'train' : h.arrived === 'rest' ? 'rest' : h.arrived === 'work' ? 'work' : '') : '');
@@ -704,18 +759,35 @@
       if (world) { world.dispose(); world = null; heroes = {}; sync.key = ''; }
       container = el;
       mats();
-      world = W3.createWorld(el, { dist: 26, az: 0.55, pol: 0.82, fov: 30, minDist: 8, maxDist: 52, bounds: 15, shadowSize: 26, pixel: false, tilt: false, autoPitch: [1.02, 0.66], onTap });
+      bgPlane = null;
+      world = view2d
+        ? W3.createWorld(el, { ortho: { pol: R2D.pol, w: R2D.w, h: R2D.h }, dist: 40, minDist: 22, maxDist: 50, shadows: false, bloom: 0, pixel: false, tilt: false, onTap })
+        : W3.createWorld(el, { dist: 26, az: 0.55, pol: 0.82, fov: 30, minDist: 8, maxDist: 52, bounds: 15, shadowSize: 26, pixel: false, tilt: false, autoPitch: [1.02, 0.66], onTap });
+      if (view2d) loadBackdrop();
       buildGround();
       sync.key = ''; sync.started = false;
       sync();
       world.onFrame = (dt) => update(dt);
       world.setTimeOfDay();
+      if (bubbleLayer) bubbleLayer.remove();
       bubbleLayer = document.createElement('div');
       bubbleLayer.className = 'bubble-layer';
       el.appendChild(bubbleLayer);
       this.start();
     },
     start() { if (world) world.start(); },
+    /** 第12版（試作）: 2D の画面に切り替える */
+    is2D() { return view2d; },
+    setView2D(on) {
+      view2d = !!on;
+      try { localStorage.setItem('seikan-view', on ? '2d' : '3d'); } catch (e) { /* 保存できなくても切り替える */ }
+      if (!container || !opts) return;
+      const el = container;
+      if (world) { world.dispose(); world = null; }
+      heroes = {}; sync.key = ''; bgPlane = null;
+      for (const b of bubbles.splice(0)) if (b.el) b.el.remove();
+      this.mount(el, opts);
+    },
     stop() { if (world) world.stop(); },
     refresh() { if (opts && world) sync(); },
     resize() { if (world) world.resize(); },
@@ -736,8 +808,11 @@
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     clearSelection() { for (const h of Object.values(heroes)) h.selected = false; },
-    follow(id) { const h = heroes[id]; if (h && world) { world.cam.follow = () => new THREE.Vector3(h.x, 0, h.z); world.cam.pauseUntil = 0; if (world.cam.distGoal > 18) world.cam.distGoal = 14; } },
+    follow(id) { const h = heroes[id]; if (h && world) { world.cam.follow = () => new THREE.Vector3(h.x, 0, h.z); world.cam.pauseUntil = 0; if (world.cam.distGoal > 18) world.cam.distGoal = Math.max(world.cam.minDist, 14); } },
     resetView() { if (world) { world.cam.follow = null; world.resetView(); } },
+    /** 書き出し用（2D の背景を Blender で描くとき）: 景色のまとまりと、除く演出 */
+    _exportRoots() { return { list: [landGroup, fortGroup].concat(Object.values(plotGroups), memorialGroup ? [memorialGroup] : []).filter(Boolean), skip: fxList.map(f => f.mesh) }; },
+    _r2d: R2D,
     debug() { return Object.values(heroes).map(h => ({ id: h.id, x: +h.x.toFixed(2), z: +h.z.toFixed(2), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null })); },
     screenPos(id) { const h = heroes[id]; return h && world ? world.toScreen(new THREE.Vector3(h.x, 1.0, h.z)) : null; },
     fortPos() { if (!world) return null; const a = Math.PI * 0.75; return world.toScreen(new THREE.Vector3(Math.sin(a) * WALL_R, 1.4, -Math.cos(a) * WALL_R)); },

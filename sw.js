@@ -1,11 +1,11 @@
 /* 星喚の塔 — オフラインでも遊べるようにファイルを保存しておく */
-const CACHE = 'seikan-tower-v12';
+const CACHE = 'seikan-tower-v13';
 const FILES = [
   './', './index.html', './css/style.css',
   './js/lib/three.min.js', './js/lib/Pass.js', './js/lib/CopyShader.js', './js/lib/LuminosityHighPassShader.js', './js/lib/HorizontalTiltShiftShader.js',
   './js/lib/VerticalTiltShiftShader.js', './js/lib/VignetteShader.js', './js/lib/EffectComposer.js', './js/lib/RenderPass.js', './js/lib/ShaderPass.js',
   './js/lib/UnrealBloomPass.js', './js/lib/pixelfx.js',
-  './js/data.js', './js/herogen.js', './js/battle.js', './js/weapon_art.js', './js/hero_art.js', './js/sprites.js', './js/game.js', './js/world3d.js', './js/scenery.js', './js/room.js', './js/field.js', './js/ui.js',
+  './js/data.js', './js/herogen.js', './js/battle.js', './js/weapon_art.js', './js/hero_art.js', './js/sprites.js', './js/game.js', './js/world3d.js', './js/scenery.js', './js/room.js', './js/room2d_art.js', './js/field.js', './js/ui.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ];
 

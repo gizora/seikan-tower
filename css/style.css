@@ -578,3 +578,8 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 @keyframes sfx-flip { to { transform: rotateY(90deg); filter: brightness(2); } }
 .sfx-skip { position: absolute; left: 0; right: 0; bottom: calc(24px + var(--safe-b, 0px)); margin: 0; text-align: center; font-size: 12px; color: rgba(255, 255, 255, .5); }
 .summon-fx.reduce .sfx-bg { opacity: 1; } .summon-fx.reduce .sfx-circle, .summon-fx.reduce .sfx-pillar, .summon-fx.reduce .sfx-card { display: none; }
+
+/* 第12版（試作）: 2D の画面では回すボタンを隠す */
+body.view-2d .cam-tools:not(.x-cam) [data-v="l"], body.view-2d .cam-tools:not(.x-cam) [data-v="r"] { display: none; }
+.cam-tools .view-btn { font-size: 13px; letter-spacing: .02em; }
+.cam-tools .view-btn[aria-pressed="true"] { background: rgba(111, 227, 255, .25); border-color: rgba(111, 227, 255, .6); }

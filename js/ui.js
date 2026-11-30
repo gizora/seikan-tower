@@ -119,6 +119,7 @@
       onBuilding: (key) => (key === 'fort' ? fortModal() : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
+    syncViewBtn();
   }
   function renderNotices() {
     const s = S();
@@ -133,6 +134,12 @@
     if (s.hungry) list.push('<button type="button" class="notice hunger" data-action="building" data-key="farm"><span>🍞 食料が尽きた。英雄たちが空腹になっている</span></button>');
     else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="fort"><span>📦 物資がいっぱい。城壁を広げるとたくさんためられる</span></button>');
     $('#notices').innerHTML = list.join('');
+  }
+  function syncViewBtn() {
+    const on = Room.is2D();
+    document.body.classList.toggle('view-2d', on);
+    const b = $('.view-btn');
+    if (b) { b.textContent = on ? '3D' : '2D'; b.setAttribute('aria-pressed', on ? 'true' : 'false'); }
   }
   function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); checkWorldLost(); }
   /** 英雄が一人もおらず、もう誰も来ない → 世界は滅びた（はじめからやり直す） */
@@ -1212,6 +1219,13 @@
       }
       case 'start-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(Number(el.dataset.floor)); break;
       case 'pull': doPull(Number(el.dataset.n)); break;
+      case 'view2d': {                    // 第12版（試作）: 2D の画面と立体の画面を切り替える
+        const on = !Room.is2D();
+        Room.setView2D(on);
+        syncViewBtn();
+        toast(on ? '2D の画面（試作）にしました。建物は見本の配置です' : '立体の画面に戻しました');
+        break;
+      }
       case 'hero': heroDetail(id); break;
       case 'prop-yes': case 'prop-no': {
         const pid = Number(el.dataset.pid);

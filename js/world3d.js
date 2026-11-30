@@ -173,14 +173,17 @@
     container.appendChild(canvas);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, root.devicePixelRatio || 1));
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = opts.shadows !== false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace; else renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(opts.fov || 32, 1, 0.5, 400);
-    const cam = { target: new THREE.Vector3(0, 0, 0), dist: opts.dist || 26, az: opts.az || 0.6, pol: opts.pol || 0.95, minDist: opts.minDist || 10, maxDist: opts.maxDist || 48, bounds: opts.bounds || 30, follow: null };
+    // 第12版: opts.ortho = { pol, w, h } のときは正投影（2D の一枚絵と重ねる）。回転しない
+    const ortho = opts.ortho || null;
+    const camera = ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 700) : new THREE.PerspectiveCamera(opts.fov || 32, 1, 0.5, 400);
+    let aspect = 1;
+    const cam = { target: new THREE.Vector3(0, 0, 0), dist: opts.dist || 26, az: ortho ? 0 : (opts.az || 0.6), pol: ortho ? ortho.pol : (opts.pol || 0.95), minDist: opts.minDist || 10, maxDist: opts.maxDist || 48, bounds: opts.bounds || 30, follow: null };
     // 第11版: 見やすい視点（なめらかに動く・寄るほど低い角度・ドラッグのあとは自動で戻る）
     cam.distGoal = cam.dist; cam.azGoal = cam.az; cam.targetGoal = null; cam.pauseUntil = 0;
     cam.home = { dist: cam.dist, az: cam.az, target: new THREE.Vector3(0, 0, 0) };
@@ -189,7 +192,7 @@
     const hemi = new THREE.HemisphereLight(0xbcc8ff, 0x3a2a24, 0.55);
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b0, 1.0);
-    sun.castShadow = true;
+    sun.castShadow = opts.shadows !== false;
     sun.shadow.mapSize.set(1024, 1024);
     const sc = opts.shadowSize || 26;
     Object.assign(sun.shadow.camera, { left: -sc, right: sc, top: sc, bottom: -sc, near: 1, far: 120 });
@@ -203,8 +206,7 @@
       composer = new THREE.EffectComposer(renderer);
       if (pixel) { pixelPass = new PixelRenderPass(scene, camera, opts.dots); composer.addPass(pixelPass); }
       else composer.addPass(new THREE.RenderPass(scene, camera));
-      bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), opts.bloom || 0.55, 0.45, 0.72);
-      composer.addPass(bloom);
+      if (opts.bloom !== 0) { bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), opts.bloom || 0.55, 0.45, 0.72); composer.addPass(bloom); }
       if (opts.tilt !== false && !pixel) {
         hTilt = new THREE.ShaderPass(THREE.HorizontalTiltShiftShader);
         vTilt = new THREE.ShaderPass(THREE.VerticalTiltShiftShader);
@@ -229,6 +231,18 @@
         const k = Math.max(0, Math.min(1, (cam.dist - cam.minDist) / Math.max(1, cam.maxDist - cam.minDist)));
         cam.pol = opts.autoPitch[0] + (opts.autoPitch[1] - opts.autoPitch[0]) * k;
       }
+      if (ortho) {                                                                    // 2D: 見える高さ = dist
+        cam.az = cam.azGoal = 0;
+        clampTarget();
+        const hh = cam.dist / 2, hw = hh * aspect;
+        Object.assign(camera, { left: -hw, right: hw, top: hh, bottom: -hh });
+        camera.updateProjectionMatrix();
+        camera.position.set(cam.target.x, cam.target.y + Math.cos(cam.pol) * 300, cam.target.z + Math.sin(cam.pol) * 300);
+        camera.lookAt(cam.target);
+        sun.target.position.copy(cam.target);
+        sun.position.set(cam.target.x + sunDir.x * 40, cam.target.y + sunDir.y * 40, cam.target.z + sunDir.z * 40);
+        return;
+      }
       const r = cam.dist * (cam.aspectK || 1);
       camera.position.set(cam.target.x + Math.sin(cam.az) * Math.sin(cam.pol) * r, cam.target.y + Math.cos(cam.pol) * r, cam.target.z + Math.cos(cam.az) * Math.sin(cam.pol) * r);
       camera.lookAt(cam.target);
@@ -251,7 +265,7 @@
       hemi.color.set(k > 0.5 ? 0xbcc8ff : 0x8a96d8);
       const sky = new THREE.Color(0x0c0a1e).lerp(new THREE.Color(dusk ? 0x5a3a5a : 0x3a4a7a), k);
       scene.background = sky;
-      scene.fog = new THREE.Fog(sky, cam.dist * 1.6, cam.dist * 4);
+      scene.fog = ortho ? null : new THREE.Fog(sky, cam.dist * 1.6, cam.dist * 4);   // 2D は霧なし
       sunDir.set(-0.5, 0.45 + 0.4 * k, 0.35).normalize();
       if (bloom) bloom.strength = (opts.bloom || 0.55) + (1 - k) * 0.35;
       world.night = 1 - k;
@@ -261,7 +275,7 @@
     function resize() {
       const w = container.clientWidth || 360, h = container.clientHeight || 640;
       renderer.setSize(w, h, false);
-      camera.aspect = w / h;
+      camera.aspect = w / h; aspect = w / h;
       // 縦長の画面では引いて、広く見えるようにする
       cam.aspectK = w / h < 1 ? Math.min(1.9, 1 / Math.max(0.45, w / h) * 0.95) : 1;
       camera.updateProjectionMatrix();
@@ -272,6 +286,14 @@
     const pointers = new Map();
     let downAt = null, moved = false, lastPinch = 0, lastAngle = 0, lastTap = 0;
     function clampTarget() {
+      if (ortho && ortho.w) {                       // 2D: 絵の外が見えないように
+        const hh = cam.dist / 2, hw = hh * aspect, cp = Math.cos(cam.pol);
+        const mx = Math.max(0, ortho.w / 2 - hw), my = Math.max(0, ortho.h / 2 - hh);
+        cam.target.x = Math.max(-mx, Math.min(mx, cam.target.x));
+        const sy = Math.max(-my, Math.min(my, -cam.target.z * cp));
+        cam.target.z = -sy / cp;
+        return;
+      }
       if (opts.clamp) opts.clamp(cam.target);
       else { const len = Math.hypot(cam.target.x, cam.target.z); if (len > cam.bounds) { cam.target.x *= cam.bounds / len; cam.target.z *= cam.bounds / len; } }
     }
@@ -306,7 +328,7 @@
       if (pointers.size === 1) {
         if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8) moved = true;
         if (!moved) return;
-        if (downAt.button === 2 || downAt.shift) { cam.az -= dx * 0.008; cam.azGoal = cam.az; }
+        if ((downAt.button === 2 || downAt.shift) && !ortho) { cam.az -= dx * 0.008; cam.azGoal = cam.az; }
         else {
           if (!opts.keepFollow) cam.follow = null;
           cam.pauseUntil = performance.now() + (opts.followResume || 3500);          // 少したつと、また追いかける
@@ -369,7 +391,8 @@
         const r = canvas.getBoundingClientRect();
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, visible: p.z < 1 };
       },
-      rotate(d) { cam.azGoal += d; },
+      rotate(d) { if (!ortho) cam.azGoal += d; },
+      ortho: !!ortho,
       zoom(f) { cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * f)); },
       /** その場所へカメラを動かす */
       focus(x, z, dist) { cam.targetGoal = new THREE.Vector3(x, 0, z); if (dist) cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, dist)); cam.pauseUntil = performance.now() + 2500; },
