@@ -28,9 +28,10 @@
     rng = rng || Math.random;
     const def = D.heroById[id];
     const traits = [];
-    for (let i = 0; i < traitSlots(1); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
+    const star0 = Math.min(D.MAX_STAR, Math.max(1, def.rarity || 1));   // 第18版: レア度の★で仲間になる（シエルは★3）
+    for (let i = 0; i < traitSlots(star0); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
     const arts = {}; arts[D.CLASS_ART[def.cls]] = 0;     // 第10版: はじめは職業の術が「下級」
-    return { lv: 1, exp: 0, star: 1, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
+    return { lv: 1, exp: 0, star: star0, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
       arts, artProgress: {}, techs: [],                 // 術（練度）・まだ覚えていない術の練度・技
       weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
       bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now(),
@@ -165,7 +166,7 @@
     out.activity = typeof h.activity === 'string' ? h.activity : 'wander';
     out.work = typeof h.work === 'string' ? h.work : null;
     out.joined = int(h.joined, Date.now());
-    out.star = version < 9 ? 1 : Math.min(D.MAX_STAR, Math.max(1, int(h.star, 1)));   // 第10版: だれでも★1から
+    out.star = Math.min(D.MAX_STAR, Math.max(def.rarity || 1, version < 9 ? 1 : int(h.star, 1)));   // 第18版: ★はレア度より下がらない（前は、だれでも★1から）
     out.lv = Math.min(D.STARS[out.star].maxLv, Math.max(1, int(h.lv, 1)));
     out.exp = Math.max(0, int(h.exp, 0));
     if (version >= 2) {
