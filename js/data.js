@@ -273,6 +273,16 @@
     sentinel:   { name: '天空の番兵', sprite: 'golem', tint: 'sky', hp: 420, atk: 38, def: 34, spd: 75,
                   skill: { name: '光線', type: 'single', mult: 1.8, cd: 3 } },
     starling:   { name: '星の眷属',   sprite: 'eye', tint: 'small', hp: 240, atk: 40, def: 18, spd: 115, fear: 0.15 },
+    // 第16版: 81階から上に出る、世界を滅ぼした生命体（欠片は小さく素早い・結晶は大きく硬い）
+    chaosShard:   { name: '混沌の欠片', sprite: 'shard', tint: 'chaos', abyss: true, hp: 260, atk: 44, def: 16, spd: 125, ranged: true,
+                    skill: { name: '混沌の波', type: 'aoe', mult: 0.7, cd: 3 } },
+    despairShard: { name: '絶望の欠片', sprite: 'shard', tint: 'despair', abyss: true, hp: 280, atk: 40, def: 18, spd: 115, fear: 0.25 },
+    grudgeShard:  { name: '怨念の欠片', sprite: 'shard', tint: 'grudge', abyss: true, hp: 270, atk: 46, def: 14, spd: 120, bleed: 0.35 },
+    chaosCrystal:   { name: '混沌の結晶', sprite: 'crystal', tint: 'chaos', abyss: true, hp: 520, atk: 48, def: 30, spd: 85, barrier: 0.25,
+                      skill: { name: '混沌の奔流', type: 'aoe', mult: 0.9, cd: 3 } },
+    despairCrystal: { name: '絶望の結晶', sprite: 'crystal', tint: 'despair', abyss: true, hp: 560, atk: 44, def: 34, spd: 80, fear: 0.35, freeze: 350,
+                      skill: { name: '絶望の帳', type: 'aoe', mult: 0.6, cd: 4 } },
+    grudgeCrystal:  { name: '怨念の結晶', sprite: 'crystal', tint: 'grudge', abyss: true, hp: 500, atk: 52, def: 28, spd: 90, enrage: 0.04, double: true },
     // ボス
     goblinKing: { name: 'ゴブリンキング', sprite: 'goblin', tint: 'king', boss: true, hp: 700, atk: 36, def: 16, spd: 90,
                   skill: { name: '王の号令', type: 'aoe', mult: 0.8, cd: 3 }, summon: 'goblin', summonMax: 3,
@@ -329,12 +339,32 @@
       places: ['水没した広場', '珊瑚の回廊', '沈んだ船', '潮の満ちる階段', '泡の神殿', '深い井戸', '海藻の森', '溺れた王宮', '渦の入口'], bossRoom: '海竜の淵' },
     { name: '天空の回廊',       land: null,      boss: 'steelAngel', pool: ['harpy', 'sentinel', 'gargoyle', 'golem'],
       places: ['雲の上の橋', '風の神殿', '浮かぶ庭', '番兵の門', '光の階段', '空中庭園', '雷の塔', '翼の墓所', '天の書庫'], bossRoom: '天使の聖堂' },
-    { name: '星の海アストラ',   land: 'astra',   boss: 'fallenHero', pool: ['starling', 'deathKnight', 'imp', 'harpy'],
+    { name: '星の海アストラ',   land: 'astra',   boss: 'fallenHero', pool: ['chaosShard', 'despairShard', 'grudgeShard', 'chaosShard', 'despairShard', 'grudgeShard', 'chaosCrystal', 'despairCrystal', 'grudgeCrystal'],
       places: ['星の見える橋', '消えた星の跡', '黄昏の庭', '歪んだ回廊', '星屑の階段', '光の墓標', '折れた剣の丘', '眠る星の部屋', '最後の灯台'], bossRoom: '勇者の墓' },
-    { name: '塔の頂',           land: null,      boss: 'starEater',  pool: ['deathKnight', 'starling', 'sentinel', 'lavaGolem', 'drowned', 'harpy'],
+    { name: '終焉の深淵',       land: null,      boss: 'starEater',  pool: ['chaosShard', 'despairShard', 'grudgeShard', 'chaosCrystal', 'despairCrystal', 'grudgeCrystal', 'chaosCrystal', 'despairCrystal', 'grudgeCrystal'],
       places: ['終わりの門', '世界の記憶', '時の止まった広間', '名もなき回廊', '空の裂け目', '星喰らいの影', '最後の階段', '静寂の間', '玉座の前'], bossRoom: '星喰らいの玉座' },
   ];
   const FLOORS_PER_ZONE = 10;
+  // 第16版: 81階から上（滅びの領域）。どの世界でも同じ強さ（世界の難易度は効かない）。
+  // ★6 Lv99 をふつうに育てただけでは勝てない。S ランクの武器と英雄の覚醒がそろって、ようやく勝てる
+  // ward: 英雄の攻撃の通り方（覚醒で ×awakenPierce、S ランクの武器で ×sPierce。両方そろうとふつうに通る）
+  const ABYSS = { from: 80, hp: 3, atk: 3.2, def: 1.3, ward: 0.25, awakenPierce: 2, sPierce: 2, name: '滅びの領域' };
+  // 第16版: 英雄の覚醒（★6 で Lv が上限の英雄。マスターの理解か、英雄の努力で、覚醒の試練に挑める）
+  const AWAKEN = {
+    trustNeed: 90,                  // マスターの理解: 信頼が「絆」のとき、性格に合う言葉をかけられる
+    effortNeed: 100,                // 英雄の努力: ★6 になってから積んだ努力
+    wrongTrust: -8,                 // 合わない言葉をかけたときの信頼
+    trial: 74,                      // 覚醒の試練の階（0 から数える。ひとりで挑む）
+    mult: { hp: 1.35, atk: 1.35, def: 1.2, spd: 1.08 },
+    // 性格ごとの覚醒の力と、心に届く言葉
+    pers: {
+      loyal:     { name: '誓いの剣',   desc: '攻撃 +12%',              atk: 0.12, word: '命令ではなく、願いだ。最後まで、共に戦ってほしい' },
+      brave:     { name: '不退の闘志', desc: '会心の確率 +15%',        crit: 0.15, word: '誰よりも前へ行け。背中は私が守る' },
+      careful:   { name: '見切りの瞳', desc: '回避 +12%',              evade: 0.12, word: '急がなくていい。あなたの目を、私は信じている' },
+      whimsical: { name: '天賦の閃き', desc: '技の待ち時間 -30%',      cd: 0.3, word: '好きにやれ。おまえの勘は、いつも正しい' },
+      caring:    { name: '守護の誓い', desc: 'HP +15%・防御 +10%',     hp: 0.15, def: 0.1, word: '仲間を守るその手で、自分のことも守ってくれ' },
+    },
+  };
   const WORLD_NAME = 'エテルナ';
 
   // 敵のレベルの伸び方（今までの30階の伸び方を100階に引き伸ばしたもの）
@@ -729,7 +759,7 @@
   };
 
   const data = {
-    CLASSES, STARS, MAX_STAR, PERSONALITIES, TRUST_TIERS, TRAITS, MAX_TRAIT_LV, HEROES, STARTER_HEROES, ENEMIES, FLOORS,
+    ABYSS, AWAKEN, CLASSES, STARS, MAX_STAR, PERSONALITIES, TRUST_TIERS, TRAITS, MAX_TRAIT_LV, HEROES, STARTER_HEROES, ENEMIES, FLOORS,
     TACTICS, DEFAULT_TACTICS, GACHA, FAREWELL_SHARDS, PARTY_SIZE, START_GEMS, START_GOLD,
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
     DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,

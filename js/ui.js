@@ -366,6 +366,7 @@
       <p class="muted">任務: ？？？（中で手掛かりを調べるとわかる）</p>
       <div class="enemy-row">${enemies.map(k => `<span class="enemy-chip">${SP.enemyImg(k)}<small>${esc(D.ENEMIES[k].name)}</small></span>`).join('')}</div>
       ${bossKey ? `<p class="note">👑 ${esc(D.ENEMIES[bossKey].trait)}</p>` : ''}
+      ${i >= D.ABYSS.from ? `<p class="note abyss-note">◆ ${esc(D.ABYSS.name)}: 世界を滅ぼした生命体が棲む。どの世界でも同じ強さ（世界の難易度は効かない）。ふつうの力ではほとんど傷つかない。<b>覚醒した英雄</b>と<b>S ランクの武器</b>で、攻撃が通るようになる</p>` : ''}
       <p class="rewards">Lv${f.lv}　🪙${num(Math.round(floorGold(i) * rm))}　✦${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　💎${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
       ${partyBoxHTML()}
       <div class="modal-actions">
@@ -470,7 +471,7 @@
     // 第11版: カードの形（銀の枠・左上の番号・右の帯に縦の★・しま模様の背景・下の名前の板）
     const no = String(Math.max(1, D.ROSTER.findIndex(r => r.id === id) + 1 || Object.keys(S().heroes).indexOf(id) + 1)).padStart(2, '0');
     const slots = Array.from({ length: D.MAX_STAR }, (_, i) => `<i class="${i < o.star ? 'on' : ''}">★</i>`).join('');
-    return `<div class="hcard c-${h.cls} r${o.star}${art && SP.isIllust(id) ? ' illust' : ''}">
+    return `<div class="hcard c-${h.cls} r${o.star}${art && SP.isIllust(id) ? ' illust' : ''}${o.awakened ? ' awk' : ''}">
       <div class="hc-frame"><div class="hc-face">
         <div class="hc-bg" aria-hidden="true"></div>
         <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}</div>
@@ -479,6 +480,7 @@
         <div class="hc-band" aria-label="★${o.star}">${slots}</div>
         <div class="hc-corner" aria-hidden="true"></div>
         <div class="hc-name"><small>${esc(h.title || '')}</small><b>${esc(h.name)}</b></div>
+        ${o.awakened ? '<div class="hc-awk" aria-label="覚醒">覚醒</div>' : ''}
         <div class="hc-shine" aria-hidden="true"></div>
       </div></div>
       <div class="hc-meta"><span class="hc-stars">${starsHTML(o.star)}</span><span>Lv${o.lv} / ${Game.maxLv(id)}</span><span class="hc-pers">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
@@ -641,7 +643,7 @@
       <div class="detail-head" data-hero-detail="${id}">
         <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb${SP.isIllust(id) ? ' illust' : ''}" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
         <div class="dh">
-          <h2 id="modal-title">${esc(h.name)} <span class="muted">${c.icon}${esc(c.name)}</span></h2>
+          <h2 id="modal-title">${esc(h.name)} <span class="muted">${c.icon}${esc(c.name)}</span>${o.awakened ? '<span class="awk-badge">覚醒</span>' : ''}</h2>
           <div class="muted">${esc(h.title || '')}</div>
           <div><span class="stars">${'★'.repeat(o.star)}</span> <b>Lv${o.lv}</b><span class="muted">/${maxLv}</span> <span class="act">${o.injured ? '🩹けが' : esc(actName(o))}</span></div>
           <div class="trust" title="${esc(tier.desc)}">♥ ${o.trust} <span class="muted">${esc(tier.name)}</span><i class="bar"><b style="width:${o.trust}%"></b></i></div>
@@ -662,7 +664,7 @@
         <ol>${h.memories.map((m, i) => i < Game.memoryCount(id) ? `<li>${esc(m)}</li>` : `<li class="locked">★${i + 2}</li>`).join('')}</ol></details>
       <div class="modal-actions four">
         <button type="button" class="btn" data-action="train" data-id="${id}" ${atMax || S().gold < cost ? 'disabled' : ''}>特訓<small>${atMax ? '最大' : '🪙' + num(cost)}</small></button>
-        <button type="button" class="btn ${pi.can ? 'btn-gold' : ''}" data-action="promote" data-id="${id}" ${pi.can || pi.reason === 'materials' ? '' : 'disabled'}>昇級<small>${pi.reason === 'max' ? '★' + D.MAX_STAR : pi.reason === 'level' ? 'Lv' + pi.needLv : pi.reason === 'materials' ? '素材が足りない' : pi.reason === 'injured' ? 'けが' : '試練へ'}</small></button>
+        ${o.star >= D.MAX_STAR ? awakenBtn(id) : `<button type="button" class="btn ${pi.can ? 'btn-gold' : ''}" data-action="promote" data-id="${id}" ${pi.can || pi.reason === 'materials' ? '' : 'disabled'}>昇級<small>${pi.reason === 'level' ? 'Lv' + pi.needLv : pi.reason === 'materials' ? '素材が足りない' : pi.reason === 'injured' ? 'けが' : '試練へ'}</small></button>`}
         <button type="button" class="btn" data-action="toggle-party" data-id="${id}" data-from="detail" ${full ? 'disabled' : ''}>${inP ? '外す' : '編成'}<small>${inP ? '編成中' : full ? '満員' : ''}</small></button>
         <button type="button" class="btn" data-action="farewell" data-id="${id}">送り出す<small>✦${Game.farewellShards(id)}</small></button>
       </div>
@@ -701,6 +703,43 @@
       ${cur ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="${kind}">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
   }
   /** 昇級の試練: その英雄ひとりで特別な階に挑む。勝てば昇級（素材を払う）。負けてもけがで済む */
+  // ---------- 第16版: 覚醒 ----------
+  function awakenBtn(id) {
+    const ai = Game.awakenInfo(id);
+    if (ai.reason === 'done') return `<button type="button" class="btn awk-on" data-action="awaken" data-id="${id}">覚醒<small>${esc(ai.power.name)}</small></button>`;
+    const sub = ai.reason === 'level' ? 'Lv' + ai.needLv : ai.can ? '試練へ' : ai.reason === 'injured' ? 'けが' : ai.canSpeak ? '言葉をかける' : `努力 ${ai.effort}/${ai.effortNeed}`;
+    return `<button type="button" class="btn ${ai.can || ai.canSpeak ? 'btn-gold' : ''}" data-action="awaken" data-id="${id}">覚醒<small>${sub}</small></button>`;
+  }
+  function awakenModal(id, note) {
+    const o = Game.owned(id), h = D.heroById[id], ai = Game.awakenInfo(id), A = D.AWAKEN;
+    const pw = ai.power;
+    if (ai.reason === 'done') {
+      openModal(`<h2 id="modal-title" class="center">覚醒</h2>
+        <p class="center"><span class="awk-badge big">覚醒</span></p>
+        <p class="center">${esc(h.name)}は覚醒している。</p>
+        <p class="effect center">HP・攻撃 ×${A.mult.hp}・防御 ×${A.mult.def}・速さ ×${A.mult.spd}<br>性格の力「${esc(pw.name)}」: ${esc(pw.desc)}</p>`, { back: () => heroDetail(id) });
+      return;
+    }
+    const pct = (a, b) => Math.min(100, Math.round(a / b * 100));
+    const words = ai.canSpeak ? Game.awakenWords(id) : null;
+    openModal(`<h2 id="modal-title" class="center">覚醒</h2>
+      <p class="muted small center">★${D.MAX_STAR}・Lv上限の英雄は、心の奥の力を引き出せる。2つの道のどちらかで、覚醒の試練に挑める</p>
+      ${note ? `<p class="note">${note}</p>` : ''}
+      <div class="awk-path ${o.understood ? 'done' : ''}">
+        <h3>マスターの理解</h3>
+        <p class="small">英雄の性格を見きわめ、心に届く言葉をかける。信頼が「絆」（${A.trustNeed}）以上のときだけ話せる。合わない言葉は信頼を下げる</p>
+        ${o.understood ? '<p class="ok-line">✦ 言葉が届いた</p>' : words ? `<div class="awk-words">${words.map(w => `<button type="button" class="btn awk-word" data-action="awaken-word" data-id="${id}" data-key="${w.key}">「${esc(w.text)}」</button>`).join('')}</div>`
+          : `<p class="muted small">信頼 ${o.trust} / ${A.trustNeed}${o.star < D.MAX_STAR ? '' : ''}</p><i class="awk-bar"><b style="width:${pct(o.trust, A.trustNeed)}%"></b></i>`}
+      </div>
+      <div class="awk-path ${o.effort >= A.effortNeed ? 'done' : ''}">
+        <h3>英雄の努力</h3>
+        <p class="small">★${D.MAX_STAR}になってから、勝った戦い（61階から上は多め）・MVP・閃いた技で積み重なる</p>
+        <p class="muted small">努力 ${o.effort} / ${A.effortNeed}</p><i class="awk-bar"><b style="width:${pct(o.effort, A.effortNeed)}%"></b></i>
+      </div>
+      <p class="effect">覚醒すると: HP・攻撃 ×${A.mult.hp}・防御 ×${A.mult.def}・速さ ×${A.mult.spd}<br>性格（${esc(D.PERSONALITIES[h.pers].name)}）の力「${esc(pw.name)}」: ${esc(pw.desc)}</p>
+      <p class="muted small">覚醒の試練: ひとりで ${A.trial + 1}階 に挑む。倒れても死なない（負けたら、けがで少し休む）</p>
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="trial-start" data-id="${id}" ${ai.can ? '' : 'disabled'}>覚醒の試練に挑む<small>${ai.reason === 'level' ? 'Lv' + ai.needLv + 'になってから' : ai.reason === 'injured' ? 'けがが治ってから' : ai.can ? '' : '道がまだ開いていない'}</small></button></div>`, { back: () => heroDetail(id) });
+  }
   function trialModal(id) {
     const o = Game.owned(id), pi = Game.promoteInfo(id);
     const st = D.STARS[o.star];
@@ -1075,7 +1114,7 @@
       const vArt = win && e.mvp && !e.fallen.includes(e.mvp) && SP.victoryUrl ? SP.victoryUrl(e.mvp) : null;   // 第13版: 勝ったら MVP は勝利の絵
       const mvp = e.mvp ? `<div class="mvp${vArt ? ' mvp-art' : ''}">${vArt ? `<img class="mvp-v" src="${vArt}" alt="">` : SP.heroImg(e.mvp)}<span><small>MVP</small><b>${esc(nameOf(e.mvp))}</b>${mvpSt ? `<span class="muted">与えた ${num(mvpSt.dmg)}・回復 ${num(mvpSt.heal)}</span>` : ''}</span></div>` : '';
       const ups = reward.levelUps.filter(l => !l.training);
-      if (window.Sound) { if (reward.promoted) setTimeout(() => window.Sound.play('promote'), 1200); else if (ups.length) setTimeout(() => window.Sound.play('levelup'), 1100); }
+      if (window.Sound) { if (reward.promoted || reward.awakened) setTimeout(() => window.Sound.play('promote'), 1200); else if (ups.length) setTimeout(() => window.Sound.play('levelup'), 1100); }
       const upsHTML = ups.length ? `<ul class="ups">${ups.map(l => `<li>${SP.faceImg(l.id)}<span>${esc(nameOf(l.id))}<b>Lv${l.from}→${l.to}</b></span></li>`).join('')}</ul>` : '';
       const grow = Object.entries(reward.growth || {}).map(([id, g]) => `${esc(nameOf(id))} ${Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + '+' + pct(v) + '%').join(' ')}`);
       const lost = reward.fallen.length ? `<ul class="ups lost">${reward.fallen.map(f => `<li>${SP.faceImg(f.id, 'mono')}<span>${esc(f.name)}<b>${f.cause === 'betrayal' ? esc(f.by) + 'に殺された' : '戦死'}</b></span></li>`).join('')}</ul>` : '';
@@ -1091,6 +1130,8 @@
         ${mvp}${lost}${upsHTML}
         ${grow.length ? `<p class="muted center grow">成長: ${grow.join(' / ')}</p>` : ''}
         <p class="rewards center">${reward.gold ? '🪙+' + num(reward.gold) + '　' : ''}${reward.shards ? '✦+' + num(reward.shards) + '　' : ''}${reward.gems ? '💎+' + num(reward.gems) : ''}</p>
+        ${reward.awakened ? `<p class="note gold awk-note">✦ ${esc(nameOf(reward.awakened.id))}は覚醒した ── 性格の力「${esc(reward.awakened.power.name)}」（${esc(reward.awakened.power.desc)}）</p>` : ''}
+        ${Object.keys(reward.effort || {}).length ? `<p class="rewards center sup">努力 ${Object.entries(reward.effort).map(([hid, n]) => `${esc(nameOf(hid))} +${n}`).join('・')}</p>` : ''}
         ${reward.promoted ? `<p class="note gold">✨ ${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった ──「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
         ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
@@ -1296,6 +1337,15 @@
       case 'unequip': Game.unequip(id, el.dataset.kind); refreshHome(); heroDetail(id); break;
       case 'train': { const r = Game.train(id); if (r.ok) toast(`${nameOf(id)} Lv${r.lv}`); else if (r.reason === 'gold') toast('金貨が足りません'); renderWallet(); heroDetail(id); break; }
       case 'promote': trialModal(id); break;
+      case 'awaken': awakenModal(id); break;
+      case 'awaken-word': {
+        const r = Game.speakToHero(id, el.dataset.key);
+        if (!r.ok) break;
+        if (r.reached) { if (window.Sound) window.Sound.play('inspire'); awakenModal(id, `言葉が届いた。${esc(nameOf(id))}の目に、静かな光が宿った。覚醒の試練に挑める`); }
+        else awakenModal(id, `言葉は届かなかった……（信頼 ${r.trust}）。${esc(nameOf(id))}のことを、もう少し知る必要がある`);
+        refreshHome();
+        break;
+      }
       case 'trial-start': closeModal(); EX.start(Game.trialOptions(id).floorIndex, null, id); break;
       case 'card': cardModal.skip = false; openModal(`<h2 id="modal-title" class="center">カード</h2>${cardHTML(id)}`, { back: el.dataset.from === 'zukan' ? zukanModal : () => heroDetail(id) }); break;
       case 'zukan': zukanModal(); break;

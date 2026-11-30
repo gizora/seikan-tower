@@ -562,8 +562,15 @@
       'PPPPWWWWWWWWPPPP', '.PPPPPPPPPPPPPP.', '..PPPTTTTTTPPP..', '.P..PPPPPPPP..P.', 'P....P.PP.P....P', '................'] },
   };
 
+  // 第16版: 滅びの生命体（欠片・結晶）。色は TINTS の chaos / despair / grudge
+  ENEMY_ART.shard = { pal: { H: '#f0d8ff', C: '#8a3ad0', c: '#3a1060', E: '#ff4af0', Y: '#ffffff', k: '#c070ff' }, rows: ["................",".......H........","......HC....k...",".....HHCc.......","..k..HCCCc......","....HHCCCc......","....HCCCCCc.....","...HCCEECCc.....","...HCCEYCCcc....","....CCEECcc.....",".....CCCcc...k..","......Ccc.......","..k....c........","................",".....k.....k....","................"] };
+  ENEMY_ART.crystal = { pal: { H: '#f0d8ff', C: '#8a3ad0', c: '#3a1060', E: '#ff4af0', Y: '#ffffff', k: '#c070ff' }, rows: [".......H........","......HCc.......","..H...HCc...H...",".HCc..HCc..HCc..",".HCc.HCCCc.HCc..",".HCcHCCCCCcHCc..","..HCHCEEECcCc...","..HCCCEYECCCc...","...CCCEEECCc....","..cCCCCCCCCCc...",".ccCCCCCCCCCcc..","..cccCCCCCccc...","....k.cccc.k....","..k..........k..","................","................"] };
+
   // 色違い
   const TINTS = {
+    chaos:   { H: '#f4d4ff', C: '#9a3ae0', c: '#3a0c62', E: '#3affe0', Y: '#ffffff', k: '#d07aff' },
+    despair: { H: '#b8d0ff', C: '#2c3e78', c: '#0c1024', E: '#cfe8ff', Y: '#ffffff', k: '#5a80e0' },
+    grudge:  { H: '#ffb0a8', C: '#9a1428', c: '#30060c', E: '#ffd040', Y: '#fff4d0', k: '#ff3a3a' },
     ice:   { B: '#a8e0ff', b: '#6aaad8', W: '#f0faff', G: '#a8e0ff' },
     stone: { B: '#8a8a92', E: '#ffb040' },
     dark:  { W: '#8a7aa8', E: '#ff4a8a', M: '#6a5a8a' },

@@ -694,3 +694,23 @@ body.in-tower .dock { display: none; }
 .zk-none { display: grid; place-items: center; aspect-ratio: 300 / 428; border: 1px dashed rgba(205, 216, 232, .3); background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .025) 0 4px, transparent 4px 9px); }
 .zk-none span { font: 900 34px/1 var(--sw-serif, serif); color: rgba(205, 216, 232, .35); }
 @media (hover: hover) { .zk-card:not(.zk-none):hover .hc-frame { box-shadow: 0 0 18px rgba(160, 210, 255, .5), 0 10px 30px rgba(0, 0, 0, .55); } }
+
+/* 第16版: 覚醒 */
+.awk-badge { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 2px; font: 700 12px/1.5 var(--sw-serif, serif); letter-spacing: .2em; color: #0b0d14;
+  background: linear-gradient(135deg, #f4f8ff, #a8c8f0 40%, #e0c8ff 70%, #f4f8ff); box-shadow: 0 0 10px rgba(190, 220, 255, .6); }
+.awk-badge.big { font-size: 18px; padding: 4px 18px; }
+.awk-path { margin: 10px 0; padding: 10px 12px; border: 1px solid rgba(205, 216, 232, .2); background: rgba(255, 255, 255, .03); border-radius: 3px; }
+.awk-path.done { border-color: rgba(190, 225, 255, .7); box-shadow: 0 0 14px rgba(160, 210, 255, .2) inset; }
+.awk-path h3 { margin: 0 0 4px; font-size: 15px; }
+.awk-path p { margin: 2px 0; }
+.awk-bar { display: block; height: 6px; margin-top: 4px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.awk-bar b { display: block; height: 100%; background: linear-gradient(90deg, #8fb8ff, #e8d0ff); }
+.awk-words { display: grid; gap: 6px; margin-top: 6px; }
+#modal-body .btn.awk-word { min-height: 0; padding: 8px 10px; text-align: left; align-items: flex-start; font-family: var(--sw-serif, serif); font-weight: 600; letter-spacing: .04em; white-space: normal; }
+.ok-line { color: #cfe6ff; font-weight: 700; }
+#modal-body .btn.awk-on { border-color: #cfe6ff; box-shadow: 0 0 12px rgba(170, 215, 255, .35); }
+.awk-note { font-family: var(--sw-serif, serif); }
+.hcard.awk .hc-frame { background: linear-gradient(145deg, #ffffff 0%, #a8c8f0 18%, #f0e4ff 36%, #8aa4d8 55%, #f8fbff 72%, #c8b0f0 88%, #ffffff 100%); box-shadow: 0 0 28px rgba(180, 210, 255, .65), 0 10px 30px rgba(0, 0, 0, .55); }
+.hc-awk { position: absolute; z-index: 4; left: 8px; bottom: calc(15% + 8px); padding: 2px 10px; font: 700 13px/1.4 var(--sw-serif, serif); letter-spacing: .3em; color: #0b0d14;
+  background: linear-gradient(135deg, #f4f8ff, #a8c8f0 45%, #e0c8ff); box-shadow: 0 0 10px rgba(190, 220, 255, .8); }
+.abyss-note { border-color: rgba(200, 120, 255, .45); background: rgba(80, 20, 120, .18); font-size: 13px; }

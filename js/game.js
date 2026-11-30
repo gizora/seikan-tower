@@ -33,7 +33,8 @@
     return { lv: 1, exp: 0, star: 1, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
       arts, artProgress: {}, techs: [],                 // 術（練度）・まだ覚えていない術の練度・技
       weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
-      bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now() };
+      bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now(),
+      awakened: false, effort: 0, understood: false };   // 第16版: 覚醒・★6 になってからの努力・マスターの理解
   }
 
   function rollDifficulty(rng) {
@@ -193,6 +194,9 @@
       out.weapon = cleanWeapon(h.weapon);
       out.starter = !!h.starter || !!out.weapon;
     }
+    out.awakened = !!h.awakened && out.star >= D.MAX_STAR;
+    out.effort = Math.max(0, Math.min(D.AWAKEN.effortNeed, int(h.effort, 0)));
+    out.understood = !!h.understood;
     return out;
   }
 
@@ -1049,10 +1053,64 @@
       if (this.isInjured(id)) return { can: false, reason: 'injured', cost };
       return { can: true, cost, trial: D.STARS[h.star].trial };
     },
-    /** 試練（その英雄ひとりで挑む特別な階）の設定 */
+    /** 試練（その英雄ひとりで挑む特別な階）の設定。★6 なら覚醒の試練 */
     trialOptions(id) {
       const h = this.owned(id);
+      if (h.star >= D.MAX_STAR) return { trial: true, awaken: true, floorIndex: D.AWAKEN.trial, mission: 'hunt', label: '覚醒の試練' };
       return { trial: true, floorIndex: D.STARS[h.star].trial, mission: 'hunt', label: `試練 ★${h.star + 1}への昇級` };
+    },
+
+    // ---------- 第16版: 英雄の覚醒 ----------
+    /** 覚醒の試練に挑めるか。道は2つ: マスターの理解（言葉が届いた）か、英雄の努力（努力が満ちた） */
+    awakenInfo(id) {
+      const h = this.owned(id), A = D.AWAKEN;
+      const base = { effort: h.effort, effortNeed: A.effortNeed, understood: h.understood, trust: h.trust, trustNeed: A.trustNeed, power: A.pers[D.heroById[id].pers] };
+      if (h.awakened) return Object.assign(base, { can: false, reason: 'done' });
+      if (h.star < D.MAX_STAR) return Object.assign(base, { can: false, reason: 'star' });
+      if (h.lv < this.maxLv(id)) return Object.assign(base, { can: false, reason: 'level', needLv: this.maxLv(id) });
+      const canSpeak = !h.understood && h.trust >= A.trustNeed;
+      if (!h.understood && h.effort < A.effortNeed) return Object.assign(base, { can: false, reason: 'path', canSpeak });
+      if (this.isInjured(id)) return Object.assign(base, { can: false, reason: 'injured' });
+      return Object.assign(base, { can: true, via: h.understood ? 'understood' : 'effort' });
+    },
+    /** マスターが英雄にかける言葉の候補（ひとつだけ、その英雄の性格に合う） */
+    awakenWords(id) {
+      const own = D.heroById[id].pers;
+      const keys = Object.keys(D.AWAKEN.pers).filter(k => k !== own);
+      // 並び順は英雄ごとに決まっている（何度開いても同じ）
+      let seed = [...id].reduce((a, c) => a + c.charCodeAt(0), 0);
+      const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+      const others = keys.sort((a, b) => (a < b ? -1 : 1)).sort(() => rnd() - 0.5).slice(0, 2);
+      const list = [own, ...others].sort(() => rnd() - 0.5);
+      return list.map(k => ({ key: k, text: D.AWAKEN.pers[k].word }));
+    },
+    /** 言葉をかける。性格に合えば心に届き（理解）、合わなければ信頼が下がる */
+    speakToHero(id, key) {
+      const h = this.owned(id), def = D.heroById[id];
+      if (h.understood || h.star < D.MAX_STAR || h.trust < D.AWAKEN.trustNeed) return { ok: false, reason: 'not-now' };
+      if (key === def.pers) { h.understood = true; this.save(); return { ok: true, reached: true }; }
+      h.trust = clampTrust(h.trust + D.AWAKEN.wrongTrust);
+      this.save();
+      return { ok: true, reached: false, trust: h.trust };
+    },
+    /** 覚醒する（覚醒の試練を突破したとき） */
+    awaken(id) {
+      const info = this.awakenInfo(id);
+      if (!info.can) return Object.assign({ ok: false }, info);
+      const h = this.owned(id);
+      h.awakened = true;
+      h.trust = clampTrust(h.trust + 10);
+      this.state.stats.awakenings = (this.state.stats.awakenings || 0) + 1;
+      this.save();
+      return { ok: true, power: info.power };
+    },
+    /** 努力を積む（★6 になってから。覚醒したら止まる） */
+    addEffort(id, n) {
+      const h = this.owned(id);
+      if (!h || h.awakened || h.star < D.MAX_STAR || n <= 0) return 0;
+      const before = h.effort;
+      h.effort = Math.min(D.AWAKEN.effortNeed, h.effort + n);
+      return h.effort - before;
     },
     /** 昇級する（ふつうは試練を突破したとき。素材を払う） */
     promote(id, viaTrial) {
@@ -1349,11 +1407,24 @@
         learned.push(l);
       }
       // 昇級の試練: 勝てば昇級。負けてもけがで済む
-      let promoted = null;
+      let promoted = null, awakened = null;
       if (extra.trial && partyIds[0] && s.heroes[partyIds[0]]) {
         const tid = partyIds[0];
-        if (win) { const r = this.promote(tid, true); if (r.ok) promoted = Object.assign({ id: tid }, r); }
+        if (extra.awaken) { if (win) { const r = this.awaken(tid); if (r.ok) awakened = Object.assign({ id: tid }, r); } else s.heroes[tid].injured = D.INJURY_TICKS; }
+        else if (win) { const r = this.promote(tid, true); if (r.ok) promoted = Object.assign({ id: tid }, r); }
         else s.heroes[tid].injured = D.INJURY_TICKS;
+      }
+      // 第16版: ★6 の英雄の努力（勝った戦い・深い階・MVP・閃いた技）
+      const effort = {};
+      if (!daily && !extra.trial) {
+        for (const id of partyIds) {
+          if (!s.heroes[id] || fallenIds.includes(id)) continue;
+          let n = win ? (fi >= 60 ? 3 : 1) : (fi >= 80 ? 1 : 0);
+          if (win && extra.mvp === id) n += 3;
+          n += 10 * learned.filter(l => l.heroId === id).length;
+          const got = this.addEffort(id, n);
+          if (got) effort[id] = got;
+        }
       }
       for (const st of extra.heroStats || []) {
         const id = st.heroId;
@@ -1441,7 +1512,7 @@
       const proposal = this.maybePropose();
       this.save();
       return { win, reason: reason || null, exp, gold, gems, shards, firstClear, levelUps, fallen, trust, newcomer, freedZone, worldSaved, mvp,
-        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, artUps, learned, promoted };
+        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, artUps, learned, promoted, awakened, effort };
     },
   };
 

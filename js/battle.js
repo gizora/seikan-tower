@@ -59,16 +59,19 @@
     const rank = artRank(owned.arts, art);
     const am = rank >= 0 ? D.ART_RANKS[rank].mult : 0.95;
     const main = D.MAGIC_CLASSES.includes(def.cls) ? 'int' : 'str';
+    // 第16版: 覚醒した英雄は大きく強くなり、性格ごとの力が目覚める
+    const aw = owned.awakened ? D.AWAKEN.mult : { hp: 1, atk: 1, def: 1, spd: 1 };
+    const ap = owned.awakened ? (D.AWAKEN.pers[def.pers] || {}) : {};
     return {
-      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0))),
-      atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am),
-      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1)),
+      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0)) * aw.hp * (1 + (ap.hp || 0))),
+      atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am * aw.atk * (1 + (ap.atk || 0))),
+      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1) * aw.def * (1 + (ap.def || 0))),
       // 速さ: 敏捷が高いほど速い（レベルと★で伸びた敏捷も効く。伸び方はゆるやか）
-      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1)),
-      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004),
-      evade: Math.min(0.25, Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005)),
-      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025),
-      armed: !!wp, fit, attrs: A, art, artRank: rank,
+      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * aw.spd),
+      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0),
+      evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)),
+      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)),
+      armed: !!wp, fit, attrs: A, art, artRank: rank, awakened: !!owned.awakened,
     };
   }
   /** その英雄が、いまの武器で使える技 */
@@ -295,6 +298,9 @@
     this.label = opts.label || `${opts.floorIndex + 1}階`;
     this.daily = !!opts.floor;
     this.enemyMult = opts.enemyMult || 1;
+    // 第16版: 81階から上はどの世界でも同じ強さ（世界の難易度は効かない）
+    this.abyss = !opts.floor && !opts.trial && opts.floorIndex >= D.ABYSS.from;
+    if (this.abyss) this.enemyMult = 1;
     this.cmdCost = opts.cmdCost || 6;
     this.cmdCharge = this.cmdCost;
     this.rels = opts.rels || (() => 0);
@@ -331,6 +337,8 @@
         id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
         skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, art: st.art,
         evade: st.evade, cdMul: st.cdMul,
+        // 第16版: 滅びの生命体への通りやすさ（覚醒と S ランクの武器で上がる）
+        abyssPow: (st.awakened ? D.ABYSS.awakenPierce : 1) * (p.owned.weapon && p.owned.weapon.tier >= 6 ? D.ABYSS.sPierce : 1),
         armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen') + st.critAdd, range: RANGE[p.def.cls],
         maxHp: st.hp, hp: st.hp, atk: st.atk, def: st.def, spd: st.spd, star: p.owned.star || p.def.rarity,
         trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: 1 + traitVal(tr, 'mend'), drain: traitVal(tr, 'drain'),
@@ -416,10 +424,11 @@
     const tpl = D.ENEMIES[key];
     const st = enemyStats(tpl, this.floor.lv);
     const pos = this.freeNear(x + Math.round((this.rng() - 0.5) * 3), y + Math.round((this.rng() - 0.5) * 3));
-    const ranged = tpl.sprite === 'shaman' || tpl.sprite === 'eye' || key === 'iceWitch';
+    const ranged = tpl.sprite === 'shaman' || tpl.sprite === 'eye' || key === 'iceWitch' || !!tpl.ranged;
+    const ab = this.abyss ? D.ABYSS : { hp: 1, atk: 1, def: 1 };
     const u = this.unit({
       id: 'e' + (this.uid + 1), side: 'enemy', key, name: tpl.name, boss: !!tpl.boss, skill: tpl.skill || null, crit: 0.05,
-      maxHp: Math.round(st.hp * this.enemyMult), hp: Math.round(st.hp * this.enemyMult), atk: Math.round(st.atk * this.enemyMult), def: st.def, spd: st.spd,
+      maxHp: Math.round(st.hp * this.enemyMult * ab.hp), hp: Math.round(st.hp * this.enemyMult * ab.hp), atk: Math.round(st.atk * this.enemyMult * ab.atk), def: Math.round(st.def * ab.def), spd: st.spd,
       range: ranged ? 4 : 1.4, x: pos.x, y: pos.y, home: { x: pos.x, y: pos.y }, camp, lv: this.floor.lv,
     });
     if (tpl.barrier) { u.maxShield = Math.round(u.maxHp * tpl.barrier); u.shield = u.maxShield; u.shieldT = 0; }
@@ -486,6 +495,7 @@
     if (this.tileAt(a.x, a.y) === T.HIGH && this.tileAt(t.x, t.y) !== T.HIGH) atkMul *= 1.2;      // 高台から
     let dmg = a.atk * atkMul * mult * 50 / (50 + t.def * defMul) * (0.9 + 0.2 * this.rng());
     if (this.tileAt(t.x, t.y) === T.BUSH) dmg *= 0.75;                                              // 草むらに隠れている
+    if (this.abyss && a.side === 'hero' && t.side === 'enemy') dmg *= Math.min(1, D.ABYSS.ward * (a.abyssPow || 1));   // 第16版: 滅びの領域の敵は、ふつうの力では傷つきにくい
     const crit = !!forceCrit || this.rng() < a.crit;
     if (crit) dmg *= 1.5;
     let amount = Math.max(1, Math.round(dmg));
@@ -678,13 +688,13 @@
       m.surviveLeft -= dt;
       this.surviveSpawnT -= dt;
       if (this.surviveSpawnT <= 0 && m.surviveLeft > 8) {
-        this.surviveSpawnT = 14;
+        this.surviveSpawnT = this.abyss ? 18 : 14;   // 第16版: 81階から上は敵が強いぶん、湧く数と間隔をゆるめる
         const pool = D.ZONES[this.map.zone].pool;
         const near = this.aliveHeroes()[0];
         if (near) {
           const cx = near.x + (this.rng() < 0.5 ? -6 : 6), cy = near.y + (this.rng() < 0.5 ? -5 : 5);
           const ids = [];
-          for (let i = 0; i < 2 + Math.floor(this.floorIndex / 30); i++) {
+          for (let i = 0; i < (this.abyss ? 3 : 2 + Math.floor(this.floorIndex / 30)); i++) {
             const pos = this.freeNear(Math.round(Math.max(1, Math.min(this.map.w - 2, cx))), Math.round(Math.max(1, Math.min(this.map.h - 2, cy))));
             const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], pos.x, pos.y, null);
             e.target = near; ids.push(e.id);
