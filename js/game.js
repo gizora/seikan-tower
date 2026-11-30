@@ -138,7 +138,7 @@
   /** 武器（持ち物）を整える。おかしいものは null */
   function cleanWeapon(w) {
     if (!w || typeof w !== 'object' || !D.WEAPONS[w.type]) return null;
-    const out = { type: w.type, tier: Math.max(0, Math.min(5, int(w.tier, 0))) };
+    const out = { type: w.type, tier: Math.max(0, Math.min(D.WEAPON_TIERS.length - 1, int(w.tier, 0))) };
     if (typeof w.name === 'string' && w.name) out.name = w.name.slice(0, 24);
     if (w.bonus) out.bonus = Math.max(0, Math.min(0.3, Number(w.bonus) || 0));
     return out;
@@ -734,6 +734,7 @@
     weaponFits(id, w) { const def = D.heroById[id]; w = w === undefined ? this.weaponOf(id) : w; return !!w && !!def && D.WEAPONS[w.type].classes.includes(def.cls); },
     fitTypes(id) { return fitTypes(D.heroById[id].cls); },
     weaponName(w) { return E.weaponName(w); },
+    weaponRank(w) { return E.weaponRank(w); },
     weaponItems() { return this.state.items.filter(it => it.kind === 'weapon'); },
     /** はじめの1本（木の武器・無料）をもらえるか */
     canClaimStarter(id) { const h = this.owned(id); return !!h && !h.weapon && !h.starter; },
@@ -749,7 +750,7 @@
     /** 武器を作る（武器倉庫のレベルの素材まで）。heroId があれば、その英雄にそのまま持たせる */
     forgeWeapon(type, tier, heroId) {
       const s = this.state;
-      if (!D.WEAPONS[type] || D.WEAPONS[type].special || !D.WEAPON_TIERS[tier]) return { ok: false, reason: 'bad' };
+      if (!D.WEAPONS[type] || D.WEAPONS[type].special || !D.WEAPON_TIERS[tier] || D.WEAPON_TIERS[tier].noForge) return { ok: false, reason: 'bad' };
       if (this.buildingLv('armory') < 1 || tier > this.maxForgeTier()) return { ok: false, reason: 'armory' };
       const price = this.weaponPrice(tier);
       const l = this.lack(price);

@@ -96,6 +96,8 @@
     let tier = Math.min(5, 1 + Math.floor(zone / 2));
     const r = rng();
     if (r < 0.2) tier = Math.min(5, tier + 1); else if (r < 0.45) tier = Math.max(0, tier - 1);
+    // 第15版: 81階から上では S ランク（オリハルコン）が出る。ボス階の名のある武器は必ず S
+    if (fi >= D.WEAPON_S_FROM && ((forceRare && (fi + 1) % D.FLOORS_PER_ZONE === 0) || rng() < D.WEAPON_S_RATE)) tier = 6;
     const type = D.WEAPON_ORDER[Math.floor(rng() * D.WEAPON_ORDER.length)];
     const item = { kind: 'weapon', type, tier };
     if (forceRare || rng() < D.LOOT.rare) {
@@ -104,6 +106,7 @@
     }
     return item;
   }
+  function weaponRank(w) { return w && D.WEAPON_TIERS[w.tier] ? D.WEAPON_TIERS[w.tier].rank : ''; }
   function weaponName(w) { return !w ? '素手' : w.name || (D.WEAPON_TIERS[w.tier].name + 'の' + D.WEAPONS[w.type].name); }
 
   function power(st) { return Math.round(st.hp * 0.25 + st.atk * 3 + st.def * 2 + st.spd * 0.5); }
@@ -1199,7 +1202,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

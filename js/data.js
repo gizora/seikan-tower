@@ -586,13 +586,16 @@
   const WEAPON_ORDER = ['sword', 'greatsword', 'axe', 'shield', 'daggers', 'bow', 'staff', 'wand', 'orb'];
   // 素材（0 = 木。1〜5 は防具と同じ段階）
   const WEAPON_TIERS = [
-    { name: '木',       atk: 0,    gold: 0,    wood: 20 },
-    { name: '鉄',       atk: 0.08, gold: 200,  wood: 10, ore: 25 },
-    { name: '鋼',       atk: 0.16, gold: 600,  wood: 15, ore: 70 },
-    { name: '銀',       atk: 0.25, gold: 1500, wood: 20, ore: 160 },
-    { name: 'ミスリル', atk: 0.35, gold: 3500, wood: 30, ore: 350, mana: 30 },
-    { name: '星鉄',     atk: 0.5,  gold: 8000, wood: 40, ore: 700, mana: 80 },
+    { name: '木',       rank: 'F', atk: 0,    gold: 0,    wood: 20 },
+    { name: '鉄',       rank: 'E', atk: 0.08, gold: 200,  wood: 10, ore: 25 },
+    { name: '鋼',       rank: 'D', atk: 0.16, gold: 600,  wood: 15, ore: 70 },
+    { name: '銀',       rank: 'C', atk: 0.25, gold: 1500, wood: 20, ore: 160 },
+    { name: 'ミスリル', rank: 'B', atk: 0.35, gold: 3500, wood: 30, ore: 350, mana: 30 },
+    { name: '星鉄',     rank: 'A', atk: 0.5,  gold: 8000, wood: 40, ore: 700, mana: 80 },
+    { name: 'オリハルコン', rank: 'S', atk: 0.85, noForge: true },   // 第15版: 武器倉庫では作れない。81階から上で拾う
   ];
+  const WEAPON_S_FROM = 80;                         // S ランクの武器が落ちはじめる階（0 から数える。80 = 81階）
+  const WEAPON_S_RATE = 0.1;                        // 81階から上で拾う武器が S になる確率（ボス階は必ず S）
   const WEAPON_UNFIT = { atk: 0.85, bonus: 0.6 };   // 合わない武器: 攻撃 ×0.85、武器の強さは 6 割。スキルは使えない
   const UNARMED_ATK = 0.6;                          // 素手: 攻撃 ×0.6。スキルは使えない
   const RARE_WEAPON_NAMES = ['古王の', '風切りの', '月影の', '紅蓮の', '霜の', '雷鳴の', '聖なる', '黒鉄の', '星詠みの', '獅子の', '竜殺しの', '夜明けの'];
@@ -731,7 +734,7 @@
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
     DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
-    WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
+    WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,

@@ -30,6 +30,12 @@
         <button type="button" id="res-bar" class="res-bar" data-action="supplies" aria-label="物資（タップで詳しく）"></button>
       </div>
       <div id="notices" class="notices" aria-live="polite"></div>
+      <nav class="dock" aria-label="メニュー">
+        <button type="button" data-action="tower"><span aria-hidden="true">♜</span>塔</button>
+        <button type="button" data-action="gacha"><span aria-hidden="true">✦</span>召喚</button>
+        <button type="button" data-action="party"><span aria-hidden="true">⚔</span>英雄</button>
+        <button type="button" data-action="zukan"><span aria-hidden="true">❖</span>図鑑</button>
+      </nav>
       <div class="cam-tools" aria-label="視点">
         <button type="button" class="view-btn" data-action="view2d" aria-label="2D の画面（試作）と立体の画面を切り替える">2D</button>
         <button type="button" data-action="cam" data-v="home" aria-label="はじめの見え方に戻す">⌂</button>
@@ -74,6 +80,7 @@
 
     <div id="modal" class="modal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+        <div class="sw-frame" aria-hidden="true"><i class="sw-c tl"></i><i class="sw-c tr"></i><i class="sw-c bl"></i><i class="sw-c br"></i><i class="sw-crest"></i><i class="sw-foot"></i></div>
         <div id="modal-body"></div>
       </div>
     </div>

@@ -705,7 +705,9 @@
       return `<img class="px body ${cls || ''}" src="${this.heroUrl(id)}" alt="" width="${HW * 2}" height="${HH * 2}">`;
     },
     /** 手に入れたときのカードのイラスト（data URL）。なければ null */
-    cardUrl(id) { const def = D.heroById[id]; return def && def.art && HART[def.art] && HART[def.art].card ? HART[def.art].card : null; },
+    cardUrl(id) { const def = D.heroById[id], a = def && def.art && HART[def.art]; return a ? (a.illust || a.card || null) : null; },
+    /** 第15版: カードの絵が背景つきの一枚絵か */
+    isIllust(id) { const def = D.heroById[id], a = def && def.art && HART[def.art]; return !!(a && a.illust); },
     /** 勝ったときの絵（data URL）。なければ null */
     victoryUrl(id) { const def = D.heroById[id]; return def && def.art && HART[def.art] && HART[def.art].victory ? HART[def.art].victory : null; },
     /** 手作りの英雄（VRoid の絵）か */

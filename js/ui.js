@@ -35,6 +35,9 @@
   const priceText = (p) => Game.costText(p) || '無料';
   // ---------- 武器（第7版） ----------
   const weaponPct = (w) => Math.round((D.WEAPON_TIERS[w.tier].atk + (w.bonus || 0)) * 100);
+  /** 第15版: 武器のランクの印（F〜S） */
+  const rankTag = (w) => { const r = w && Game.weaponRank(w); return r ? `<i class="wrank rk-${r}" aria-label="${r}ランク">${r}</i>` : ''; };
+  const rankTier = (tier) => rankTag({ tier });
   function fitTag(id, w) {
     if (!w) return '<small class="wt bad">素手・スキルなし</small>';
     return Game.weaponFits(id, w) ? '<small class="wt ok">合う</small>' : '<small class="wt bad">合わない・スキルなし</small>';
@@ -42,7 +45,7 @@
   let armorySel = 'sword';            // 武器倉庫で選んでいる武器の種類
   function forgeWBtn(type, tier, id) {
     const pr = Game.weaponPrice(tier);
-    return `<button type="button" class="btn btn-small" data-action="forge-w" data-type="${type}" data-tier="${tier}" ${id ? `data-id="${id}"` : ''} ${Game.lack(pr) ? 'disabled' : ''}>${D.WEAPON_TIERS[tier].name}<small>${priceText(pr)}</small></button>`;
+    return `<button type="button" class="btn btn-small" data-action="forge-w" data-type="${type}" data-tier="${tier}" ${id ? `data-id="${id}"` : ''} ${Game.lack(pr) ? 'disabled' : ''}><span>${rankTier(tier)}${D.WEAPON_TIERS[tier].name}</span><small>${priceText(pr)}</small></button>`;
   }
 
   let toastTimer = null;
@@ -82,7 +85,7 @@
     modalOnClose = opts.onClose || null;
     const target = (opts.focus && $(opts.focus, m)) || $('.btn-gold:not(:disabled), button:not(:disabled)', m);
     if (target) target.focus({ preventScroll: true });
-    $('.modal-card', m).scrollTop = 0;
+    $('#modal-body', m).scrollTop = 0;
   }
   function closeModal() {
     const m = $('#modal');
@@ -467,7 +470,7 @@
     // 第11版: カードの形（銀の枠・左上の番号・右の帯に縦の★・しま模様の背景・下の名前の板）
     const no = String(Math.max(1, D.ROSTER.findIndex(r => r.id === id) + 1 || Object.keys(S().heroes).indexOf(id) + 1)).padStart(2, '0');
     const slots = Array.from({ length: D.MAX_STAR }, (_, i) => `<i class="${i < o.star ? 'on' : ''}">★</i>`).join('');
-    return `<div class="hcard c-${h.cls} r${o.star}">
+    return `<div class="hcard c-${h.cls} r${o.star}${art && SP.isIllust(id) ? ' illust' : ''}">
       <div class="hc-frame"><div class="hc-face">
         <div class="hc-bg" aria-hidden="true"></div>
         <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}</div>
@@ -579,6 +582,18 @@
       { focus: '[data-action="card-next"]', onClose: () => { if (!cardModal.skip) setTimeout(() => cardModal(queue, done, title), 0); cardModal.skip = false; } });
   }
 
+  // ---------- 第15版: 図鑑（手に入れた英雄のカードを、召喚のときと同じ見た目でいつでも見られる） ----------
+  function zukanModal() {
+    const own = Object.keys(S().heroes).filter(id => D.heroById[id]);
+    const unmet = D.HANDMADE_ONLY ? D.ROSTER.filter(r => !S().heroes[r.id]).length : 0;
+    const cards = own.map(id => `<button type="button" class="zk-card" data-action="card" data-from="zukan" data-id="${id}" aria-label="${esc(D.heroById[id].name)}のカードを見る">${cardHTML(id)}</button>`).join('');
+    const empty = Array.from({ length: unmet }, () => '<div class="zk-card zk-none" aria-label="まだ会っていない英雄"><span>？</span></div>').join('');
+    openModal(`<h2 id="modal-title" class="center">図鑑</h2>
+      <p class="muted center small">手に入れた英雄 ${own.length}人${unmet ? `・まだ会っていない英雄 ${unmet}人` : ''}。カードをタップすると大きく見られる</p>
+      ${own.length || unmet ? `<div class="zukan">${cards}${empty}</div>` : '<p class="muted center">まだ英雄がいない。召喚で呼ぼう</p>'}
+      ${close}`);
+  }
+
   // ---------- 英雄 ----------
   function heroCardHTML(id, opts) {
     opts = opts || {};
@@ -624,7 +639,7 @@
     const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${D.EQUIP_KINDS[kind].icon} ${o.equip[kind] ? esc(D.EQUIP_TIERS[o.equip[kind]].name) : '—'}</button>`;
     openModal(`
       <div class="detail-head" data-hero-detail="${id}">
-        <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
+        <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb${SP.isIllust(id) ? ' illust' : ''}" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
         <div class="dh">
           <h2 id="modal-title">${esc(h.name)} <span class="muted">${c.icon}${esc(c.name)}</span></h2>
           <div class="muted">${esc(h.title || '')}</div>
@@ -640,7 +655,7 @@
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
       <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}・回避 ${Math.round(st.evade * 100)}%</p>
       <div class="chips skills-row"><span class="lbl">術</span>${Game.arts(id).map(a => `<span class="chip-s art" title="練度 ${a.exp}${a.next ? ' / ' + a.next : ''}">${esc(a.name)}</span>`).join('')}<span class="lbl">技</span>${Game.techs(id).length ? Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('') : '<span class="muted small">なし</span>'}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
-      <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
+      <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${rankTag(o.weapon)}${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
       <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
       <details class="mem"><summary>記憶 ${Game.memoryCount(id)}/4・故郷 ${landHTML(id)}</summary>
@@ -660,10 +675,10 @@
     const fits = Game.fitTypes(id);
     const items = Game.weaponItems().slice().sort((a, b) => (Game.weaponFits(id, b) - Game.weaponFits(id, a)) || b.tier - a.tier || (b.bonus || 0) - (a.bonus || 0));
     const lv = Game.buildingLv('armory');
-    const itemBtn = (it) => `<button type="button" class="btn btn-small wbtn" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.weaponImg(it)}<span>${esc(Game.weaponName(it))}<small>攻撃+${weaponPct(it)}%${Game.weaponFits(id, it) ? '' : '・合わない'}</small></span></button>`;
+    const itemBtn = (it) => `<button type="button" class="btn btn-small wbtn" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.weaponImg(it)}<span><b class="wn">${rankTag(it)}${esc(Game.weaponName(it))}</b><small>攻撃+${weaponPct(it)}%${Game.weaponFits(id, it) ? '' : '・合わない'}</small></span></button>`;
     openModal(`
       <h2 id="modal-title">🗡️ ${esc(h.name)}の武器</h2>
-      <div class="wcur">${SP.weaponImg(w, 'big')}<div><b>${esc(w ? Game.weaponName(w) : '素手')}</b> ${fitTag(id, w)}
+      <div class="wcur">${SP.weaponImg(w, 'big')}<div><b>${rankTag(w)}${esc(w ? Game.weaponName(w) : '素手')}</b> ${fitTag(id, w)}
         <p class="muted">${w ? `攻撃 +${weaponPct(w)}%${Game.weaponFits(id, w) ? '・スキルが使える' : '（合わないので武器の強さは6割・攻撃も少し下がる）'}` : '攻撃が4割下がり、スキルも使えない'}</p></div></div>
       <p class="muted">${esc(D.CLASSES[h.cls].name)}に合う武器: ${fits.map(t => esc(D.WEAPONS[t].name)).join('・')}</p>
       ${Game.canClaimStarter(id) ? `<h3>はじめの武器（無料・1回だけ）</h3><div class="forge"><div class="frow">${fits.map(t => `<button type="button" class="btn btn-small btn-gold wbtn" data-action="starter" data-id="${id}" data-type="${t}">${SP.weaponImg({ type: t, tier: 0 })}<span>木の${esc(D.WEAPONS[t].name)}</span></button>`).join('')}</div></div>` : ''}
@@ -1080,7 +1095,7 @@
         ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}が「${esc(a.name)}」${a.learned ? 'を覚えた' : 'になった'}`).join('・')}</p>` : ''}
-        ${(reward.loot || []).length ? `<p class="rewards center sup loot">拾った武器 ${reward.loot.map(w => SP.weaponImg(w, 'sm') + esc(Game.weaponName(w))).join('　')}</p>` : ''}
+        ${(reward.loot || []).length ? `<p class="rewards center sup loot">拾った武器 ${reward.loot.map(w => SP.weaponImg(w, 'sm') + rankTag(w) + esc(Game.weaponName(w))).join('　')}</p>` : ''}
         ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => D.RESOURCES[k].icon + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
@@ -1282,7 +1297,8 @@
       case 'train': { const r = Game.train(id); if (r.ok) toast(`${nameOf(id)} Lv${r.lv}`); else if (r.reason === 'gold') toast('金貨が足りません'); renderWallet(); heroDetail(id); break; }
       case 'promote': trialModal(id); break;
       case 'trial-start': closeModal(); EX.start(Game.trialOptions(id).floorIndex, null, id); break;
-      case 'card': cardModal.skip = false; openModal(`<h2 id="modal-title" class="center">カード</h2>${cardHTML(id)}`, { back: () => heroDetail(id) }); break;
+      case 'card': cardModal.skip = false; openModal(`<h2 id="modal-title" class="center">カード</h2>${cardHTML(id)}`, { back: el.dataset.from === 'zukan' ? zukanModal : () => heroDetail(id) }); break;
+      case 'zukan': zukanModal(); break;
       case 'card-next': closeModal(); break;
       case 'farewell': farewellModal(id, null, 0); break;
       case 'fw': farewellModal(id, el.dataset.r || null, Number(el.dataset.i)); break;
@@ -1349,7 +1365,7 @@
   if (!S().seenIntro) showIntro(); else awayModal(away);
   setInterval(clockTick, 5000);
 
-  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick };
+  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail };
 
   if (/^https?:$/.test(location.protocol)) {
     const link = document.createElement('link');
