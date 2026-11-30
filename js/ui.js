@@ -414,8 +414,11 @@
     renderNotices();
     Room.refresh();
     const fresh = res.filter(r => r.isNew).map(r => r.id);
-    if (fresh.length && !doPull.shown) { doPull.shown = true; cardModal(fresh, () => { doPull.shown = false; showPull(res, n); }); return; }
-    showPull(res, n);
+    closeModal();
+    summonFX(res, () => {
+      if (fresh.length && !doPull.shown) { doPull.shown = true; cardModal(fresh, () => { doPull.shown = false; showPull(res, n); }); return; }
+      showPull(res, n);
+    });
   }
   function showPull(res, n) {
     const best = Math.max(...res.map(r => r.rarity || 0));
@@ -471,6 +474,86 @@
         ${hello ? `<p class="hc-line">「${esc(hello)}」</p>` : ''}
         ${h.profile ? `<p class="hc-prof">${esc(h.profile)}</p>` : ''}
       </div></div>`;
+  }
+  // ---------- 召喚の演出（第12版） ----------
+  // 暗くなる → 魔法陣が描かれ光の粒が集まる → 光の柱（結果で色が変わる。英雄なら青から金へ）→ 白く光る → カードの裏が回って表へ
+  // タップで飛ばせる。動きを減らす設定では短い光だけ
+  function summonTier(res) {
+    if (res.some(r => r.isNew)) return 'gold';
+    if (res.some(r => r.material === 'weapon' && r.item && r.item.name)) return 'violet';
+    return 'blue';
+  }
+  function summonFX(res, done) {
+    const el = $('#summon-fx');
+    const tier = summonTier(res);
+    const reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let finished = false, raf = 0;
+    const timers = [];
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      timers.forEach(clearTimeout);
+      cancelAnimationFrame(raf);
+      el.classList.add('out');
+      setTimeout(() => { el.hidden = true; el.className = 'summon-fx'; el.innerHTML = ''; }, 260);
+      done();
+    };
+    const runes = '✦◇☽✧⟡◈☼✶◆✷⟐✹';
+    let ring = '';
+    for (let i = 0; i < 24; i++) {
+      const a = i / 24 * Math.PI * 2;
+      ring += `<text x="${(100 + Math.cos(a) * 80).toFixed(1)}" y="${(100 + Math.sin(a) * 80).toFixed(1)}" transform="rotate(${(a * 180 / Math.PI + 90).toFixed(0)} ${(100 + Math.cos(a) * 80).toFixed(1)} ${(100 + Math.sin(a) * 80).toFixed(1)})">${runes[i % runes.length]}</text>`;
+    }
+    const star = (r, k) => { let p = ''; for (let i = 0; i < k; i++) { const a = -Math.PI / 2 + i / k * Math.PI * 2; p += (i ? 'L' : 'M') + (100 + Math.cos(a) * r).toFixed(1) + ' ' + (100 + Math.sin(a) * r).toFixed(1); } return p + 'Z'; };
+    el.className = 'summon-fx t-' + tier + (reduce ? ' reduce' : '') + (res.length > 1 ? ' multi' : '');
+    el.innerHTML = `
+      <div class="sfx-bg"></div>
+      <canvas class="sfx-dots"></canvas>
+      <svg class="sfx-circle" viewBox="0 0 200 200" aria-hidden="true">
+        <g class="spin"><circle class="d" cx="100" cy="100" r="94"/><circle class="d thin" cx="100" cy="100" r="88"/><g class="runes">${ring}</g><circle class="d thin" cx="100" cy="100" r="72"/></g>
+        <g class="spin2"><path class="d" d="${star(70, 3)}"/><path class="d" d="${star(70, 3)}" transform="rotate(180 100 100)"/><circle class="d thin" cx="100" cy="100" r="36"/><path class="d thin" d="${star(36, 6)}"/></g>
+      </svg>
+      <div class="sfx-pillar"><i></i></div>
+      <div class="sfx-flash"></div>
+      <div class="sfx-card"><div class="sfx-back"><span class="em" aria-hidden="true"></span><b>${res.length > 1 ? '×' + res.length : '召喚'}</b></div></div>
+      <p class="sfx-skip">タップで飛ばす</p>`;
+    el.hidden = false;
+    el.onclick = finish;
+    if (reduce) { timers.push(setTimeout(finish, 450)); return; }
+    // 光の粒: 外から渦を巻いて魔法陣の中心へ集まる
+    const cv = el.querySelector('.sfx-dots');
+    const W = cv.width = el.clientWidth * Math.min(2, devicePixelRatio || 1), H = cv.height = el.clientHeight * Math.min(2, devicePixelRatio || 1);
+    const g = cv.getContext('2d');
+    const cx = W / 2, cy = H * 0.46, R = Math.hypot(W, H) * 0.55;
+    const COL = { blue: [140, 210, 255], violet: [200, 160, 255], gold: [255, 222, 120] };
+    const dots = Array.from({ length: 140 }, (_, i) => ({ a: Math.random() * Math.PI * 2, r: R * (0.6 + Math.random() * 0.6), v: 0.5 + Math.random() * 0.9, s: 1 + Math.random() * 2.4, d: Math.random() * 900 }));
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = now - t0;
+      g.clearRect(0, 0, W, H);
+      const c = t > 1900 ? COL[tier] : COL.blue;
+      g.globalCompositeOperation = 'lighter';
+      for (const p of dots) {
+        const k = Math.max(0, t - p.d) / 1500;
+        if (k <= 0) continue;
+        const r = p.r * Math.max(0, 1 - Math.pow(Math.min(1, k * p.v), 1.6));
+        const a = p.a + k * 2.2;
+        const al = r < 6 ? 0 : Math.min(1, k * 3) * (t > 2300 ? Math.max(0, 1 - (t - 2300) / 300) : 1);
+        g.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},${al.toFixed(3)})`;
+        g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.55, p.s, 0, Math.PI * 2); g.fill();
+      }
+      if (t < 2700) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    // 時間の流れ（CSS の段階を切り替える）
+    const at = (ms, cls) => timers.push(setTimeout(() => el.classList.add(cls), ms));
+    at(30, 's1');                     // 暗くなる・魔法陣
+    at(1300, 's2');                   // 光の柱（はじめは青）
+    if (tier !== 'blue') at(1950, 's3');   // 色が変わる（紫・金）
+    at(2450, 's4');                   // 白く光る
+    at(2650, 's5');                   // カードの裏が回って現れる
+    at(3500, 's6');                   // 表に返る
+    timers.push(setTimeout(finish, 3800));
   }
   /** カードを順に見せる（queue: 英雄の id の並び）。最後に done を呼ぶ */
   function cardModal(queue, done, title) {

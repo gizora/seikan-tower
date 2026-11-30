@@ -531,3 +531,50 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .num.miss { color: #c8d4ff; font-size: 12px; }
 .x-log .n-inspire { color: #ffe27a; font-weight: 800; }
 .rewards.loot { display: block; } .rewards.loot img { display: inline-block; vertical-align: middle; }
+
+/* 第12版: 召喚の演出 */
+.summon-fx { --sc: #8fd6ff; --sc2: #3a7bff; position: fixed; inset: 0; z-index: 60; overflow: hidden; cursor: pointer; transition: opacity .25s; }
+.summon-fx.out { opacity: 0; }
+.summon-fx.s3.t-violet { --sc: #cfa8ff; --sc2: #7a3cff; }
+.summon-fx.s3.t-gold { --sc: #ffe08a; --sc2: #ff9a2a; }
+.sfx-bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 46%, rgba(30, 40, 90, .75), rgba(4, 4, 14, .97) 70%); opacity: 0; transition: opacity .35s; }
+.s1 .sfx-bg { opacity: 1; }
+.sfx-dots { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sfx-circle { position: absolute; left: 50%; top: 46%; width: min(86vw, 420px); aspect-ratio: 1; transform: translate(-50%, -50%) scaleY(.55); overflow: visible; filter: drop-shadow(0 0 6px var(--sc)); transition: filter .4s; }
+.sfx-circle .d { fill: none; stroke: var(--sc); stroke-width: 1.4; stroke-dasharray: 700; stroke-dashoffset: 700; transition: stroke .4s; }
+.sfx-circle .d.thin { stroke-width: .7; }
+.s1 .sfx-circle .d { animation: sfx-draw 1.2s cubic-bezier(.4, 0, .2, 1) forwards; }
+.s1 .sfx-circle .spin2 .d { animation-delay: .35s; }
+.sfx-circle .runes text { fill: var(--sc); font-size: 9px; text-anchor: middle; dominant-baseline: central; opacity: 0; transition: fill .4s; }
+.s1 .sfx-circle .runes text { animation: sfx-fade .6s .6s forwards; }
+.sfx-circle .spin { transform-origin: 100px 100px; animation: sfx-rot 14s linear infinite; }
+.sfx-circle .spin2 { transform-origin: 100px 100px; animation: sfx-rot 9s linear infinite reverse; }
+.s2 .sfx-circle { filter: drop-shadow(0 0 10px var(--sc)) drop-shadow(0 0 22px var(--sc2)); }
+.s2 .sfx-circle .spin { animation-duration: 3s; } .s2 .sfx-circle .spin2 { animation-duration: 2s; }
+@keyframes sfx-draw { to { stroke-dashoffset: 0; } }
+@keyframes sfx-fade { to { opacity: .9; } }
+@keyframes sfx-rot { to { transform: rotate(360deg); } }
+.sfx-pillar { position: absolute; left: 50%; bottom: 54%; width: 120px; height: 120vh; transform: translateX(-50%) scaleX(0); transform-origin: 50% 100%; opacity: 0; transition: transform .45s cubic-bezier(.2, .9, .3, 1), opacity .3s; }
+.sfx-pillar::before { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, var(--sc2) 25%, #fff 50%, var(--sc2) 75%, transparent); filter: blur(6px); opacity: .9; transition: background .4s; }
+.sfx-pillar i { position: absolute; left: 50%; bottom: -30px; width: 260px; height: 80px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(ellipse, #fff, var(--sc) 40%, transparent 70%); }
+.s2 .sfx-pillar { transform: translateX(-50%) scaleX(1); opacity: 1; animation: sfx-pulse .5s ease-in-out infinite alternate; }
+.s3 .sfx-pillar { transform: translateX(-50%) scaleX(1.5); }
+@keyframes sfx-pulse { to { filter: brightness(1.35); } }
+.sfx-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.s4 .sfx-flash { animation: sfx-flash .55s ease-out forwards; }
+@keyframes sfx-flash { 0% { opacity: 0; } 25% { opacity: 1; } 100% { opacity: 0; } }
+.s4 .sfx-circle, .s4 .sfx-pillar { opacity: 0; transition: opacity .2s; }
+.sfx-card { position: absolute; left: 50%; top: 46%; width: min(56vw, 240px); aspect-ratio: 5 / 7; transform: translate(-50%, -50%); perspective: 900px; opacity: 0; }
+.sfx-back { position: absolute; inset: 0; border-radius: 14px; padding: 6px; display: grid; place-items: center; align-content: center; gap: 10px;
+  background: radial-gradient(circle at 50% 42%, rgba(143, 214, 255, .25), transparent 55%), repeating-linear-gradient(45deg, rgba(255, 255, 255, .05) 0 2px, transparent 2px 9px), linear-gradient(160deg, #1d2450, #0b0d22);
+  box-shadow: 0 0 0 6px #c9ced8, 0 0 0 7px #fff, 0 0 40px var(--sc); color: #e6ecff; }
+.sfx-back::before { content: ''; position: absolute; inset: 14px; border: 1px solid rgba(255, 255, 255, .35); border-radius: 8px; }
+.sfx-back .em { position: relative; width: 50%; aspect-ratio: 1 / 1.3; background: linear-gradient(180deg, #fff, var(--sc)); clip-path: polygon(50% 0, 60% 16%, 56% 16%, 60% 40%, 68% 40%, 68% 50%, 63% 50%, 70% 100%, 30% 100%, 37% 50%, 32% 50%, 32% 40%, 40% 40%, 44% 16%, 40% 16%); filter: drop-shadow(0 0 8px var(--sc)); }
+.sfx-back .em::after { content: ""; position: absolute; left: 50%; top: 58%; width: 12%; aspect-ratio: 1 / 1.4; transform: translateX(-50%); border-radius: 50% 50% 0 0; background: #1d2450; }
+.sfx-back b { font-size: 20px; letter-spacing: .3em; text-shadow: 0 0 8px var(--sc); }
+.s5 .sfx-card { opacity: 1; animation: sfx-card-in .8s cubic-bezier(.2, .8, .3, 1) both; }
+.s6 .sfx-back { animation: sfx-flip .3s ease-in forwards; }
+@keyframes sfx-card-in { from { transform: translate(-50%, -50%) scale(.3) rotateY(-720deg); } to { transform: translate(-50%, -50%) scale(1) rotateY(0); } }
+@keyframes sfx-flip { to { transform: rotateY(90deg); filter: brightness(2); } }
+.sfx-skip { position: absolute; left: 0; right: 0; bottom: calc(24px + var(--safe-b, 0px)); margin: 0; text-align: center; font-size: 12px; color: rgba(255, 255, 255, .5); }
+.summon-fx.reduce .sfx-bg { opacity: 1; } .summon-fx.reduce .sfx-circle, .summon-fx.reduce .sfx-pillar, .summon-fx.reduce .sfx-card { display: none; }
