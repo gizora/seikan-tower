@@ -55,6 +55,8 @@
     return true;
   }
   const isArt = (u) => u.side === 'hero' && S.isArt && S.isArt(u.heroId);
+  // 第24版: 立体のモデルから書き出した敵（ゴブリン・骸骨の姿）。英雄と同じく右向きの絵で、倒れた姿もある
+  const isArtEnemy = (u) => u.side === 'enemy' && S.hasEnemyArt && S.hasEnemyArt(u.key);
   let movePreview = null;
 
   const toWorld = (x, y, map) => new THREE.Vector3(x - map.w / 2, 0, y - map.h / 2);
@@ -441,6 +443,7 @@
   function unitSize(u) {
     if (u.side === 'hero') return [2, 2];                 // 横 64 ドットの絵（武器がはみ出さない）
     const tpl = D.ENEMIES[u.key];
+    if (isArtEnemy(u)) { const w = S.enemyArtWorld(u.key) * (u.boss ? 1.55 : 1); return [w, w]; }
     if (tpl.sprite === 'human') return u.boss ? [1.3, 2.6] : [1, 2];
     return u.boss ? [2.8, 2.8] : [1.5, 1.5];
   }
@@ -448,6 +451,7 @@
     if (u.side === 'hero') return S.heroCanvasWide(u.heroId, pose);
     const tpl = D.ENEMIES[u.key];
     if (tpl.sprite === 'human') return S.lookCanvas(u.key, tpl.look, pose);
+    if (isArtEnemy(u)) { const c = S.enemyArtCanvas(u.key, pose); if (c) return c; }
     return S.enemyCanvas(u.key);
   }
   function makeUnit(u) {
@@ -641,15 +645,16 @@
       else if (u.moving) pose = 'walk' + (Math.floor(t * 9 + u.uid) % 4);
       else if (u.action === 'slack') pose = 'idle1';
       if (isArt(u) && rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; if (u.alive && !(rec.hitT > 0.1)) pose = rec.gesture.pose; }
-      if (isArt(u) && !u.alive) pose = 'fallen';
+      if ((isArt(u) || isArtEnemy(u)) && !u.alive) pose = 'fallen';
       const flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
-      W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' ? !flip : flip);
+      W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (u.alive) {
         rec.mesh.position.set(p.x, y + (rec.hitT > 0 ? 0.04 : 0), p.z);
         rec.mesh.rotation.set(0, az, 0);
         rec.mesh.material.color.setRGB(1, rec.hitT > 0.1 ? 0.55 : 1, rec.hitT > 0.1 ? 0.55 : 1);
-      } else if (isArt(u)) {
-        // 手作りの英雄は、倒れた姿の絵で横たわる
+      } else if (isArt(u) || isArtEnemy(u)) {
+        // 手作りの英雄は、倒れた姿の絵で横たわる。第24版: 立体の敵も倒れた姿で横たわり、ゆっくり消える
+        if (isArtEnemy(u)) { rec.downT = Math.min(1, (rec.downT || 0) + dt * 0.5); rec.mesh.material.transparent = true; rec.mesh.material.opacity = Math.max(0, 1 - Math.max(0, rec.downT - 0.4) / 0.6); }
         rec.mesh.position.set(p.x, y, p.z);
         rec.mesh.rotation.set(0, az, 0);
         rec.mesh.material.color.setRGB(0.6, 0.6, 0.66);

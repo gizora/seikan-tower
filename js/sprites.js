@@ -441,7 +441,8 @@
   // ---------- Blender で作った武器の絵（js/weapon_art.js）を重ねる ----------
   const ART = root.WEAPON_ART || null;
   const HART = root.HERO_ART || {};          // 第9版: VRoid で作った英雄の絵（js/hero_art.js）
-  const artImg = {}, bigImg = {}, heroImg = {};
+  const EART = root.ENEMY_ART3D || {};       // 第24版: 立体のモデルから書き出した敵の絵（js/enemy_art.js）
+  const artImg = {}, bigImg = {}, heroImg = {}, enemyImg3 = {};
   let artReady = false, iconImg = null, weaponSource = null;
   function loadArt(onReady) {
     if (typeof Image === 'undefined') return;
@@ -453,6 +454,7 @@
       iconImg = img(ART.icons);
     }
     for (const [id, a] of Object.entries(HART)) { heroImg[id] = { sheet: img(a.sheet), face: img(a.face) }; }
+    for (const [id, a] of Object.entries(EART)) enemyImg3[id] = img(a.sheet);
     let n = jobs.length;
     if (!n) return;
     const done = () => { if (--n === 0) { artReady = true; onReady(); } };
@@ -512,10 +514,6 @@
 
   // ---------- 敵（1体ずつ手で描いた絵） ----------
   const ENEMY_ART = {
-    slime: { pal: { B: '#5ad08a', b: '#2f9a5a', W: '#d8ffe8', E: '#1a2a20' }, rows: [
-      '................', '................', '................', '................', '................',
-      '.......BB.......', '.....BBBBBB.....', '....BWWBBBBB....', '...BBWBBBBBBB...', '...BBBBBBBBBB...',
-      '..BBBEBBBBEBBB..', '..BBBEBBBBEBBB..', '..BBBBBBBBBBBB..', '..bBBBBBBBBBBb..', '...bbbbbbbbbb...', '................'] },
     rat: { pal: { B: '#9a8a7a', b: '#6a5a4c', E: '#1a1010', P: '#f0a0a8', T: '#d08a90' }, rows: [
       '................', '................', '................', '................', '................', '................',
       '...BB...........', '..BBBB..........', '.BBEBBBBBBB.....', 'PBBBBBBBBBBBB...', '.BBBBBBBBBBBBB..',
@@ -593,6 +591,62 @@
     paint(g, art.rows, 0, pal);
     if (tpl.tint === 'king') paint(g, ['.....Y.YY.Y.....', '.....YYYYYY.....'], 1, { Y: '#ffd040' });
     return outline(g);
+  }
+
+  // ---------- 第24版: 立体のモデルから書き出した敵の絵 ----------
+  // 色違い: 明るさに合わせて、暗い色〜明るい色の間の色に塗りかえる（k は塗りかえの強さ）
+  const TINT3 = {
+    dark: { lo: '#140c22', hi: '#c0b0ec', k: 0.85 },     // 死霊騎士
+    sea: { lo: '#06222a', hi: '#9ae4d4', k: 0.8 },       // 溺れた兵士
+    king: { lo: '#4a2c0c', hi: '#ffd878', k: 0.35 },     // ゴブリンキング
+  };
+  function tint3(c, t) {
+    const T = TINT3[t];
+    if (!T) return c;
+    const g = c.getContext('2d'), im = g.getImageData(0, 0, c.width, c.height), d = im.data;
+    const lo = hex(T.lo), hi = hex(T.hi);
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) continue;
+      const L = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255;
+      if (L < 0.12) continue;                                  // 縁取りはそのまま
+      const u = Math.min(1, L * 1.25);
+      for (let j = 0; j < 3; j++) d[i + j] = Math.round(d[i + j] * (1 - T.k) + (lo[j] + (hi[j] - lo[j]) * u) * T.k);
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  }
+  function art3(key) { const tpl = D.ENEMIES[key]; return tpl && EART[tpl.sprite] ? EART[tpl.sprite] : null; }
+  /** 1 枚（frame×frame）。絵がまだ読めていなければ null */
+  function enemyArtCanvas(key, pose) {
+    const A = art3(key), tpl = D.ENEMIES[key];
+    if (!A || !artReady || !enemyImg3[tpl.sprite]) return null;
+    const ck = 'e3:' + key + ':' + pose;
+    if (cache[ck]) return cache[ck];
+    let i = A.poses.indexOf(pose);
+    if (i < 0) i = A.poses.indexOf(String(pose).replace(/\d$/, '0'));
+    if (i < 0) i = 0;
+    const F = A.frame, c = document.createElement('canvas');
+    c.width = c.height = F;
+    const g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.drawImage(enemyImg3[tpl.sprite], i * F, 0, F, F, 0, 0, F, F);
+    cache[ck] = tint3(c, tpl.tint);
+    return cache[ck];
+  }
+  /** 一覧のアイコン用: 待機の姿を、絵のある範囲だけに切り抜いたもの */
+  function enemyArtIcon(key) {
+    const ck = 'e3i:' + key;
+    if (cache[ck]) return cache[ck];
+    const c = enemyArtCanvas(key, 'idle0');
+    if (!c) return null;
+    const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] > 0) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const o = document.createElement('canvas');
+    o.width = x1 - x0 + 1; o.height = y1 - y0 + 1;
+    o.getContext('2d').drawImage(c, -x0, -y0);
+    cache[ck] = o;
+    return o;
   }
 
   // ---------- 外に見せる道具 ----------
@@ -721,7 +775,14 @@
     isArt(id) { const def = D.heroById[id]; return !!(def && def.art && HART[def.art]); },
     artPoses(id) { const def = D.heroById[id]; return def && HART[def.art] ? HART[def.art].poses : []; },
     faceImg(id, cls) { return `<img class="px facei ${cls || ''}" src="${this.faceUrl(id)}" alt="" width="40" height="40">`; },
+    /** 第24版: 立体のモデルから書き出した絵がある敵か（ゴブリン・骸骨の姿） */
+    hasEnemyArt(key) { return !!art3(key); },
+    /** その敵の pose の絵（絵がまだなら null）。絵の大きさ（塔の中の単位）は enemyArtWorld */
+    enemyArtCanvas,
+    enemyArtWorld(key) { const A = art3(key); return A ? A.world : 0; },
     enemyImg(key, cls) {
+      const ic = art3(key) && enemyArtIcon(key);
+      if (ic) { const k = 40 / Math.max(ic.width, ic.height); return `<img class="px mon mon3 ${cls || ''}" src="${this.url(ic, 2)}" alt="" width="${Math.round(ic.width * k)}" height="${Math.round(ic.height * k)}">`; }
       const human = D.ENEMIES[key].sprite === 'human';
       return `<img class="px ${human ? 'body' : 'mon'} ${cls || ''}" src="${this.enemyUrl(key)}" alt="" width="${(human ? HW : 16) * 2}" height="${(human ? HH : 16) * 2}">`;
     },
@@ -732,5 +793,5 @@
 
   root.Sprites = Sprites;
   // 武器の絵を読み込んだら、英雄の絵を描き直す（待機室と塔の中は毎回 heroCanvas を呼ぶので、すぐ反映される）
-  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:') || k.startsWith('f:') || k.startsWith('u:')) delete cache[k]; Sprites.version++; });
+  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:') || k.startsWith('f:') || k.startsWith('u:') || k.startsWith('e3')) delete cache[k]; Sprites.version++; });
 })(window);

@@ -242,11 +242,10 @@
   const STARTER_HEROES = ['tom', 'dolf', 'yuna'];
 
   // 敵（レベル1のときの能力）。sprite はドット絵の種類、tint は色違い
+  // 第24版: ユーザーの指定でスライム（4種）とコウモリはゲームから外した
   const ENEMIES = {
-    slime:      { name: 'スライム',   sprite: 'slime',    hp: 110, atk: 15, def: 4,  spd: 80 },
     rat:        { name: '大ネズミ',   sprite: 'rat',      hp: 85,  atk: 17, def: 3,  spd: 120 },
     goblin:     { name: 'ゴブリン',   sprite: 'goblin',   hp: 150, atk: 21, def: 8,  spd: 95 },
-    bat:        { name: 'コウモリ',   sprite: 'bat',      hp: 80,  atk: 18, def: 2,  spd: 140 },
     wolf:       { name: 'オオカミ',   sprite: 'wolf',     hp: 170, atk: 25, def: 8,  spd: 125 },
     shaman:     { name: '呪術師',     sprite: 'shaman',   hp: 140, atk: 26, def: 6,  spd: 100,
                   skill: { name: '呪いの炎', type: 'aoe', mult: 0.7, cd: 3 } },
@@ -254,8 +253,6 @@
     orc:        { name: 'オーク',     sprite: 'orc',      hp: 330, atk: 33, def: 15, spd: 80,
                   skill: { name: '叩きつけ', type: 'single', mult: 1.8, cd: 3 } },
     ghost:      { name: 'ゴースト',   sprite: 'ghost',    hp: 120, atk: 26, def: 4,  spd: 135 },
-    iceSlime:   { name: '氷スライム', sprite: 'slime', tint: 'ice', hp: 170, atk: 22, def: 12, spd: 85,
-                  skill: { name: '凍える息', type: 'aoe', mult: 0.5, cd: 3 } },
     iceWolf:    { name: '雪狼',       sprite: 'wolf',  tint: 'ice', hp: 200, atk: 30, def: 10, spd: 130 },
     golem:      { name: 'ゴーレム',   sprite: 'golem',    hp: 420, atk: 30, def: 30, spd: 60 },
     gargoyle:   { name: 'ガーゴイル', sprite: 'bat',   tint: 'stone', hp: 190, atk: 30, def: 20, spd: 110 },
@@ -264,10 +261,7 @@
     imp:        { name: 'インプ',     sprite: 'shaman', tint: 'fire', hp: 150, atk: 32, def: 8, spd: 120,
                   skill: { name: '火の粉', type: 'aoe', mult: 0.6, cd: 3 } },
     // 塔の上の区域の敵
-    fireSlime:  { name: '溶岩スライム', sprite: 'slime', tint: 'lava', hp: 200, atk: 30, def: 14, spd: 85, bleed: 0.2,
-                  skill: { name: '溶岩しぶき', type: 'aoe', mult: 0.6, cd: 3 } },
     lavaGolem:  { name: '溶岩ゴーレム', sprite: 'golem', tint: 'lava', hp: 460, atk: 36, def: 30, spd: 60 },
-    seaSlime:   { name: '深海スライム', sprite: 'slime', tint: 'sea', hp: 190, atk: 30, def: 12, spd: 90 },
     drowned:    { name: '溺れた兵士', sprite: 'skeleton', tint: 'sea', hp: 280, atk: 36, def: 20, spd: 95, bleed: 0.25 },
     harpy:      { name: 'ハーピー',   sprite: 'bat', tint: 'sky', hp: 200, atk: 36, def: 12, spd: 145, bleed: 0.2 },
     sentinel:   { name: '天空の番兵', sprite: 'golem', tint: 'sky', hp: 420, atk: 38, def: 34, spd: 75,
@@ -308,7 +302,7 @@
                   skill: { name: '大噴火', type: 'aoe', mult: 1.0, cd: 3 }, enrage: 0.03, bleed: 0.4,
                   trait: '大噴火で全体を焼き、出血させる。時間がたつほど強くなる。' },
     seaSerpent: { name: '深淵の海竜', sprite: 'dragon', tint: 'sea', boss: true, hp: 1400, atk: 58, def: 26, spd: 100,
-                  skill: { name: '大渦', type: 'aoe', mult: 0.9, cd: 3 }, summon: 'seaSlime', summonMax: 3, freeze: 350,
+                  skill: { name: '大渦', type: 'aoe', mult: 0.9, cd: 3 }, summon: 'drowned', summonMax: 3, freeze: 350,
                   trait: '大渦で英雄の動きを鈍らせ、手下を呼ぶ。' },
     steelAngel: { name: '鋼の天使',   sprite: 'human', boss: true, hp: 1300, atk: 64, def: 34, spd: 110,
                   skill: { name: '裁きの光', type: 'aoe', mult: 0.9, cd: 3 }, barrier: 0.3,
@@ -323,19 +317,19 @@
   // ---------- 塔: 100階。10階ごとに区域があり、区域の最後の階にボスがいる ----------
   // land は、その区域がかつてどの地方だったか（英雄の故郷）
   const ZONES = [
-    { name: '緑の王国エルデ',   land: 'elde',    boss: 'goblinKing', pool: ['slime', 'rat', 'goblin', 'bat', 'wolf', 'shaman'],
+    { name: '緑の王国エルデ',   land: 'elde',    boss: 'goblinKing', pool: ['rat', 'goblin', 'wolf', 'shaman'],
       places: ['草原の入口', '麦畑の跡', '湿った回廊', '獣の通り道', 'ゴブリンの巣', '崩れた砦', '風の丘', '荒れた村', '古井戸'], bossRoom: 'ゴブリン王の間' },
-    { name: '骨の帝国ネクロア', land: 'necroa',  boss: 'boneDragon', pool: ['skeleton', 'bat', 'wolf', 'orc', 'shaman', 'ghost'],
+    { name: '骨の帝国ネクロア', land: 'necroa',  boss: 'boneDragon', pool: ['skeleton', 'wolf', 'orc', 'shaman', 'ghost'],
       places: ['骨の回廊', '静寂の墓所', 'オークの砦', '闇の階段', '帝都の廃墟', '死者の行進路', '錆びた城門', '鐘のない鐘楼', '近衛の詰所'], bossRoom: '骨の竜の玉座' },
-    { name: '氷の国フロスベル', land: 'frosbel', boss: 'iceWitch',   pool: ['iceSlime', 'iceWolf', 'golem', 'gargoyle', 'shaman'],
+    { name: '氷の国フロスベル', land: 'frosbel', boss: 'iceWitch',   pool: ['iceWolf', 'golem', 'gargoyle', 'shaman'],
       places: ['凍える通路', '霧氷の森', '石像の間', '吹雪の階段', '凍った城下町', '氷柱の洞窟', '白い大聖堂', '雪に埋もれた学院', '氷の橋'], bossRoom: '氷の魔女の間' },
-    { name: '獣の大陸ガルム',   land: 'garm',    boss: 'ogre',       pool: ['wolf', 'iceWolf', 'orc', 'golem', 'imp', 'bat'],
+    { name: '獣の大陸ガルム',   land: 'garm',    boss: 'ogre',       pool: ['wolf', 'iceWolf', 'orc', 'golem', 'imp'],
       places: ['焼けた森', '魔獣の檻', '巨人の足あと', '地下の町', '世界樹の根', '狩人の小屋', '牙の谷', '吠える岩場', '闘技場の控え室'], bossRoom: 'オーガの闘技場' },
     { name: '影の都ノクス',     land: 'nox',     boss: 'shadowKnight', pool: ['ghost', 'deathKnight', 'gargoyle', 'shaman', 'skeleton'],
       places: ['亡霊の書庫', '死霊の砦', '消えた灯りの通り', '魔導院の廃墟', '影の回廊', '星読みの牢', '崩れた礼拝堂', '黒い運河', '王宮の裏門'], bossRoom: '影の騎士の間' },
-    { name: '灼熱の山脈',       land: null,      boss: 'fireGiant',  pool: ['fireSlime', 'lavaGolem', 'imp', 'orc'],
+    { name: '灼熱の山脈',       land: null,      boss: 'fireGiant',  pool: ['lavaGolem', 'imp', 'orc'],
       places: ['炎の回廊', '溶岩の川', '灰の村', '鍛冶神の炉', '火口の縁', '黒曜石の谷', '煙る坑道', '燃える橋', '熱風の洞'], bossRoom: '炎の巨人の炉' },
-    { name: '沈んだ海の都',     land: null,      boss: 'seaSerpent', pool: ['seaSlime', 'drowned', 'ghost', 'iceSlime'],
+    { name: '沈んだ海の都',     land: null,      boss: 'seaSerpent', pool: ['drowned', 'ghost', 'harpy'],
       places: ['水没した広場', '珊瑚の回廊', '沈んだ船', '潮の満ちる階段', '泡の神殿', '深い井戸', '海藻の森', '溺れた王宮', '渦の入口'], bossRoom: '海竜の淵' },
     { name: '天空の回廊',       land: null,      boss: 'steelAngel', pool: ['harpy', 'sentinel', 'gargoyle', 'golem'],
       places: ['雲の上の橋', '風の神殿', '浮かぶ庭', '番兵の門', '光の階段', '空中庭園', '雷の塔', '翼の墓所', '天の書庫'], bossRoom: '天使の聖堂' },
@@ -382,7 +376,7 @@
     for (let fi = 0; fi < 100; fi++) {
       const z = ZONES[Math.floor(fi / FLOORS_PER_ZONE)];
       const k = fi % FLOORS_PER_ZONE;
-      const pool = fi < 3 ? ['slime', 'rat'] : z.pool;
+      const pool = fi < 3 ? ['rat', 'rat', 'goblin'] : z.pool;      // 第24版: スライムを外したので、最初は大ネズミを多めに
       const pick = () => pool[Math.floor(rnd() * pool.length)];
       const size = Math.min(4, 2 + Math.floor(k / 4) + (fi >= 50 ? 1 : 0));
       const waves = [];
