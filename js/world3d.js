@@ -488,7 +488,7 @@
       uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0); uv.needsUpdate = true;
     };
     setFrame(0);
-    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, opacity: SF.GAME_GAIN || 1 });
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: i.normal ? THREE.NormalBlending : THREE.AdditiveBlending, opacity: i.normal ? 0.95 : (SF.GAME_GAIN || 1) });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 6;
     mesh.userData.billboard = true;

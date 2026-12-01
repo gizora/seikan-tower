@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>星喚の塔 — 斬撃エフェクトの見比べ</title>
+  <title>星喚の塔 — エフェクトの見比べ</title>
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <style>
     :root { color-scheme: dark; }
@@ -20,10 +20,11 @@
     main { max-width: 1060px; margin: 0 auto; padding: 14px 10px 40px; }
     .lead { margin: 4px 0 14px; font-size: 13px; line-height: 1.7; color: #b8bfcc; text-align: center; }
     .lead a { color: #9fd2ff; }
-    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-width: 760px; margin: 0 auto; }
     .colh { text-align: center; font: 700 14px "Yu Mincho", serif; letter-spacing: .1em; padding: 6px 0 2px; }
     .colh small { display: block; font: 400 11px system-ui, sans-serif; color: #96a0b4; letter-spacing: 0; }
     .rowh { grid-column: 1 / -1; margin: 14px 0 0; padding: 6px 10px; font: 700 15px "Yu Mincho", serif; letter-spacing: .12em; border-left: 3px solid #b8c8e0; background: linear-gradient(90deg, rgba(255, 255, 255, .06), transparent); }
+    .rowh.grp { margin-top: 26px; border-left: 0; background: none; padding: 0; font-size: 18px; letter-spacing: .3em; color: #dfe7f4; text-align: center; }
     .rowh span { margin-left: 8px; font: 400 12px system-ui, sans-serif; color: #96a0b4; letter-spacing: 0; }
     canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border: 1px solid rgba(205, 216, 232, .18); border-radius: 3px; background: #000; }
     footer { margin-top: 24px; font-size: 12px; color: #8a93a6; text-align: center; line-height: 1.7; }
@@ -32,7 +33,7 @@
 </head>
 <body>
   <header>
-    <h1>斬撃エフェクトの見比べ</h1>
+    <h1>エフェクトの見比べ</h1>
     <div class="seg" role="group" aria-label="背景">背景
       <button type="button" data-bg="meadow" aria-pressed="true">草原</button>
       <button type="button" data-bg="tower" aria-pressed="false">塔の中</button>
@@ -44,14 +45,16 @@
     </div>
   </header>
   <main>
-    <p class="lead">左が今までのエフェクト、真ん中と右が vfx.lab で作った新しい斬撃です。3つは同じ時間に、同じ大きさの比率で再生しています。<br>
-      ゲームの中では、塔の戦闘画面の右下にある <b>✦</b> ボタンで「なめらか → ドット → 前のエフェクト」と切り替えられます。<a href="./">ゲームを開く</a></p>
+    <p class="lead">左が今までのエフェクト、右が vfx.lab で作ってドットにした新しいエフェクトです。2つは同じ時間に、同じ大きさの比率で再生しています。<br>
+      ゲームの中では新しいエフェクトになっています。塔の戦闘画面の右下にある <b>✦</b> ボタンで、前のエフェクトに戻して見比べることもできます。<a href="./">ゲームを開く</a></p>
     <div class="grid" id="grid"></div>
-    <footer>新しい斬撃は <a href="https://github.com/spellbound-labs/vfx.lab" rel="noopener">vfx.lab</a>（MIT License, © 2026 Spellbound Labs）の「Crescent Slash」「Triple Slash」を元に、色を変えて焼いたものです。<br>
+    <footer>新しいエフェクトは <a href="https://github.com/spellbound-labs/vfx.lab" rel="noopener">vfx.lab</a>（MIT License, © 2026 Spellbound Labs）の「Crescent Slash」「Triple Slash」「Arcane Comet」「Flame Pillar」「Thunder Strike」「Meteor Strike」「Toon Blast」「Mending Aura」を元に、色を変えて焼き、ドットにしたものです。<br>
       今までのエフェクトは <a href="https://github.com/patch-gg/pixelfx" rel="noopener">pixelfx</a>（MIT License）です。</footer>
   </main>
   <script src="js/lib/pixelfx.js"></script>
   <script src="js/data.js"></script>
+  <script src="js/weapon_art.js"></script>
+  <script src="js/hero_art.js"></script>
   <script src="js/sprites.js"></script>
   <script src="js/slashfx.js"></script>
   <script>
@@ -59,30 +62,41 @@
       'use strict';
       const P = window.PixelFX, SF = window.SlashFX;
       // 場面: 前のエフェクト（pixelfx の名前と、ゲームでの縮尺）と新しい斬撃
+      // oldDy: 前のエフェクトを置く高さ（足もとから。なしは体の真ん中）。target: 的（hero は英雄）
+      const SKILL = 'explosions/small-explosion';
       const ROWS = [
-        { title: '通常攻撃', note: '剣・大剣・斧・フォーク・短剣を持った英雄', old: 'impacts/hit-spark', oldScale: 1 / 30, sheet: 'slash_normal' },
-        { title: '技「斬撃」', note: '剣の技', old: 'melee/sword-slash', oldScale: 1 / 22, sheet: 'slash_skill' },
+        { group: '斬撃', title: '通常攻撃', note: '剣・大剣・斧・フォーク・短剣を持った英雄', old: 'impacts/hit-spark', oldScale: 1 / 30, sheet: 'slash_normal' },
+        { title: '技「斬撃」', note: '剣の技', old: 'melee/sword-slash', oldScale: 1 / 22, oldDy: 0.9, sheet: 'slash_skill' },
         { title: '会心の一撃', note: '', old: 'impacts/crit-hit', oldScale: 1 / 30, sheet: 'slash_crit' },
-        { title: '技「連撃」', note: '短剣の技', old: 'melee/dagger-flurry', oldScale: 1 / 22, sheet: 'slash_multi' },
+        { title: '技「連撃」', note: '短剣の技', old: 'melee/dagger-flurry', oldScale: 1 / 22, oldDy: 0.9, sheet: 'slash_multi' },
         { title: '裏切り', note: '仲の悪い英雄が仲間を斬る', old: 'melee/heavy-cleave', oldScale: 1 / 24, sheet: 'slash_betray' },
+        { group: '魔法', title: '杖の攻撃', note: '杖・ワンド・オーブを持った英雄の、遠くからの攻撃', old: 'impacts/hit-spark', oldScale: 1 / 32, sheet: 'magic_hit' },
+        { title: '技「業火」', note: '範囲の炎', old: SKILL, oldScale: 1 / 18, oldDy: 0.9, sheet: 'magic_fire' },
+        { title: '技「雷撃」', note: '範囲の雷', old: SKILL, oldScale: 1 / 18, oldDy: 0.9, sheet: 'magic_thunder' },
+        { title: '技「星くず」', note: '範囲の星', old: SKILL, oldScale: 1 / 18, oldDy: 0.9, sheet: 'magic_star' },
+        { title: 'ほかの範囲魔法', note: '新しく増えた範囲の技', old: SKILL, oldScale: 1 / 18, oldDy: 0.9, sheet: 'magic_blast' },
+        { group: '回復', title: '回復', note: '僧侶がひとりを癒す', old: 'holy/heal', oldScale: 1 / 30, oldDy: 0.6, sheet: 'heal', target: 'hero' },
+        { title: '全体回復', note: '大いなる癒し・癒しの風・薬草の雨', old: 'holy/heal-aoe', oldScale: 1 / 18, oldDy: 0.9, sheet: 'heal_all', target: 'hero' },
+        { title: '薬', note: '回復薬を飲む', old: 'nature/healing-bloom', oldScale: 1 / 30, oldDy: 0.4, sheet: 'heal', target: 'hero' },
       ];
       const COLS = [
         { key: 'old', name: '今まで', sub: 'pixelfx' },
-        { key: 'smooth', name: '新・なめらか', sub: 'vfx.lab' },
-        { key: 'dot', name: '新・ドット', sub: 'vfx.lab をドットに' },
+        { key: 'dot', name: '新しいエフェクト', sub: 'vfx.lab をドットに' },
       ];
       const VIEW_W = 7.5;          // キャンバスの幅に映る広さ（ゲームの単位）
       const ENEMY_H = 1.5;         // 的の高さ
       let bg = 'meadow', speed = 1;
       const grid = document.getElementById('grid');
       grid.innerHTML = COLS.map(c => `<div class="colh">${c.name}<small>${c.sub}</small></div>`).join('') +
-        ROWS.map((r, i) => `<h2 class="rowh">${r.title}${r.note ? `<span>${r.note}</span>` : ''}</h2>` +
+        ROWS.map((r, i) => (r.group ? `<h2 class="rowh grp">${r.group}</h2>` : '') + `<h3 class="rowh">${r.title}${r.note ? `<span>${r.note}</span>` : ''}</h3>` +
           COLS.map(c => `<canvas data-row="${i}" data-col="${c.key}" role="img" aria-label="${r.title}・${c.name}"></canvas>`).join('')).join('');
       const cells = [...grid.querySelectorAll('canvas')].map(cv => ({ cv, row: ROWS[+cv.dataset.row], col: cv.dataset.col, ctx: cv.getContext('2d') }));
-      SF.preload('smooth'); SF.preload('dot');
+      SF.preload('dot');
 
       // 的（ゴブリンのドット絵）
       const enemy = window.Sprites && Sprites.enemyCanvas ? Sprites.enemyCanvas('goblin') : null;
+      let hero = null;
+      try { hero = Sprites.heroCanvasWide('tom', 'idle0'); } catch (e) { hero = null; }
       // 背景
       const bgCache = {};
       function background(w, h) {
@@ -115,7 +129,7 @@
         const g = c.getContext('2d'), img = g.createImageData(size[0], size[1]);
         return { meta, size, origin, fx, c, draw() { P.core.clearFrame(frame); fx.draw(frame, 'back'); fx.draw(frame, 'front'); img.data.fill(0); P.core.composite(frame, img.data, null); g.putImageData(img, 0, 0); } };
       }
-      function rowPeriod(r) { const a = P.fx[r.old].meta.duration || 1, b = SF.info(r.sheet, 'smooth').dur; return Math.max(a, b) + 0.55; }
+      function rowPeriod(r) { const a = P.fx[r.old].meta.duration || 1, b = SF.info(r.sheet, 'dot').dur; return Math.max(a, b) + 0.55; }
 
       let t = 0, last = performance.now();
       function tick(now) {
@@ -129,7 +143,8 @@
           ctx.drawImage(background(w, h), 0, 0);
           // 影と的
           ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(ax, feetY, ppu * 0.55, ppu * 0.16, 0, 0, Math.PI * 2); ctx.fill();
-          if (enemy) { const eh = ENEMY_H * ppu, ew = eh * enemy.width / enemy.height; ctx.drawImage(enemy, ax - ew / 2, feetY - eh, ew, eh); }
+          const who = row.target === 'hero' && hero ? hero : enemy;
+          if (who) { const eh = ENEMY_H * ppu * (who === hero ? 1.25 : 1), ew = eh * who.width / who.height; ctx.drawImage(who, ax - ew / 2, feetY - eh, ew, eh); }
           const per = rowPeriod(row), lt = t % per;
           if (cell.lt == null || lt < cell.lt) cell.state = null;      // くり返しの頭で作り直す
           cell.lt = lt;
@@ -138,9 +153,10 @@
             const s = cell.state;
             s.fx.update(dt); s.draw();
             const k = row.oldScale * ppu;
-            ctx.drawImage(s.c, ax - s.origin[0] * k, ay - s.origin[1] * k, s.size[0] * k, s.size[1] * k);
+            const oy = row.oldDy == null ? ay : feetY - row.oldDy * ppu;
+            ctx.drawImage(s.c, ax - s.origin[0] * k, oy - s.origin[1] * k, s.size[0] * k, s.size[1] * k);
           } else {
-            SF.draw(ctx, row.sheet, col, lt, ax, ay, SF.WORLD_W[row.sheet] * ppu);
+            SF.draw(ctx, row.sheet, col, lt, ax, SF.GROUND[row.sheet] ? feetY : ay, SF.WORLD_W[row.sheet] * ppu);
           }
         }
         requestAnimationFrame(tick);

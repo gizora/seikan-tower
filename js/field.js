@@ -491,8 +491,10 @@
     const p = rec.mesh.position;
     return addFx(name, p.x, p.y + (dy == null ? rec.h * 0.5 : dy), p.z + 0.05, scale);
   }
-  // 第22版: 斬撃は vfx.lab で作ったスプライトシート（SlashFX）。✦ボタンで「前のエフェクト」にも戻せる
+  // 第22版: 斬撃は vfx.lab で作ったスプライトシート（SlashFX）。第23版で魔法と回復も。✦ボタンで「前のエフェクト」にも戻せる
   const BLADES = { sword: 1, greatsword: 1, axe: 1, fork: 1, daggers: 1 };
+  const WANDS = { staff: 1, wand: 1, orb: 1 };
+  const AOE_FX = { 業火: 'magic_fire', 雷撃: 'magic_thunder', 星くず: 'magic_star' };
   function sheetStyle() { return root.SlashFX && W3.sheetBillboard ? root.SlashFX.style() : 'old'; }
   function sheetAt(key, x, y, z, flip) {
     if (fxList.length > 14) return null;
@@ -510,6 +512,13 @@
     const flip = src ? src.mesh.position.x > rec.mesh.position.x : Math.random() < 0.5;
     const p = rec.mesh.position;
     return sheetAt(key, p.x, p.y + rec.h * 0.5, p.z + 0.05, flip) || fxAtUnit(oldName, id, null, oldScale);
+  }
+  /** 地面に置くエフェクト（回復など）を英雄・敵の足もとに */
+  function groundFx(key, id, oldName, oldDy, oldScale) {
+    const rec = units[id];
+    if (sheetStyle() === 'old' || !rec) return fxAtUnit(oldName, id, oldDy, oldScale);
+    const p = rec.mesh.position;
+    return sheetAt(key, p.x, p.y + 0.02, p.z + 0.08, false) || fxAtUnit(oldName, id, oldDy, oldScale);
   }
   function number(id, text, cls) {
     const rec = units[id];
@@ -530,7 +539,7 @@
         if (tgt && tgt.u.side === 'hero' && !e.heal && tgt.u.alive && tgt.u.hp / tgt.u.maxHp < 0.35 && !tgt.saidHurt) { tgt.saidHurt = true; say(e.to, 'hurt'); }
         if (tgt && tgt.u.side === 'hero' && !e.heal && !onEvent.saidEnemy && ex.leader()) { onEvent.saidEnemy = true; say(ex.leader().id, 'enemy'); }
         if (e.miss) { number(e.to, 'ミス', 'miss'); break; }
-        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') fxAtUnit('holy/heal', e.to, 0.6, 1 / 30); break; }
+        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); break; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
         if (from && e.from !== e.to) from.atkT = 0.4;
@@ -541,7 +550,10 @@
           else if (blade) slashFx('slash_normal', e.to, 'impacts/hit-spark', 1 / 30, e.from);
           else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 30);
         }
-        else if (e.kind === 'shot') fxAtUnit('impacts/hit-spark', e.to, null, 1 / 32);
+        else if (e.kind === 'shot') {
+          if (from && from.u.side === 'hero' && WANDS[from.u.weapon]) slashFx('magic_hit', e.to, 'impacts/hit-spark', 1 / 32, e.from);
+          else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 32);
+        }
         else if (e.kind === 'betray') slashFx('slash_betray', e.to, 'melee/heavy-cleave', 1 / 24, e.from);
         break;
       }
@@ -553,8 +565,17 @@
         const fxName = e.enemy ? (e.skill === 'aoe' ? 'shadow/curse' : 'impacts/blunt-hit')
           : e.skill === 'aoe' ? 'explosions/small-explosion' : e.skill === 'heal_all' ? 'holy/heal-aoe' : e.skill === 'taunt' ? 'holy/divine-shield'
           : e.skill === 'multi' ? 'melee/dagger-flurry' : 'melee/sword-slash';
-        const sheet = !e.enemy && sheetStyle() !== 'old' ? (fxName === 'melee/sword-slash' ? 'slash_skill' : fxName === 'melee/dagger-flurry' ? 'slash_multi' : null) : null;
-        if (!(sheet && sheetAt(sheet, p.x, y + 0.9, p.z + 0.1, from ? from.mesh.position.x > p.x : false)))
+        // 第23版: 斬撃の技は剣などを持つ英雄だけ（弓の技は前のまま）。範囲魔法は技の名前で炎・雷・星、全体回復は緑の光
+        const blade = from && BLADES[from.u.weapon];
+        const flip = from ? from.mesh.position.x > p.x : false;
+        let sheet = null, onGround = false;
+        if (!e.enemy && sheetStyle() !== 'old') {
+          if (e.skill === 'aoe') { sheet = AOE_FX[e.name] || 'magic_blast'; onGround = true; }
+          else if (e.skill === 'heal_all') { sheet = 'heal_all'; onGround = true; }
+          else if (e.skill === 'multi' && blade) sheet = 'slash_multi';
+          else if (e.skill !== 'taunt' && e.skill !== 'multi' && blade) sheet = 'slash_skill';
+        }
+        if (!(sheet && sheetAt(sheet, p.x, onGround ? y + 0.02 : y + 0.9, p.z + 0.1, onGround ? false : flip)))
           addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
         if (from && from.u.side === 'hero') showSkillName(from, e.name);
         break;
@@ -580,7 +601,7 @@
         break;
       }
       case 'clue': { if (e.unit && units[e.unit]) { units[e.unit].gesture = { pose: 'point', t: 1.6 }; say(e.unit, 'clue', true); } const p = toWorld(e.x, e.y, ex.map); addFx('ui/exclamation', p.x, 1.8, p.z, 1 / 28); addFx('pickups/collect-burst', p.x, 0.5, p.z, 1 / 26); break; }
-      case 'potion': fxAtUnit('nature/healing-bloom', e.id, 0.4, 1 / 30); break;
+      case 'potion': groundFx('heal', e.id, 'nature/healing-bloom', 0.4, 1 / 30); break;
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
     }
