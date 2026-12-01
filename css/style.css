@@ -688,7 +688,7 @@ body.in-tower .dock { display: none; }
 /* 第15版: 図鑑 */
 .zukan { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px 10px; margin: 6px 0 4px; }
 .zk-card { display: block; padding: 0; border: 0; background: none; color: inherit; text-align: left; border-radius: 6px; }
-.zk-card .hcard { zoom: .48; margin: 0 auto; width: 300px; max-width: none; }
+.zk-card .scard { width: 100%; }
 .zk-card .hc-meta, .zk-card .hc-body { display: none; }
 .zk-card .hc-frame, .zk-card .hc-shine { animation: none; } .zk-card .hc-shine { display: none; }
 .zk-none { display: grid; place-items: center; aspect-ratio: 300 / 428; border: 1px dashed rgba(205, 216, 232, .3); background: repeating-linear-gradient(135deg, rgba(255, 255, 255, .025) 0 4px, transparent 4px 9px); }

@@ -74,7 +74,7 @@
   // art: js/hero_art.js の絵（Blender で VRoid のキャラを書き出したもの）
   // voice: 吹き出しの台詞（口調）。場面ごとに、そのときどれか1つを言う
   const ROSTER = [
-    { id: 'shiel', name: 'シエル', title: '銀の影', cls: 'swordsman', rarity: 3, special: true, handmade: true, art: 'shiel',
+    { id: 'shiel', name: 'シエル', en: 'CIEL', title: '銀の影', cls: 'swordsman', rarity: 3, special: true, handmade: true, art: 'shiel',
       signature: 'kagenui', attrMod: { agi: 1, int: 1, vit: -1 },
       pers: 'careful', land: 'nox',
       profile: 'クールで無口。必要なことしか言わない。仲間をよく見ていて、危ないときは黙って前に出る。甘いものには少し弱い。',

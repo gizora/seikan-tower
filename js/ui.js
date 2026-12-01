@@ -91,6 +91,7 @@
     const target = (opts.focus && $(opts.focus, m)) || $('.btn-gold:not(:disabled), button:not(:disabled)', m);
     if (target) target.focus({ preventScroll: true });
     $('#modal-body', m).scrollTop = 0;
+    if (window.SeikanCard) window.SeikanCard.bindTilt($('#modal-body', m));   // 第21版: カードは触ると傾き、光が反射する
   }
   function closeModal() {
     const m = $('#modal');
@@ -467,20 +468,12 @@
   }
 
   // ---------- 第10版: カード（手に入れたとき・英雄の画面から） ----------
+  // 第21版: カードは額縁の絵（★1〜★6）。いまの★の額縁・星・名前・英字・二つ名
   function cardHTML(id) {
     const h = D.heroById[id], o = Game.owned(id);
     const art = SP.cardUrl && SP.cardUrl(id);
-    // 第17版: カードに出すのは、いまの★の数と名前だけ（能力や術・技は英雄の画面で見る）
-    const slots = Array.from({ length: o.star }, () => '<i class="on">★</i>').join('');
-    return `<div class="hcard c-${h.cls} r${o.star}${art && SP.isIllust(id) ? ' illust' : ''}${o.awakened ? ' awk' : ''}">
-      <div class="hc-frame"><div class="hc-face">
-        <div class="hc-bg" aria-hidden="true"></div>
-        <div class="hc-art">${art ? `<img src="${art}" alt="${esc(h.name)}のイラスト">` : SP.heroImg(id)}</div>
-        <div class="hc-band" aria-label="★${o.star}">${slots}</div>
-        <div class="hc-corner" aria-hidden="true"></div>
-        <div class="hc-name"><b>${esc(h.name)}</b></div>
-        <div class="hc-shine" aria-hidden="true"></div>
-      </div></div></div>`;
+    const img = art || SP.heroCanvasWide(id, 'idle0').toDataURL();     // 絵のない英雄はドット絵
+    return window.SeikanCard.html({ img, rarity: o.star, name: h.name, en: h.en, title: h.title, cls: (art ? '' : 'px') + (o.awakened ? ' awk' : '') });
   }
   // ---------- 召喚の演出（第12版） ----------
   // 暗くなる → 魔法陣が描かれ光の粒が集まる → 光の柱（結果で色が変わる。英雄なら青から金へ）→ 白く光る → カードの裏が回って表へ

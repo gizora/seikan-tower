@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星喚の塔 — カードの確認</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/card.css">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; min-height: 100vh; color: #e8ebf2; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      background: radial-gradient(ellipse at 50% 30%, #2e3442, #181b23 70%, #101218); }
+    header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; padding: 12px; background: rgba(12, 14, 20, .82); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(205, 216, 232, .2); }
+    h1 { margin: 0 12px 0 0; font: 700 16px "Yu Mincho", serif; letter-spacing: .2em; }
+    button { padding: 8px 14px; border: 1px solid rgba(205, 216, 232, .4); border-radius: 3px; background: rgba(255, 255, 255, .05); color: #eef2f8; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+    button[aria-pressed="true"] { background: linear-gradient(180deg, #e2ecfa, #9fb0c8); color: #0a0d14; border-color: #fff; }
+    @media (hover: hover) { button:hover { border-color: #fff; } }
+    button:focus-visible { outline: 2px solid #9fd2ff; outline-offset: 2px; }
+    main { max-width: 1040px; margin: 0 auto; padding: 22px 14px 40px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px 22px; }
+    @media (max-width: 640px) { .grid { grid-template-columns: repeat(2, 1fr); gap: 22px 12px; } }
+    .cell { text-align: center; }
+    .cell .lbl { display: block; margin-bottom: 8px; font: 700 26px "Yu Mincho", serif; color: #c8ccd4; text-shadow: 0 2px 4px #000; }
+    .cell.r5 .lbl, .cell.r6 .lbl { color: #f0c860; }
+    .solo { display: grid; grid-template-columns: minmax(0, 360px) minmax(0, 300px); gap: 28px; justify-content: center; align-items: start; }
+    @media (max-width: 720px) { .solo { grid-template-columns: 1fr; } }
+    .panel { padding: 14px; border: 1px solid rgba(205, 216, 232, .25); border-radius: 4px; background: rgba(10, 12, 18, .6); }
+    .panel h2 { margin: 0 0 10px; font: 700 15px "Yu Mincho", serif; letter-spacing: .14em; }
+    .panel .row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+    .panel p { margin: 6px 0; font-size: 13px; color: #b8bfcc; line-height: 1.6; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>カードの確認</h1>
+    <button type="button" data-mode="empty" aria-pressed="true">★1〜★6 の額縁（空）</button>
+    <button type="button" data-mode="sample" aria-pressed="false">★1〜★6 にシエル</button>
+    <button type="button" data-mode="solo" aria-pressed="false">動きを試す</button>
+  </header>
+  <main id="view"></main>
+  <script src="js/hero_art.js"></script>
+  <script src="js/card.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const C = window.SeikanCard;
+      const art = window.HERO_ART && window.HERO_ART.shiel ? (window.HERO_ART.shiel.illust || window.HERO_ART.shiel.card) : '';
+      const sample = { img: art, name: 'シエル', en: 'CIEL', title: '銀の影' };
+      const view = document.getElementById('view');
+      let soloR = 3;
+      function grid(withArt) {
+        view.innerHTML = '<div class="grid">' + [1, 2, 3, 4, 5, 6].map(r =>
+          `<div class="cell r${r}"><span class="lbl">★${r}</span>${C.html(withArt ? Object.assign({ rarity: r }, sample) : { rarity: r, empty: true })}</div>`).join('') + '</div>';
+        C.bindTilt(view);
+      }
+      function solo() {
+        view.innerHTML = `<div class="solo"><div id="solo-card">${C.html(Object.assign({ rarity: soloR }, sample))}</div>
+          <div class="panel"><h2>レアリティ</h2><div class="row">${[1, 2, 3, 4, 5, 6].map(r => `<button type="button" data-r="${r}" aria-pressed="${r === soloR}">★${r}</button>`).join('')}</div>
+          <p>カードの上でマウスを動かす（スマホは指でなぞる）と、カードが少し傾き、光が反射します。</p>
+          <p>★4 から上は、何もしなくても光がゆっくり流れます。★5・★6 は虹色の反射、★6 は金の光と光の粒が加わります。</p></div></div>`;
+        C.bindTilt(view);
+      }
+      function show(mode) {
+        document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+        if (mode === 'solo') solo(); else grid(mode === 'sample');
+      }
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.mode) show(b.dataset.mode);
+        if (b.dataset.r) { soloR = Number(b.dataset.r); solo(); }
+      });
+      show(location.hash === '#sample' ? 'sample' : location.hash === '#solo' ? 'solo' : 'empty');
+    })();
+  </script>
+</body>
+</html>
