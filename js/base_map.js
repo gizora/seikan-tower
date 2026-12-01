@@ -213,16 +213,22 @@
   }
 
   // ---------- 英雄 ----------
-  function lookOf(id) {
-    if (id.startsWith('demo')) return A.DEMO_LOOKS[Number(id.slice(4)) % A.DEMO_LOOKS.length].look;
-    const def = D.heroById[id];
-    return def && def.look;
+  // 第20版: 英雄の絵は前のモデル（シエルは VRoid の絵、ほかはドット絵）。塔の中と同じ絵
+  const SP = root.Sprites;
+  const HERO_H = 62;                                  // マップでの英雄の高さ
+  const DEMO_IDS = ['gard', 'verna', 'riina', 'seres'];   // 確認用の見本の英雄（戦士・魔導士・弓使い・剣士）
+  const defId = (id) => (id.startsWith('demo') ? DEMO_IDS[Number(id.slice(4)) % DEMO_IDS.length] : id);
+  const urlCache = new WeakMap();
+  function heroUrl(id, pose) {
+    const c = SP.heroCanvasWide(defId(id), pose);
+    let u = urlCache.get(c);
+    if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height }; urlCache.set(c, u); }
+    return u;
   }
   function demoLine(id) { return ['……訓練の時間だ。', '魔力の流れが、きれい。', '風が気持ちいいね。', '今日もみんな無事でありますように。'][Number(id.slice(4)) % 4]; }
   function makeHero(id) {
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
-    const def = D.heroById[id];
-    e.innerHTML = `<g class="ch-flip">${A.chibi(lookOf(id), def ? def.cls : '')}</g><g class="ch-icon"></g><circle class="ch-hit" cx="0" cy="-24" r="22" fill="transparent"/>`;
+    e.innerHTML = `<ellipse class="ch-shadow" cx="0" cy="0" rx="13" ry="4.5" fill="rgba(0,0,0,.3)"/><g class="ch-flip"><image class="ch-img" preserveAspectRatio="none"/></g><g class="ch-icon"></g><rect class="ch-hit" x="-16" y="${-HERO_H + 6}" width="32" height="${HERO_H - 6}" fill="transparent"/>`;
     const n = N.P;
     const h = { id, el: e, x: n[0] + rnd(-60, 60), y: n[1] + rnd(-30, 30), route: [], act: 'wander', dest: null, wait: rnd(0, 2), face: 1, moving: false, arrived: null, iconKey: '', popT: rnd(3, 6), phase: Math.random() * 4 };
     return h;
@@ -292,11 +298,11 @@
     h.iconKey = key;
     const ic = h.el.querySelector('.ch-icon');
     const spec = ICONS[key];
-    ic.innerHTML = spec ? `<g class="ch-pop"><ellipse cx="0" cy="-66" rx="11" ry="10" fill="rgba(20,22,30,.78)" stroke="#fff" stroke-width="1.2"/><path d="M-3,-57 L0,-52 L3,-57 Z" fill="rgba(20,22,30,.78)"/><text x="0" y="-62" text-anchor="middle" font-size="12" font-weight="800" fill="${spec[1]}">${spec[0]}</text></g>` : '';
+    ic.innerHTML = spec ? `<g class="ch-pop"><ellipse cx="0" cy="-74" rx="11" ry="10" fill="rgba(20,22,30,.78)" stroke="#fff" stroke-width="1.2"/><path d="M-3,-65 L0,-60 L3,-65 Z" fill="rgba(20,22,30,.78)"/><text x="0" y="-70" text-anchor="middle" font-size="12" font-weight="800" fill="${spec[1]}">${spec[0]}</text></g>` : '';
   }
   const PROD_TEXT = { farm: '+食料', lumber: '+木材', mine: '+石材' };
   function popup(x, y, text, color) {
-    const e = mk('text', { class: 'bm-popup', x: x.toFixed(0), y: (y - 58).toFixed(0), 'text-anchor': 'middle', fill: color || '#fff8d0' }, layers.fx);
+    const e = mk('text', { class: 'bm-popup', x: x.toFixed(0), y: (y - 70).toFixed(0), 'text-anchor': 'middle', fill: color || '#fff8d0' }, layers.fx);
     e.textContent = text;
     setTimeout(() => e.remove(), 1500);
   }
@@ -329,7 +335,7 @@
       b.t += dt;
       const h = heroes[b.id];
       if (!h || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
-      const p = toScreen(h.x, h.y - 58);
+      const p = toScreen(h.x, h.y - HERO_H - 4);
       b.el.style.transform = `translate(${(p.x - rect.left).toFixed(1)}px, ${(p.y - rect.top).toFixed(1)}px) translate(-50%, -100%)`;
       b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
       b.el.hidden = p.x < rect.left - 40 || p.x > rect.right + 40 || p.y < rect.top || p.y > rect.bottom;
@@ -360,7 +366,7 @@
       if (fallen) { const e = mk('g', { class: 'bm-obj memorial-obj', 'data-y': MEMORIAL.y + 8 }, layers.objs); e.innerHTML = A.memorialArt(MEMORIAL.x, MEMORIAL.y); plotEls.memorial = e; }
     }
     const list = opts.getHeroes().slice();
-    if (demo) A.DEMO_LOOKS.forEach((d, i) => list.push({ id: 'demo' + i, activity: ['train', 'work', 'social', 'wander'][i], work: i === 1 ? 'farm' : null, demo: true }));
+    if (demo) DEMO_IDS.forEach((d, i) => list.push({ id: 'demo' + i, activity: ['train', 'work', 'social', 'wander'][i], work: i === 1 ? 'farm' : null, demo: true }));
     const ids = new Set(list.map(x => x.id));
     for (const id of Object.keys(heroes)) if (!ids.has(id)) { heroes[id].el.remove(); delete heroes[id]; }
     for (const info of list) {
@@ -429,16 +435,36 @@
     }
     if (h.gesture && h.gesture.t > 0) h.gesture.t -= dt;
     if (h.arrived === 'talk') { h.talkT = (h.talkT || 0) - dt; if (h.talkT <= 0) { h.talkT = rnd(4, 7); say(h.id, 'talk'); } }
-    // 見た目
-    const state = h.moving ? 'walk' : (h.gesture && h.gesture.t > 0) ? h.gesture.kind : info.quarrel ? 'quarrel' : h.arrived || 'idle';
-    const cls = { walk: 'walk', wave: 'wave', cheer: 'cheer', quarrel: 'swing', work: 'swing', train: 'swing', sleep: 'sleep', sit: 'sit', eat: 'sit', mourn: 'kneel', talk: 'idle', rest: 'idle' }[state] || 'idle';
-    if (h.cls !== cls) { h.el.setAttribute('class', 'bm-hero bm-obj st-' + cls + (h.selected ? ' sel' : '') + (h.el.classList.contains('bm-arrive') ? ' bm-arrive' : '')); h.cls = cls; }
+    // 見た目（ポーズは前の立体の待機室と同じ）
+    const art = SP.isArt && SP.isArt(defId(h.id));
+    const ap = (name, fallback) => (art ? name : fallback);
+    const ph = h.phase;
+    let pose = 'idle' + (Math.floor(t * 1.6 + ph) % 2);
+    if (h.moving) pose = 'walk' + (Math.floor(t * 8 + ph) % 4);
+    else if (h.gesture && h.gesture.t > 0) pose = h.gesture.kind === 'wave' ? ap('wave' + (Math.floor(t * 4) % 2), 'cast') : ap('cheer', 'cast');
+    else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
+    else if (h.arrived === 'train') pose = Math.floor(t * 2.5 + ph) % 2 ? 'atk1' : 'atk0';
+    else if (h.arrived === 'work') pose = Math.floor(t * 1.8 + ph) % 2 ? 'atk0' : 'idle0';
+    else if (h.arrived === 'sleep') pose = ap('sleep', 'idle1');
+    else if (h.arrived === 'eat') pose = ap(Math.floor(t * 0.9 + ph) % 3 === 0 ? 'eat1' : 'eat0', 'idle0');
+    else if (h.arrived === 'sit') pose = ap('sit', 'idle0');
+    else if (h.arrived === 'mourn') pose = ap('kneel', 'hurt');
+    else if (h.arrived === 'talk') pose = ap(Math.floor(t * 1.3 + ph) % 2 ? 'talk1' : 'talk0', 'idle0');
+    if (h.pose !== pose) {
+      h.pose = pose;
+      const u = heroUrl(h.id, pose);
+      const w = HERO_H * u.w / u.h;
+      const img = h.el.querySelector('.ch-img');
+      img.setAttribute('href', u.url);
+      img.setAttribute('x', (-w / 2).toFixed(1)); img.setAttribute('y', -HERO_H); img.setAttribute('width', w.toFixed(1)); img.setAttribute('height', HERO_H);
+    }
     h.el.classList.toggle('sel', !!h.selected);
     const hidden = h.arrived === 'sleep' && !h.moving;              // 寝るときは宿舎の中へ
     h.el.style.opacity = hidden ? '0.25' : '';
-    h.el.setAttribute('transform', `translate(${h.x.toFixed(1)},${h.y.toFixed(1)}) scale(0.8)`);
+    const shake = info.quarrel ? Math.sin(t * 30) * 1.2 : 0;
+    h.el.setAttribute('transform', `translate(${(h.x + shake).toFixed(1)},${h.y.toFixed(1)})`);
     h.el.__y = h.y;
-    const flip = h.el.firstChild;
+    const flip = h.el.querySelector('.ch-flip');
     const fs = h.face < 0 ? 'scale(-1,1)' : '';
     if (flip.__f !== fs) { flip.setAttribute('transform', fs); flip.__f = fs; }
     const ik = info.quarrel ? 'quarrel' : info.proposal ? 'proposal' : info.injured ? 'injured' : (!h.moving && h.arrived ? h.arrived : '');
@@ -507,7 +533,15 @@
     // テスト用
     camInfo() { return { x: cam.x, y: cam.y, z: cam.z }; },
     debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null })); },
-    screenPos(id) { const h = heroes[id]; return h ? toScreen(h.x, h.y - 24) : null; },
+    /** テスト用: 英雄の画面の位置（隠れていれば、寄ってそこを真ん中に） */
+    screenPos(id) {
+      const h = heroes[id];
+      if (!h) return null;
+      const q = { x: h.x, y: h.y - HERO_H * 0.45 };
+      const sp = toScreen(q.x, q.y), hit = document.elementFromPoint(sp.x, sp.y);
+      if (!hit || !hit.closest || hit.closest('[data-hero]') !== h.el) { cam.z = Math.max(cam.z, 2); cam.x = q.x; cam.y = q.y; applyCam(); }
+      return toScreen(q.x, q.y);
+    },
     /** テスト用: 施設の画面の位置（見えていなければ、そこへ視点を動かす） */
     plotPos(key) {
       const p = key === 'memorial' ? MEMORIAL : key === 'rift' ? { x: N.R[0], y: N.R[1] - 70 } : key === 'plaza' ? A.PLAZA : PLOTS[key];
