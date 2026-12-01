@@ -1,4 +1,6 @@
-/* 星喚の塔 — 空に浮かぶ待機所（第19版）。SVG の2Dマップ。
+/* 星喚の塔 — 空に浮かぶ待機所（第19版。第25版で作者が Gemini で作った絵に）。SVG の2Dマップ。
+   土台は一枚絵（img/base/island.webp・2752×1536。マップの単位 = 絵の 1 ドット）。施設は Lv1〜5 の絵（img/base/fac_<施設>_<Lv>.webp）。
+   畑・製材所・採掘場・時空の隙間・広場・城壁は土台に描かれているので、その範囲をタップできるようにしている。
    前の立体の待機室（room.js）と同じ使い方（Room.mount / refresh / start / stop / say …）。
    英雄は石畳の道をたどって歩き、建っている施設で作業・訓練・休憩をする。 */
 (function (root) {
@@ -7,20 +9,31 @@
   const D = root.GameData;
   const NS = 'http://www.w3.org/2000/svg';
 
-  // ---------- 施設の位置（足もとの中心） ----------
+  const W = 2752, H = 1536;
+  const IMG = 'img/base/';
+  // 施設の絵の大きさ（Lv1〜5 の [幅, 高さ]。tests/cut_facilities.py が作った tests/base_meta.json から）
+  const FAC = {"dorm":[[187,164],[193,187],[240,262],[255,272],[300,321]],"gate":[[165,96],[201,165],[213,224],[210,266],[250,339]],"fusion":[[110,94],[130,144],[185,211],[210,284],[248,370]],"armory":[[176,164],[200,188],[216,217],[236,260],[270,307]],"training":[[155,109],[196,134],[261,179],[287,236],[400,302]],"dock":[[166,153],[217,241],[278,292],[296,429],[380,518]],"alchemy":[[48,50],[70,80],[94,132],[166,203],[232,331]]};   // 錬金場 ×0.8・合成所 ×0.92・武器倉庫 ×0.9 で表示（道や時空の隙間を隠さないように）
+  // 平らな施設（英雄が中に入って歩く）。重なりの順番では地面として扱う
+  const FLAT = { training: 1 };
+  // ---------- 施設の位置（絵の下の真ん中 = 土台の前のふち） ----------
   const PLOTS = {
-    fusion: { x: 270, y: 470 }, mine: { x: 790, y: 380 }, alchemy: { x: 690, y: 610 }, lumber: { x: 205, y: 700 },
-    dorm: { x: 330, y: 880 }, armory: { x: 575, y: 860 }, farm: { x: 215, y: 1070 }, gate: { x: 925, y: 1000 },
-    training: { x: 330, y: 1290 }, dock: { x: 690, y: 1585 },
+    dorm: { x: 1100, y: 610 }, fusion: { x: 1640, y: 662 }, armory: { x: 1356, y: 834 }, alchemy: { x: 1010, y: 1012 },
+    training: { x: 1185, y: 1380 }, gate: { x: 1805, y: 942 }, dock: { x: 1846, y: 1528 },
+    farm: { x: 459, y: 900 }, lumber: { x: 694, y: 690 }, mine: { x: 2083, y: 690 },
   };
-  const MEMORIAL = { x: 470, y: 1185 };
+  // 土台に描かれている物（タップできる範囲: 中心 x, y, 横の半径, 縦の半径）
+  const AREAS = { farm: [459, 854, 245, 170], lumber: [694, 641, 150, 85], mine: [2083, 598, 245, 160], rift: [1485, 246, 160, 130], plaza: [1495, 1004, 170, 95] };
+  const TOWERS = [[555, 502], [320, 598], [897, 577], [1324, 139], [1773, 267], [2307, 598], [1816, 598], [886, 822], [1600, 1110]];
+  const PLAZA = { x: 1495, y: 1004 };
+  const BENCHES = [{ x: 1446, y: 897 }, { x: 1591, y: 897 }, { x: 1308, y: 983 }, { x: 1698, y: 1100 }];
+  const MEMORIAL = { x: 1346, y: 1140 };
   // 道の分かれ目（英雄はここをつないで歩く）
   const N = {
-    P: [610, 1110], A: [560, 935], B: [500, 770], C: [500, 610], R: [500, 345], F: [300, 545], AL: [650, 690], MI: [770, 450],
-    LJ: [330, 775], L: [230, 760], W: [420, 965], DM: [330, 948], FA: [225, 1135], TR: [350, 1215], E: [840, 1045], G: [905, 1005],
-    S: [640, 1440], DK: [690, 1545], M: [470, 1192],
+    R: [1479, 360], C1: [1378, 449], C2: [1215, 625], C3: [1153, 694], DM: [1070, 645], F: [1560, 690], A: [1356, 870], P: [1495, 1060],
+    AL: [1080, 1035], WG: [876, 748], FA: [555, 860], L: [726, 720], G: [1760, 975], ME: [1975, 900], MI: [2050, 760], M: [1346, 1160],
+    TR: [1282, 1228], S: [1581, 1228], DK: [1700, 1440],
   };
-  const EDGES = [['P', 'A'], ['A', 'B'], ['B', 'C'], ['C', 'R'], ['C', 'F'], ['C', 'AL'], ['AL', 'MI'], ['B', 'LJ'], ['LJ', 'L'], ['A', 'W'], ['W', 'DM'], ['W', 'FA'], ['W', 'TR'], ['P', 'E'], ['E', 'G'], ['P', 'S'], ['S', 'DK'], ['P', 'M']];
+  const EDGES = [['R', 'C1'], ['C1', 'C2'], ['C2', 'DM'], ['C2', 'C3'], ['C2', 'F'], ['C2', 'A'], ['C3', 'AL'], ['C3', 'WG'], ['WG', 'FA'], ['WG', 'L'], ['A', 'P'], ['AL', 'P'], ['P', 'G'], ['G', 'ME'], ['ME', 'MI'], ['P', 'M'], ['M', 'TR'], ['P', 'S'], ['S', 'DK']];
   const ADJ = {};
   for (const [a, b] of EDGES) { (ADJ[a] = ADJ[a] || []).push(b); (ADJ[b] = ADJ[b] || []).push(a); }
   const NODE_OF = { fusion: 'F', mine: 'MI', alchemy: 'AL', lumber: 'L', dorm: 'DM', armory: 'A', farm: 'FA', gate: 'G', training: 'TR', dock: 'DK', plaza: 'P', rift: 'R', memorial: 'M' };
@@ -39,14 +52,14 @@
   function nightLevel() { const h = clockHour(); if (h >= 20 || h < 4.5) return 1; if (h >= 18) return (h - 18) / 2; if (h < 6.5) return 1 - (h - 4.5) / 2; return 0; }
 
   // ---------- 視点（viewBox） ----------
-  const cam = { x: A.W / 2, y: 900, z: 1, zGoal: 1 };
+  const cam = { x: 1450, y: H / 2, z: 1, zGoal: 1 };
   const MAXZ = 4;
   function viewSize() {
     const r = container.getBoundingClientRect();
     const a = Math.max(0.2, r.width / Math.max(1, r.height));
-    const fitW = 1040, fitH = 1720;                        // 島全体が入る大きさ
+    const fitW = 2300, fitH = H;                           // 第25版: 横長の絵。縦長の画面では高さいっぱいに映し、横はドラッグで動かす
     let w, h;
-    if (a < fitW / fitH) { w = fitW; h = fitW / a; } else { h = fitH; w = fitH * a; }
+    if (a < fitW / fitH) { h = fitH; w = fitH * a; } else { w = fitW; h = fitW / a; }
     return { w: w / cam.z, h: h / cam.z, a };
   }
   /** 上の表示（物資など）と下のタブにかくれる分（マップの単位） */
@@ -60,9 +73,9 @@
   }
   function clampCam() {
     const v = viewSize(), pd = pads(v);
-    const minX = -20 + v.w / 2, maxX = A.W + 20 - v.w / 2, minY = 40 - pd.top + v.h / 2, maxY = A.H + pd.bot - 60 - v.h / 2;
-    cam.x = minX > maxX ? A.W / 2 : Math.max(minX, Math.min(maxX, cam.x));
-    cam.y = minY > maxY ? (A.H + 60) / 2 : Math.max(minY, Math.min(maxY, cam.y));
+    const minX = v.w / 2, maxX = W - v.w / 2, minY = -pd.top + v.h / 2, maxY = H + pd.bot - v.h / 2;
+    cam.x = minX > maxX ? W / 2 : Math.max(minX, Math.min(maxX, cam.x));
+    cam.y = minY > maxY ? (H + pd.bot - pd.top) / 2 : Math.max(minY, Math.min(maxY, cam.y));
   }
   function applyCam() {
     if (!svg) return;
@@ -159,50 +172,55 @@
   function build() {
     container.innerHTML = '';
     svg = mk('svg', { class: 'bm-svg', role: 'img', 'aria-label': '空に浮かぶ待機所。施設や英雄をタップできる', preserveAspectRatio: 'none' }, container);
-    const pathsD = EDGES.map(([a, b]) => `M${N[a][0]},${N[a][1]} L${N[b][0]},${N[b][1]}`);
-    let html = A.defs();
-    html += `<g class="bm-base">${A.baseArt(pathsD)}</g>`;
-    // 奥の城壁・塔・時空の隙間
-    const segs = A.ISLAND.map((p, i) => [p, A.ISLAND[(i + 1) % A.ISLAND.length]]);
-    const isFront = ([a, b]) => { const len = Math.hypot(b[0] - a[0], b[1] - a[1]); return -(b[0] - a[0]) / len > 0.35; };
-    let back = '', front = '';
-    for (const sg of segs) { const s = `<g class="wall" data-key="fort">${A.wallSeg(sg[0], sg[1], 56, isFront(sg))}</g>`; if (isFront(sg)) front += s; else back += s; }
-    for (const [x, y, r, h, cone] of A.TOWERS) { const s = A.towerArt(x, y, r, h, cone); if (y > 1250) front += s; else back += s; }
-    html += `<g class="bm-back">${back}${A.riftArt()}</g>`;
-    html += `<g class="bm-plaza">${A.plazaArt()}${A.BENCHES.map(b => A.bench(b.x, b.y)).join('')}</g>`;
+    let html = `<image class="bm-island" href="${IMG}island.webp" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none"/>`;
+    // 土台に描かれている物をタップできるように（見えない範囲）
+    html += '<g class="bm-areas">' + Object.entries(AREAS).map(([k, [x, y, rx, ry]]) => `<ellipse class="bm-area" data-key="${k}" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="transparent"><title>${k === 'rift' ? '時空の隙間' : k === 'plaza' ? '広場' : (D.BUILDINGS[k] || {}).name || ''}</title></ellipse>`).join('')
+      + TOWERS.map(([x, y]) => `<ellipse class="bm-area" data-key="fort" cx="${x}" cy="${y}" rx="48" ry="80" fill="transparent"><title>城壁と見張り塔</title></ellipse>`).join('') + '</g>';
     html += '<g class="bm-objs"></g>';
-    html += `<g class="bm-front">${front}${A.gatehouseArt()}</g>`;
-    html += `<g class="bm-sea">${A.seaArt()}</g>`;
-    html += `<rect class="bm-night" x="-200" y="-200" width="${A.W + 400}" height="${A.H + 400}" fill="#0b1640" opacity="0" pointer-events="none"/>`;
+    html += `<rect class="bm-night" x="-200" y="-200" width="${W + 400}" height="${H + 400}" fill="#0b1640" opacity="0" pointer-events="none"/>`;
     html += '<g class="bm-fx"></g>';
     svg.innerHTML = html;
     layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night') };
-    // 噴水
-    const fo = mk('g', { 'data-y': A.PLAZA.y + 8, class: 'bm-obj' }, layers.objs);
-    fo.innerHTML = A.fountainArt();
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
       const p = PLOTS[key];
-      const e = mk('g', { class: 'bm-plot bm-obj', 'data-key': key, transform: `translate(${p.x},${p.y})`, 'data-y': p.y + (A.SIZE[key] ? A.SIZE[key][1] / 2 : 0) }, layers.objs);
+      const fh = FAC[key] ? FAC[key][4][1] : 0;
+      const e = mk('g', { class: 'bm-plot bm-obj', 'data-key': key, transform: `translate(${p.x},${p.y})`, 'data-y': FLAT[key] ? p.y - fh : p.y }, layers.objs);
       plotEls[key] = e;
     }
-    plotEls.plaza = svg.querySelector('.bm-plaza');
+    plotEls.plaza = svg.querySelector('.bm-area[data-key=plaza]');
+    plotEls.rift = svg.querySelector('.bm-area[data-key=rift]');
     bubbleLayer = document.createElement('div');
     bubbleLayer.className = 'bubble-layer';
     container.appendChild(bubbleLayer);
     bindInput();
     applyCam();
   }
+  /** まだ建てていない場所の印（点線の輪と立て札） */
+  function lotArt(key) {
+    const big = key === 'farm' || key === 'mine' || key === 'training';
+    const rx = big ? 150 : 105, ry = big ? 70 : 48;
+    return `<ellipse cx="0" cy="${-ry}" rx="${rx}" ry="${ry}" fill="rgba(255,250,230,.16)" stroke="#fff6d8" stroke-width="4" stroke-dasharray="16 10" class="bm-pulse"/>`
+      + `<g transform="translate(0,${-ry})"><rect x="-5" y="-62" width="10" height="62" fill="#6a4626"/><rect x="-66" y="-100" width="132" height="42" rx="6" fill="#e2c084" stroke="#5a3c1c" stroke-width="4"/>`
+      + `<text x="0" y="-70" text-anchor="middle" font-size="25" font-weight="700" fill="#3a2410">建設予定地</text></g>`;
+  }
   function drawPlot(key, lv, fx) {
     const e = plotEls[key];
-    if (!e || !A.ART[key]) return;
-    e.innerHTML = A.ART[key](lv) + `<title>${(D.BUILDINGS[key] || {}).name || ''} ${lv ? 'Lv' + lv : '未建設'}</title>`;
+    if (!e) return;
+    const name = (D.BUILDINGS[key] || {}).name || '';
+    let art = '';
+    if (lv > 0 && FAC[key]) {
+      const n = Math.min(5, lv), [w, h] = FAC[key][n - 1];
+      art = `<image class="bm-fac" href="${IMG}fac_${key}_${n}.webp" x="${-w / 2}" y="${-h}" width="${w}" height="${h}"/>`;
+    } else if (lv === 0) art = lotArt(key);
+    e.innerHTML = art + `<title>${name} ${lv ? 'Lv' + lv : '未建設'}</title>`;
     e.classList.toggle('lv0', lv === 0);
     if (fx) buildFx(key, lv);
   }
   function buildFx(key, lv) {
     const p = PLOTS[key];
-    const gfx = mk('g', { class: 'bm-build', transform: `translate(${p.x},${p.y})` }, layers.fx);
+    const fh = FAC[key] ? FAC[key][Math.max(0, Math.min(5, lv) - 1)][1] : 120;
+    const gfx = mk('g', { class: 'bm-build', transform: `translate(${p.x},${p.y - fh * 0.25}) scale(1.6)` }, layers.fx);
     let s = '<ellipse class="bm-ring1" cx="0" cy="0" rx="90" ry="45" fill="none" stroke="#fff3c0" stroke-width="5"/>';
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; s += `<circle class="bm-dust" cx="${Math.cos(a) * 60}" cy="${Math.sin(a) * 26}" r="${10 + (i % 3) * 3}" fill="rgba(230,220,200,.85)" style="--dx:${Math.cos(a) * 30}px;--dy:${Math.sin(a) * 14 - 10}px"/>`; }
     for (let i = 0; i < 10; i++) s += `<g transform="translate(${rnd(-80, 80).toFixed(0)},${rnd(-110, 0).toFixed(0)})"><path class="bm-spark" d="M0,-6 L2,0 L0,6 L-2,0 Z" fill="#ffe27a" style="animation-delay:${(i * 0.06).toFixed(2)}s"/></g>`;
@@ -215,7 +233,7 @@
   // ---------- 英雄 ----------
   // 第20版: 英雄の絵は前のモデル（シエルは VRoid の絵、ほかはドット絵）。塔の中と同じ絵
   const SP = root.Sprites;
-  const HERO_H = 62;                                  // マップでの英雄の高さ
+  const HERO_H = 74;                                  // マップでの英雄の高さ（第25版: 絵の大きさに合わせて）
   const DEMO_IDS = ['gard', 'verna', 'riina', 'seres'];   // 確認用の見本の英雄（戦士・魔導士・弓使い・剣士）
   const defId = (id) => (id.startsWith('demo') ? DEMO_IDS[Number(id.slice(4)) % DEMO_IDS.length] : id);
   const urlCache = new WeakMap();
@@ -250,21 +268,21 @@
     const r = routine();
     const P = PLOTS;
     if (r === 'sleep' || info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: info.injured ? 'sit' : 'sleep', node: 'DM' };
-    if (r === 'meal') { const b = A.BENCHES[me % A.BENCHES.length]; return { x: b.x + (me >= 4 ? 10 : 0), y: b.y - 2, act: 'eat', node: 'P' }; }
+    if (r === 'meal') { const b = BENCHES[me % BENCHES.length]; return { x: b.x + (me >= 4 ? 10 : 0), y: b.y - 2, act: 'eat', node: 'P' }; }
     if (info.activity === 'social') {
       const mate = ids.find(id => id !== h.id && heroes[id].info && heroes[id].info.activity === 'social' && (!heroes[id].partner || heroes[id].partner === h.id));
       if (mate) { h.partner = mate; heroes[mate].partner = h.id; const o = heroes[mate]; const ox = o.tx != null ? o.tx : o.x, oy = o.ty != null ? o.ty : o.y; return { x: ox + 26, y: oy + 4, act: 'talk', node: 'P' }; }
-      const b = A.BENCHES[(me + 1) % A.BENCHES.length];
+      const b = BENCHES[(me + 1) % BENCHES.length];
       return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' };
     }
     if (info.activity === 'work' && info.work && built(info.work)) {
       const w = P[info.work];
-      if (info.work === 'farm') return { x: w.x + rnd(-60, 60), y: w.y + rnd(-30, 40), act: 'work', node: 'FA' };
-      if (info.work === 'lumber') return { x: w.x + rnd(-40, 30), y: w.y + rnd(20, 40), act: 'work', node: 'L' };
-      if (info.work === 'mine') return { x: w.x + rnd(-40, 30), y: w.y + rnd(24, 44), act: 'work', node: 'MI' };
+      if (info.work === 'farm') return { x: w.x + rnd(-170, 150), y: w.y + rnd(-120, 30), act: 'work', node: 'FA' };
+      if (info.work === 'lumber') return { x: w.x + rnd(-90, 80), y: w.y + rnd(-20, 30), act: 'work', node: 'L' };
+      if (info.work === 'mine') return { x: w.x + rnd(-150, 120), y: w.y + rnd(-60, 20), act: 'work', node: 'MI' };
     }
-    if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-90, 60), y: P.training.y + rnd(-30, 40), act: 'train', node: 'TR' };
-    if (info.activity === 'rest') { if (chance(0.5)) { const b = A.BENCHES[(me + 2) % A.BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
+    if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-130, 130), y: P.training.y - rnd(70, 190), act: 'train', node: 'TR' };
+    if (info.activity === 'rest') { if (chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
     // ふだん: 建っている施設をのぞいて回る
     const opts2 = [['plaza', 3]];
     for (const k of ['armory', 'alchemy', 'fusion', 'dock', 'gate', 'training', 'farm', 'lumber', 'mine', 'dorm']) if (built(k)) opts2.push([k, 1]);
@@ -274,11 +292,11 @@
     let pick = Math.random() * tot, key = 'plaza';
     for (const [k, w] of opts2) { pick -= w; if (pick <= 0) { key = k; break; } }
     const nd = N[NODE_OF[key]];
-    if (key === 'plaza') { const a = rnd(0, Math.PI * 2); return { x: A.PLAZA.x + Math.cos(a) * rnd(55, 95), y: A.PLAZA.y + Math.sin(a) * rnd(32, 55), act: 'plaza', node: 'P' }; }
+    if (key === 'plaza') { const a = rnd(0, Math.PI * 2); return { x: PLAZA.x + Math.cos(a) * rnd(90, 150), y: PLAZA.y + 10 + Math.sin(a) * rnd(50, 80), act: 'plaza', node: 'P' }; }
     if (key === 'memorial') return { x: MEMORIAL.x, y: MEMORIAL.y + 12, act: 'mourn', node: 'M' };
-    if (key === 'gate') return { x: PLOTS.gate.x + rnd(-40, 30), y: PLOTS.gate.y - rnd(4, 22), act: 'visit-gate', node: 'G' };
-    if (key === 'dock') return { x: PLOTS.dock.x + rnd(-60, 40), y: PLOTS.dock.y - 34, act: 'visit-dock', node: 'DK' };
-    if (key === 'training') return { x: PLOTS.training.x + rnd(-90, 60), y: PLOTS.training.y + rnd(-30, 40), act: 'train', node: 'TR' };
+    if (key === 'gate') return { x: N.G[0] + rnd(-40, 30), y: N.G[1] + rnd(0, 20), act: 'visit-gate', node: 'G' };
+    if (key === 'dock') return { x: N.DK[0] + rnd(-50, 40), y: N.DK[1] + rnd(-10, 10), act: 'visit-dock', node: 'DK' };
+    if (key === 'training') return { x: PLOTS.training.x + rnd(-130, 130), y: PLOTS.training.y - rnd(70, 190), act: 'train', node: 'TR' };
     if (key === 'farm' || key === 'lumber' || key === 'mine') return Object.assign(spotFor(h, { activity: 'work', work: key }), {});
     return { x: nd[0] + rnd(-36, 36), y: nd[1] + rnd(-4, 8), act: 'visit-' + key, node: NODE_OF[key] };
   }
@@ -363,7 +381,7 @@
       fallenShown = fallen;
       const old = layers.objs.querySelector('.memorial-obj');
       if (old) old.remove();
-      if (fallen) { const e = mk('g', { class: 'bm-obj memorial-obj', 'data-y': MEMORIAL.y + 8 }, layers.objs); e.innerHTML = A.memorialArt(MEMORIAL.x, MEMORIAL.y); plotEls.memorial = e; }
+      if (fallen) { const e = mk('g', { class: 'bm-obj memorial-obj', 'data-y': MEMORIAL.y + 8 }, layers.objs); e.innerHTML = `<g transform="translate(${MEMORIAL.x},${MEMORIAL.y}) scale(1.3) translate(${-MEMORIAL.x},${-MEMORIAL.y})">${A.memorialArt(MEMORIAL.x, MEMORIAL.y)}</g>`; plotEls.memorial = e; }
     }
     const list = opts.getHeroes().slice();
     if (demo) DEMO_IDS.forEach((d, i) => list.push({ id: 'demo' + i, activity: ['train', 'work', 'social', 'wander'][i], work: i === 1 ? 'farm' : null, demo: true }));
@@ -372,7 +390,7 @@
     for (const info of list) {
       if (!heroes[info.id]) {
         heroes[info.id] = makeHero(info.id);
-        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = PLOTS.gate.x - 10; h.y = PLOTS.gate.y - 14; h.el.classList.add('bm-arrive'); h.wait = 1.2; }   // 召喚所に現れる
+        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = N.G[0]; h.y = N.G[1]; h.el.classList.add('bm-arrive'); h.wait = 1.2; }   // 召喚所に現れる
       }
       const h = heroes[info.id];
       h.info = info;
@@ -417,7 +435,7 @@
     if (h.route.length) {
       const p = h.route[0];
       const dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
-      const speed = 46;
+      const speed = 80;
       if (d < 2) { h.route.shift(); if (!h.route.length) arrive(h, info); }
       else { const s = Math.min(d, speed * dt); h.x += dx / d * s; h.y += dy / d * s; h.moving = true; h.arrived = null; if (Math.abs(dx) > 0.5) h.face = dx >= 0 ? 1 : -1; }
     }
@@ -523,7 +541,7 @@
     clearSelection() { for (const h of Object.values(heroes)) h.selected = false; },
     zoom(f) { zoomAt(1 / f); },          // f < 1 で寄る（前の立体の画面と同じ向き）
     rotate() { /* 回さない */ },
-    resetView() { cam.z = 1; cam.x = A.W / 2; const v = viewSize(); cam.y = 40 - pads(v).top + v.h / 2; applyCam(); },
+    resetView() { cam.z = 1; const v = viewSize(); cam.x = v.w > 1600 ? 1240 : 1450; cam.y = -pads(v).top + v.h / 2; applyCam(); },
     follow(id) { const h = heroes[id]; if (h) { cam.z = Math.max(cam.z, 2.2); cam.x = h.x; cam.y = h.y - 20; applyCam(); } },
     focus(key) { const p = PLOTS[key]; if (p) { cam.z = Math.max(cam.z, 2); cam.x = p.x; cam.y = p.y - 30; applyCam(); } },
     /** 確認用: 全施設を同じレベルで見る（保存はしない。null で元に戻す） */
@@ -544,16 +562,18 @@
     },
     /** テスト用: 施設の画面の位置（見えていなければ、そこへ視点を動かす） */
     plotPos(key) {
-      const p = key === 'memorial' ? MEMORIAL : key === 'rift' ? { x: N.R[0], y: N.R[1] - 70 } : key === 'plaza' ? A.PLAZA : PLOTS[key];
+      const ar = AREAS[key];
+      const p = key === 'memorial' ? MEMORIAL : ar && (key === 'rift' || key === 'plaza' || (levels[key] || 0) > 0) ? { x: ar[0], y: ar[1] } : PLOTS[key];
       if (!p) return null;
-      const q = { x: p.x, y: p.y - (key === 'dock' ? 34 : 20) };
+      const fh = FAC[key] && (levels[key] || 0) > 0 ? FAC[key][Math.min(5, levels[key]) - 1][1] : 0;
+      const q = { x: p.x, y: p.y - (key === 'memorial' ? 30 : fh ? fh * 0.45 : ar ? 0 : 60) };
       const r = container.getBoundingClientRect(), sp = toScreen(q.x, q.y);
       const hit = document.elementFromPoint(sp.x, sp.y);
       if (!hit || !svg.contains(hit) || sp.y > r.bottom - r.height * 0.2 || sp.x < r.left + 20 || sp.x > r.right - 60) { cam.z = Math.max(cam.z, 2); cam.x = q.x; cam.y = q.y; applyCam(); }   // 上の表示などに隠れていれば、寄ってそこを真ん中に
       return toScreen(q.x, q.y);
     },
     levels() { return Object.assign({}, levels); },
-    PLOTS,
+    PLOTS, N, EDGES, AREAS,
   };
   root.Room = Room;
 })(window);
