@@ -491,6 +491,26 @@
     const p = rec.mesh.position;
     return addFx(name, p.x, p.y + (dy == null ? rec.h * 0.5 : dy), p.z + 0.05, scale);
   }
+  // 第22版: 斬撃は vfx.lab で作ったスプライトシート（SlashFX）。✦ボタンで「前のエフェクト」にも戻せる
+  const BLADES = { sword: 1, greatsword: 1, axe: 1, fork: 1, daggers: 1 };
+  function sheetStyle() { return root.SlashFX && W3.sheetBillboard ? root.SlashFX.style() : 'old'; }
+  function sheetAt(key, x, y, z, flip) {
+    if (fxList.length > 14) return null;
+    const f = W3.sheetBillboard(key, sheetStyle(), { flip });
+    if (!f) return null;
+    f.mesh.position.set(x, y, z);
+    world.scene.add(f.mesh);
+    fxList.push(f);
+    return f;
+  }
+  function slashFx(key, id, oldName, oldScale, from) {
+    const rec = units[id];
+    if (sheetStyle() === 'old' || !rec) return fxAtUnit(oldName, id, null, oldScale);
+    const src = from != null ? units[from] : null;
+    const flip = src ? src.mesh.position.x > rec.mesh.position.x : Math.random() < 0.5;
+    const p = rec.mesh.position;
+    return sheetAt(key, p.x, p.y + rec.h * 0.5, p.z + 0.05, flip) || fxAtUnit(oldName, id, null, oldScale);
+  }
   function number(id, text, cls) {
     const rec = units[id];
     if (!rec || !layer) return;
@@ -515,9 +535,14 @@
         const from = units[e.from];
         if (from && e.from !== e.to) from.atkT = 0.4;
         number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : '');
-        if (e.kind === 'attack' || e.kind === 'counter') fxAtUnit(e.crit ? 'impacts/crit-hit' : 'impacts/hit-spark', e.to, null, 1 / 30);
+        if (e.kind === 'attack' || e.kind === 'counter') {
+          const blade = from && from.u.side === 'hero' && BLADES[from.u.weapon];
+          if (e.crit) slashFx('slash_crit', e.to, 'impacts/crit-hit', 1 / 30, e.from);
+          else if (blade) slashFx('slash_normal', e.to, 'impacts/hit-spark', 1 / 30, e.from);
+          else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 30);
+        }
         else if (e.kind === 'shot') fxAtUnit('impacts/hit-spark', e.to, null, 1 / 32);
-        else if (e.kind === 'betray') fxAtUnit('melee/heavy-cleave', e.to, null, 1 / 24);
+        else if (e.kind === 'betray') slashFx('slash_betray', e.to, 'melee/heavy-cleave', 1 / 24, e.from);
         break;
       }
       case 'skill': {
@@ -528,7 +553,9 @@
         const fxName = e.enemy ? (e.skill === 'aoe' ? 'shadow/curse' : 'impacts/blunt-hit')
           : e.skill === 'aoe' ? 'explosions/small-explosion' : e.skill === 'heal_all' ? 'holy/heal-aoe' : e.skill === 'taunt' ? 'holy/divine-shield'
           : e.skill === 'multi' ? 'melee/dagger-flurry' : 'melee/sword-slash';
-        addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
+        const sheet = !e.enemy && sheetStyle() !== 'old' ? (fxName === 'melee/sword-slash' ? 'slash_skill' : fxName === 'melee/dagger-flurry' ? 'slash_multi' : null) : null;
+        if (!(sheet && sheetAt(sheet, p.x, y + 0.9, p.z + 0.1, from ? from.mesh.position.x > p.x : false)))
+          addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
         if (from && from.u.side === 'hero') showSkillName(from, e.name);
         break;
       }
@@ -727,6 +754,7 @@
   const Field = {
     mount(el, options) {
       opts = options || {};
+      if (root.SlashFX && root.SlashFX.style() !== 'old') root.SlashFX.preload();
       if (world && container === el) return;
       container = el;
       world = W3.createWorld(el, { dist: 13, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 34, bounds: 30, shadowSize: 16, bloom: 0.35, pixel: false, tilt: false, autoPitch: [0.98, 0.62], keepFollow: true, followResume: 3000, onTap });

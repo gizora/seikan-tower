@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星喚の塔 — 斬撃エフェクトの見比べ</title>
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: #e8ebf2; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      background: radial-gradient(ellipse at 50% 20%, #2e3442, #181b23 70%, #101218); }
+    header { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 10px 12px; background: rgba(12, 14, 20, .86); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(205, 216, 232, .2); }
+    h1 { margin: 0; font: 700 16px "Yu Mincho", serif; letter-spacing: .16em; }
+    .seg { display: flex; gap: 4px; align-items: center; font-size: 12px; color: #aab3c4; }
+    button { padding: 7px 12px; border: 1px solid rgba(205, 216, 232, .4); border-radius: 3px; background: rgba(255, 255, 255, .05); color: #eef2f8; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+    button[aria-pressed="true"] { background: linear-gradient(180deg, #e2ecfa, #9fb0c8); color: #0a0d14; border-color: #fff; }
+    @media (hover: hover) { button:hover { border-color: #fff; } }
+    button:focus-visible, a:focus-visible { outline: 2px solid #9fd2ff; outline-offset: 2px; }
+    main { max-width: 1060px; margin: 0 auto; padding: 14px 10px 40px; }
+    .lead { margin: 4px 0 14px; font-size: 13px; line-height: 1.7; color: #b8bfcc; text-align: center; }
+    .lead a { color: #9fd2ff; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .colh { text-align: center; font: 700 14px "Yu Mincho", serif; letter-spacing: .1em; padding: 6px 0 2px; }
+    .colh small { display: block; font: 400 11px system-ui, sans-serif; color: #96a0b4; letter-spacing: 0; }
+    .rowh { grid-column: 1 / -1; margin: 14px 0 0; padding: 6px 10px; font: 700 15px "Yu Mincho", serif; letter-spacing: .12em; border-left: 3px solid #b8c8e0; background: linear-gradient(90deg, rgba(255, 255, 255, .06), transparent); }
+    .rowh span { margin-left: 8px; font: 400 12px system-ui, sans-serif; color: #96a0b4; letter-spacing: 0; }
+    canvas { display: block; width: 100%; aspect-ratio: 4 / 3; border: 1px solid rgba(205, 216, 232, .18); border-radius: 3px; background: #000; }
+    footer { margin-top: 24px; font-size: 12px; color: #8a93a6; text-align: center; line-height: 1.7; }
+    footer a { color: #9fd2ff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>斬撃エフェクトの見比べ</h1>
+    <div class="seg" role="group" aria-label="背景">背景
+      <button type="button" data-bg="meadow" aria-pressed="true">草原</button>
+      <button type="button" data-bg="tower" aria-pressed="false">塔の中</button>
+      <button type="button" data-bg="black" aria-pressed="false">黒</button>
+    </div>
+    <div class="seg" role="group" aria-label="速さ">速さ
+      <button type="button" data-speed="1" aria-pressed="true">ふつう</button>
+      <button type="button" data-speed="0.25" aria-pressed="false">ゆっくり</button>
+    </div>
+  </header>
+  <main>
+    <p class="lead">左が今までのエフェクト、真ん中と右が vfx.lab で作った新しい斬撃です。3つは同じ時間に、同じ大きさの比率で再生しています。<br>
+      ゲームの中では、塔の戦闘画面の右下にある <b>✦</b> ボタンで「なめらか → ドット → 前のエフェクト」と切り替えられます。<a href="./">ゲームを開く</a></p>
+    <div class="grid" id="grid"></div>
+    <footer>新しい斬撃は <a href="https://github.com/spellbound-labs/vfx.lab" rel="noopener">vfx.lab</a>（MIT License, © 2026 Spellbound Labs）の「Crescent Slash」「Triple Slash」を元に、色を変えて焼いたものです。<br>
+      今までのエフェクトは <a href="https://github.com/patch-gg/pixelfx" rel="noopener">pixelfx</a>（MIT License）です。</footer>
+  </main>
+  <script src="js/lib/pixelfx.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/sprites.js"></script>
+  <script src="js/slashfx.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const P = window.PixelFX, SF = window.SlashFX;
+      // 場面: 前のエフェクト（pixelfx の名前と、ゲームでの縮尺）と新しい斬撃
+      const ROWS = [
+        { title: '通常攻撃', note: '剣・大剣・斧・フォーク・短剣を持った英雄', old: 'impacts/hit-spark', oldScale: 1 / 30, sheet: 'slash_normal' },
+        { title: '技「斬撃」', note: '剣の技', old: 'melee/sword-slash', oldScale: 1 / 22, sheet: 'slash_skill' },
+        { title: '会心の一撃', note: '', old: 'impacts/crit-hit', oldScale: 1 / 30, sheet: 'slash_crit' },
+        { title: '技「連撃」', note: '短剣の技', old: 'melee/dagger-flurry', oldScale: 1 / 22, sheet: 'slash_multi' },
+        { title: '裏切り', note: '仲の悪い英雄が仲間を斬る', old: 'melee/heavy-cleave', oldScale: 1 / 24, sheet: 'slash_betray' },
+      ];
+      const COLS = [
+        { key: 'old', name: '今まで', sub: 'pixelfx' },
+        { key: 'smooth', name: '新・なめらか', sub: 'vfx.lab' },
+        { key: 'dot', name: '新・ドット', sub: 'vfx.lab をドットに' },
+      ];
+      const VIEW_W = 7.5;          // キャンバスの幅に映る広さ（ゲームの単位）
+      const ENEMY_H = 1.5;         // 的の高さ
+      let bg = 'meadow', speed = 1;
+      const grid = document.getElementById('grid');
+      grid.innerHTML = COLS.map(c => `<div class="colh">${c.name}<small>${c.sub}</small></div>`).join('') +
+        ROWS.map((r, i) => `<h2 class="rowh">${r.title}${r.note ? `<span>${r.note}</span>` : ''}</h2>` +
+          COLS.map(c => `<canvas data-row="${i}" data-col="${c.key}" role="img" aria-label="${r.title}・${c.name}"></canvas>`).join('')).join('');
+      const cells = [...grid.querySelectorAll('canvas')].map(cv => ({ cv, row: ROWS[+cv.dataset.row], col: cv.dataset.col, ctx: cv.getContext('2d') }));
+      SF.preload('smooth'); SF.preload('dot');
+
+      // 的（ゴブリンのドット絵）
+      const enemy = window.Sprites && Sprites.enemyCanvas ? Sprites.enemyCanvas('goblin') : null;
+      // 背景
+      const bgCache = {};
+      function background(w, h) {
+        const k = bg + w + 'x' + h;
+        if (bgCache[k]) return bgCache[k];
+        const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+        if (bg === 'black') { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); }
+        else {
+          const meadow = bg === 'meadow';
+          const sky = g.createLinearGradient(0, 0, 0, h);
+          sky.addColorStop(0, meadow ? '#6f9a5a' : '#1c1f2a'); sky.addColorStop(1, meadow ? '#4f7a3c' : '#2a2d38');
+          g.fillStyle = sky; g.fillRect(0, 0, w, h);
+          let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+          const px = Math.max(2, Math.round(w / 120));
+          for (let i = 0; i < 260; i++) {
+            const x = Math.floor(rnd() * w / px) * px, y = Math.floor(rnd() * h / px) * px;
+            g.fillStyle = meadow ? (rnd() < .5 ? '#82ad62' : '#3f6630') : (rnd() < .5 ? '#353946' : '#191b24');
+            g.fillRect(x, y, px * (1 + Math.floor(rnd() * 3)), px);
+          }
+          if (!meadow) { g.strokeStyle = 'rgba(0,0,0,.35)'; g.lineWidth = px / 2; for (let y = 0; y < h; y += px * 12) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y + px * 3); g.stroke(); } }
+        }
+        bgCache[k] = c; return c;
+      }
+      // 前のエフェクト（pixelfx）を1つ動かす
+      function oldFx(name) {
+        const mod = P.fx[name], meta = mod.meta, size = meta.size, origin = meta.origin || [size[0] / 2, size[1] / 2];
+        const fx = P.core.createFx(mod, { x: origin[0], y: origin[1], seed: 7 });
+        const frame = P.core.createFrame(size[0], size[1]);
+        const c = document.createElement('canvas'); c.width = size[0]; c.height = size[1];
+        const g = c.getContext('2d'), img = g.createImageData(size[0], size[1]);
+        return { meta, size, origin, fx, c, draw() { P.core.clearFrame(frame); fx.draw(frame, 'back'); fx.draw(frame, 'front'); img.data.fill(0); P.core.composite(frame, img.data, null); g.putImageData(img, 0, 0); } };
+      }
+      function rowPeriod(r) { const a = P.fx[r.old].meta.duration || 1, b = SF.info(r.sheet, 'smooth').dur; return Math.max(a, b) + 0.55; }
+
+      let t = 0, last = performance.now();
+      function tick(now) {
+        const dt = Math.min(0.05, (now - last) / 1000) * speed; last = now; t += dt;
+        for (const cell of cells) {
+          const { cv, ctx, row, col } = cell;
+          const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(w * 3 / 4);
+          if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+          const ppu = w / VIEW_W, feetY = h * 0.84, ax = w * 0.5, ay = feetY - ENEMY_H * 0.5 * ppu;
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(background(w, h), 0, 0);
+          // 影と的
+          ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(ax, feetY, ppu * 0.55, ppu * 0.16, 0, 0, Math.PI * 2); ctx.fill();
+          if (enemy) { const eh = ENEMY_H * ppu, ew = eh * enemy.width / enemy.height; ctx.drawImage(enemy, ax - ew / 2, feetY - eh, ew, eh); }
+          const per = rowPeriod(row), lt = t % per;
+          if (cell.lt == null || lt < cell.lt) cell.state = null;      // くり返しの頭で作り直す
+          cell.lt = lt;
+          if (col === 'old') {
+            if (!cell.state) cell.state = oldFx(row.old);
+            const s = cell.state;
+            s.fx.update(dt); s.draw();
+            const k = row.oldScale * ppu;
+            ctx.drawImage(s.c, ax - s.origin[0] * k, ay - s.origin[1] * k, s.size[0] * k, s.size[1] * k);
+          } else {
+            SF.draw(ctx, row.sheet, col, lt, ax, ay, SF.WORLD_W[row.sheet] * ppu);
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+
+      document.addEventListener('click', (e) => {
+        const b = e.target.closest('button');
+        if (!b) return;
+        if (b.dataset.bg) { bg = b.dataset.bg; document.querySelectorAll('[data-bg]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+        if (b.dataset.speed) { speed = Number(b.dataset.speed); document.querySelectorAll('[data-speed]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }
+      });
+      window.__fxPreview = { cells, ROWS, setTime(v) { t = v; for (const c of cells) { c.state = null; c.lt = null; } }, setSpeed(v) { speed = v; } };
+    })();
+  </script>
+</body>
+</html>

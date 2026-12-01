@@ -1269,6 +1269,8 @@
       case 'start-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(Number(el.dataset.floor)); break;
       case 'pull': doPull(Number(el.dataset.n)); break;
       case 'sound': window.Sound.setMuted(!window.Sound.muted); syncSoundBtn(); if (!window.Sound.muted) window.Sound.play('coin'); toast(window.Sound.muted ? '音を消しました' : '音を出します'); break;
+      // 第22版: 斬撃の見た目（新しい斬撃なめらか → ドット → 前のエフェクト）
+      case 'fx-style': { const SF = window.SlashFX; if (!SF) break; const s = SF.nextStyle(); if (s !== 'old') SF.preload(s); el.dataset.style = s; toast('斬撃: ' + SF.LABEL[s]); break; }
       // 第19版: 確認用（URL に ?debug を付けたときだけ出る）
       case 'dbg-res': { const cap = Game.resCap(); for (const k of D.RES_KEYS) S().res[k] = cap; S().gold += 100000; S().gems += 3000; Game.save(); refreshHome(); toast('物資を補充しました（確認用）'); break; }
       case 'dbg-lv': { const v = el.dataset.lv === 'off' ? null : Number(el.dataset.lv); Room.previewLevels(v); toast(v == null ? '実際のレベルに戻しました' : `全施設を Lv${v} で表示中（見るだけ・保存しない）`); break; }

@@ -457,6 +457,58 @@
     };
   }
 
+  // 第22版: 斬撃のスプライトシート（SlashFX）を板に貼って再生する。光を足し合わせて（加算合成）重ねる
+  const sheetTex = {};
+  function sheetTexture(key, variant) {
+    const SF = root.SlashFX, f = SF.file(key, variant);
+    if (sheetTex[f]) return sheetTex[f];
+    const im = SF.image(key, variant);
+    const tex = new THREE.Texture(im);
+    const near = variant === 'dot';
+    tex.magFilter = near ? THREE.NearestFilter : THREE.LinearFilter;
+    tex.minFilter = near ? THREE.NearestFilter : THREE.LinearFilter;
+    tex.generateMipmaps = false;
+    const up = () => { tex.needsUpdate = true; };
+    if (im.complete && im.naturalWidth) up(); else im.addEventListener('load', up, { once: true });
+    sheetTex[f] = tex;
+    return tex;
+  }
+  function sheetBillboard(key, variant, o) {
+    o = o || {};
+    const SF = root.SlashFX, i = SF && SF.info(key, variant);
+    if (!i) return null;
+    const tex = sheetTexture(key, variant);
+    const W = (o.worldW || i.worldW), H = W * i.fh / i.fw;
+    const geo = new THREE.PlaneGeometry(W, H);
+    geo.translate((0.5 - i.ax / i.fw) * W, (i.ay / i.fh - 0.5) * H + i.lift * W / i.worldW, 0);     // 当たる点を原点に（少し上へ）
+    const iw = i.cols * i.fw, ih = Math.ceil(i.frames / i.cols) * i.fh, uv = geo.attributes.uv;
+    const setFrame = (f) => {
+      const c = f % i.cols, r = Math.floor(f / i.cols);
+      const u0 = c * i.fw / iw, u1 = (c + 1) * i.fw / iw, v1 = 1 - r * i.fh / ih, v0 = 1 - (r + 1) * i.fh / ih;
+      uv.setXY(0, u0, v1); uv.setXY(1, u1, v1); uv.setXY(2, u0, v0); uv.setXY(3, u1, v0); uv.needsUpdate = true;
+    };
+    setFrame(0);
+    const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, opacity: SF.GAME_GAIN || 1 });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.renderOrder = 6;
+    mesh.userData.billboard = true;
+    mesh.layers.set(CRISP);
+    if (o.flip) mesh.scale.x = -1;
+    let t = 0, cur = 0, fin = false;
+    return {
+      mesh, loop: false, sheet: key,
+      update(dt) {
+        if (fin) return;
+        t += dt;
+        const f = Math.floor(t * SF.FPS);
+        if (f >= i.frames) { fin = true; mesh.visible = false; return; }
+        if (f !== cur) { cur = f; setFrame(f); }
+      },
+      done() { return fin; },
+      dispose() { geo.dispose(); mat.dispose(); },
+    };
+  }
+
   /** 箱の形（テクスチャが伸びないように、面の大きさに合わせて模様をくり返す） */
   function boxGeo(w, h, d, density) {
     const g = new THREE.BoxGeometry(w, h, d);
@@ -468,5 +520,5 @@
     return g;
   }
 
-  root.W3 = { createWorld, fxBillboard, boxGeo, TEX, mat, makeBillboard, setBillboardCanvas, canvasTexture, iconSprite, blobShadow, pixelTexture, crisp, CRISP };
+  root.W3 = { createWorld, fxBillboard, sheetBillboard, boxGeo, TEX, mat, makeBillboard, setBillboardCanvas, canvasTexture, iconSprite, blobShadow, pixelTexture, crisp, CRISP };
 })(window);
