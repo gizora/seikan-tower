@@ -555,7 +555,40 @@
       const s = this.state, R = D.REGIONS[key];
       if (!s.regions) s.regions = {};
       if (!s.regions[key]) s.regions[key] = { seed: (s.seed * 13 + R.zone * 977) % 99991 + 1, explored: '', cleared: [], taken: [], runs: 0, pct: 0 };
-      return s.regions[key];
+      const st = s.regions[key];
+      if (!st.builds || typeof st.builds !== 'object') st.builds = {};
+      if (st.startAt != null && !st.cleared.includes(st.startAt)) st.startAt = null;
+      return st;
+    },
+    /** 第35版: 拠点の一覧（潰した巣。地名つき） */
+    regionOutposts(key) {
+      const R = D.REGIONS[key], st = this.regionState(key);
+      const map = E.makeRegionMap(st.seed, R.zone);
+      return st.cleared.map(id => {
+        const a = id < 100 ? map.areas[id] : null;
+        return { id, name: (st.names || {})[id] || (a ? a.name : '通路の拠点'), b: Object.assign({ fence: 0, tower: 0, trap: 0 }, st.builds[id] || {}) };
+      });
+    },
+    regionSetStart(key, id) { const st = this.regionState(key); st.startAt = id == null || !st.cleared.includes(id) ? null : id; this.save(); return st.startAt; },
+    regionBuildInfo(key, id, kind) {
+      const st = this.regionState(key), def = D.REGION_BUILD[kind];
+      if (!def || !st.cleared.includes(id)) return { can: false, reason: 'bad' };
+      const lv = (st.builds[id] || {})[kind] || 0;
+      if (lv >= 3) return { can: false, reason: 'max', lv };
+      const cost = def.cost[lv + 1];
+      const l = this.lack(cost);
+      return l ? { can: false, reason: l, lv, cost } : { can: true, lv, cost };
+    },
+    regionBuild(key, id, kind) {
+      const info = this.regionBuildInfo(key, id, kind);
+      if (!info.can) return Object.assign({ ok: false }, info);
+      this.pay(info.cost);
+      const st = this.regionState(key);
+      st.builds[id] = Object.assign({ fence: 0, tower: 0, trap: 0 }, st.builds[id] || {});
+      st.builds[id][kind] = info.lv + 1;
+      this.addLog(D.REGION_BUILD[kind].name + 'を Lv' + (info.lv + 1) + ' にした（大地図の拠点）', 'build');
+      this.save();
+      return { ok: true, lv: info.lv + 1 };
     },
     /** 大地図に出かける。戦闘に渡す設定を返す */
     regionStart(key) {
@@ -566,7 +599,7 @@
       const z = D.ZONES[R.zone];
       const fi = R.zone * D.FLOORS_PER_ZONE + 4;
       return { ok: true, opts: {
-        region: { key, zone: R.zone, seed: st.seed, explored: unpackBits(st.explored), cleared: st.cleared.slice(), taken: st.taken.slice() },
+        region: { key, zone: R.zone, seed: st.seed, explored: unpackBits(st.explored), cleared: st.cleared.slice(), taken: st.taken.slice(), builds: JSON.parse(JSON.stringify(st.builds)), startAt: st.startAt },
         timeLimit: R.time, mission: 'region', caches: R.caches, floorIndex: fi,
         floor: { name: z.name, lv: D.FLOORS[fi].lv, waves: [z.pool.slice(0, 1)], zone: R.zone }, label: z.name + '（大地図）', seed: st.seed } };
     },
@@ -575,6 +608,9 @@
       if (!r || !D.REGIONS[r.key]) return;
       const st = this.regionState(r.key);
       st.explored = packBits(r.explored); st.cleared = r.cleared.slice(); st.taken = r.taken.slice(); st.runs++; st.pct = r.pct;
+      st.names = Object.assign(st.names || {}, r.names || {});
+      for (const id of r.lostIds || []) delete st.builds[id];             // 奪われた拠点の守りはこわされる
+      if (st.startAt != null && !st.cleared.includes(st.startAt)) st.startAt = null;
     },
 
     // ---------- 第6版: 曜日のダンジョン ----------
@@ -1408,7 +1444,7 @@
         if (win) s.stats.wins++;
       } else if (region) {
         this.regionSave(region);
-        gold += Math.round(region.newCamps * 45 * rm);
+        gold += Math.round((region.newCamps * 45 + (region.raidsWon || 0) * 60) * rm);
         shards += Math.round(region.newCamps * 3 * rm);
         if (win) s.stats.wins++;
       } else if (win && !extra.trial) {
@@ -1436,6 +1472,7 @@
       const supplies = daily ? dailyGot : {};
       if (region && survivors.length) {           // 物資の箱は、誰かが帰ってくれば持ち帰れる
         const add = (k, n) => { const g = this.addRes(k, Math.round(n * rm)); if (g > 0) supplies[k] = (supplies[k] || 0) + Math.round(g); };
+        if (region.raidsWon) add('mana', region.raidsWon);
         if (region.newCaches) { add('wood', 4 * region.newCaches); add('stone', 3 * region.newCaches); add('ore', 2 * region.newCaches); add('mana', 1 * region.newCaches); }
       }
       if (win && !daily && !region && !extra.trial) {

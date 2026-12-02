@@ -31,7 +31,12 @@
   let lastExplored = 0;
   let fxList = [];
   let numbers = [];
-  let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [];
+  let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [], outpostObjs = [];
+  /** 第35版: 大地図の拠点（かがり火・柵・見張り台・罠） */
+  function addOutpostObj(o) {
+    if (!root.FieldNecro || !root.FieldNecro.outpost || outpostObjs.some(x => x.o === o)) return;
+    outpostObjs.push(root.FieldNecro.outpost(world, o, toWorld(o.x, o.y, ex.map), W3));
+  }
   let t = 0, targeting = false, picked = null, followAll = true;
   // 第9版: 吹き出し（口調つきの台詞）と、出来事に合わせた動き
   const bubbles = [];
@@ -76,7 +81,7 @@
     for (const o of world.scene.children.slice()) if (!keep.has(o)) world.scene.remove(o);
     units = {};
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
-    npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = [];
+    npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = [];
   }
 
   // ---------- 地形 ----------
@@ -437,6 +442,7 @@
     g.position.copy(toWorld(map.exit.x, map.exit.y, map));
     exitObj = { group: g, disc };
     world.scene.add(g);
+    for (const o of ex.outposts || []) addOutpostObj(o);
     // 魔物の巣（旗）
     for (const c of ex.camps) {
       const cg = new THREE.Group();
@@ -596,6 +602,7 @@
         break;
       }
       case 'status': fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
+      case 'outpost': { const o = (ex.outposts || []).find(x => x.id === e.id); if (o) addOutpostObj(o); break; }
       case 'death': {
         const rec = units[e.id];
         if (rec) rec.downT = 0.01;
@@ -736,6 +743,7 @@
       exitObj.group.rotation.y = az;
       if (m.exitOpen && !exitFx) { const p = exitObj.group.position; exitFx = addFx('arcane/portal', p.x, 0.1, p.z + 0.1, 1 / 30); }
     }
+    for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o));
     for (const c of campObjs) { c.group.visible = !c.camp.cleared && ex.explored[c.camp.y * ex.map.w + c.camp.x] === 1; c.flag.rotation.y = Math.sin(t * 2 + c.camp.id) * 0.3; }
     // エフェクト
     for (const f of fxList.slice()) {
@@ -791,8 +799,8 @@
   }
 
   // ---------- 第34版: 見え方（3D ⇔ 2D 風）。2D 風は真上寄りの斜めから・遠近なし・景色はドット・90° ずつ回す ----------
-  const VIEW_KEY = 'seikan-tower-view';
-  let viewMode = (() => { try { return root.localStorage.getItem(VIEW_KEY) === '2d' ? '2d' : '3d'; } catch (e) { return '3d'; } })();
+  const VIEW_KEY = 'seikan-tower-view2';
+  let viewMode = (() => { try { return root.localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d'; } catch (e) { return '2d'; } })();   // 第35版: 2D 風がふつう
   let running = false;
   const homeDist = () => (viewMode === '2d' ? 16 : 13);
   function makeWorld() {

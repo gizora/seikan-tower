@@ -716,6 +716,12 @@
   const REGIONS = {
     necro: { zone: 1, req: 10, caches: 14, time: 600 },
   };
+  // 第35版: 拠点（潰した巣のかがり火）に建てる守り。Lv1〜3
+  const REGION_BUILD = {
+    fence: { name: '柵', icon: '🪵', desc: 'かがり火の耐久を上げ、受けるダメージを減らす', cost: [null, { wood: 15, stone: 10 }, { wood: 30, stone: 25 }, { wood: 50, stone: 45 }] },
+    tower: { name: '見張り台', icon: '🏹', desc: '近づいた敵に矢を射る', cost: [null, { wood: 20, ore: 8 }, { wood: 35, ore: 18 }, { wood: 55, ore: 32, mana: 3 }] },
+    trap:  { name: '罠', icon: '⚙', desc: '拠点に近づいた敵に、一度だけ傷を負わせる', cost: [null, { wood: 8, ore: 12 }, { wood: 16, ore: 24 }, { wood: 28, ore: 40, mana: 2 }] },
+  };
   const MISSIONS = {
     hunt:    { name: '討伐', desc: '魔物の巣をすべて潰せ' },
     relic:   { name: '回収', desc: '散らばった遺物を3つ集めよ' },
@@ -771,7 +777,7 @@
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
-    REL_COMPAT, QUARREL, MISSIONS, REGIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
+    REL_COMPAT, QUARREL, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],

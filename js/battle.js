@@ -555,6 +555,7 @@
     // 曜日のダンジョン: 物資の箱
     this.caches = [];
     for (let r = 0; r < (opts.caches || 0); r++) { const sp = placeAt(map, 0.15, 1, placed, 5) || placeAt(map, 0.1, 1, placed, 3); if (sp) { placed.push(sp); this.caches.push({ id: r, x: sp.x, y: sp.y, taken: false }); } }
+    if (this.region) this.setupOutposts();
     if (this.region) {
       const taken = new Set(this.region.taken || []);
       for (const c of this.caches) if (taken.has(c.id)) c.taken = true;
@@ -579,6 +580,133 @@
   }
 
   const P = Expedition.prototype;
+  // ---------- 第35版: 拠点（潰した巣のかがり火）と防衛 ----------
+  const RAID_FIRST = 150, RAID_EVERY = 150, RAID_WARN = 40;
+  /** 拠点の守り（柵・見張り台・罠）の強さ */
+  const FORT = {
+    hp: (lv, fence) => Math.round((90 + lv * 22) * (1 + fence * 0.6)),          // 拠点（かがり火）の耐久
+    guard: (fence) => 1 - fence * 0.15,                                         // 柵: 拠点が受けるダメージを減らす
+    shot: (lv, tower) => Math.round((8 + lv * 1.6) * (0.6 + tower * 0.5)),       // 見張り台の矢
+    shotCd: (tower) => 2.6 - tower * 0.35,
+    trap: (lv, trap) => Math.round((10 + lv * 2) * trap),                       // 罠: 近づいた敵に一度だけ
+  };
+  P.setupOutposts = function () {
+    const R = this.region, builds = R.builds || {};
+    this.outposts = [];
+    this.raid = null; this.raidN = 0; this.raidsWon = 0; this.raidsLost = 0;
+    this.nextRaidAt = RAID_FIRST;
+    for (const c of this.camps) if (c.cleared) this.addOutpost(c, builds[c.id], true);
+    // 拠点から出かける
+    const from = R.startAt != null ? this.outposts.find(o => o.id === R.startAt) : null;
+    if (from) {
+      this.heroes.forEach((h, i) => { const p = this.freeNear(from.x + 1 + (i % 2), from.y + Math.floor(i / 2)); h.x = p.x; h.y = p.y; });
+      this.reveal(from.x, from.y, SIGHT + 1);
+      this.startFrom = from.name;
+    }
+  };
+  P.addOutpost = function (camp, b, quiet) {
+    b = b || {};
+    const lv = camp.lv || this.floor.lv;
+    const a = areaAt(this.map, camp.x, camp.y);
+    const o = { id: camp.id, x: camp.x, y: camp.y, camp, lv, name: a ? a.name + (camp.id >= 100 ? 'の外れ' : '') : '拠点', fence: b.fence || 0, tower: b.tower || 0, trap: b.trap || 0, lost: false, shotT: 1 };
+    o.maxHp = FORT.hp(lv, o.fence); o.hp = o.maxHp;
+    this.outposts.push(o);
+    if (!quiet) { this.note(`魔物の巣を潰した。「${o.name}」にかがり火を灯し、拠点にした`, 'mission'); this.emit({ type: 'outpost', id: o.id }); }
+    return o;
+  };
+  /** 襲撃: 予告 → 拠点の近くに群れが現れ、拠点へ向かう。群れを倒せば守りきり、かがり火が消えれば拠点を失う */
+  P.updateRaids = function (dt) {
+    const live = this.outposts.filter(o => !o.lost);
+    // 拠点の守り: 見張り台の矢・罠・英雄がそばにいれば直す
+    for (const o of live) {
+      if (o.tower > 0) {
+        o.shotT -= dt;
+        if (o.shotT <= 0) {
+          const foes = this.aliveEnemies().filter(e => this.dist(e, o) < 6.5);
+          if (foes.length) {
+            o.shotT = FORT.shotCd(o.tower);
+            const e = foes.reduce((m, x) => (this.dist(x, o) < this.dist(m, o) ? x : m));
+            const amount = Math.max(1, Math.round(FORT.shot(o.lv, o.tower) * (0.9 + 0.2 * this.rng())));
+            e.hp = Math.max(0, e.hp - amount);
+            this.emit({ type: 'tower', id: o.id, to: e.id, x: o.x, y: o.y });
+            this.emit({ type: 'hit', from: 'fort' + o.id, to: e.id, amount, crit: false, dead: e.hp === 0, kind: 'shot' });
+            if (e.hp === 0) this.kill(e, null);
+          } else o.shotT = 0.5;
+        }
+      }
+      if (o.trap > 0) for (const e of this.aliveEnemies()) {
+        if (e.trapped || this.dist(e, o) > 2.6) continue;
+        e.trapped = true;
+        const amount = FORT.trap(o.lv, o.trap);
+        e.hp = Math.max(0, e.hp - amount);
+        this.emit({ type: 'trap', id: o.id, to: e.id });
+        this.emit({ type: 'hit', from: 'fort' + o.id, to: e.id, amount, crit: false, dead: e.hp === 0, kind: 'trap' });
+        if (e.hp === 0) this.kill(e, null);
+      }
+      if (o.hp > 0 && o.hp < o.maxHp && this.aliveHeroes().some(h => this.dist(h, o) < 2.6) && !this.aliveEnemies().some(e => this.dist(e, o) < 5)) o.hp = Math.min(o.maxHp, o.hp + o.maxHp * 0.03 * dt);
+    }
+    // 拠点のそばでは早く休める
+    for (const h of this.aliveHeroes()) if (live.some(o => this.dist(h, o) < 3) && this.time - this.lastCombat > 2) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.05 * dt);
+    // 予告
+    if (!this.raid && live.length && this.time >= this.nextRaidAt - RAID_WARN && this.time < this.timeLimit - 30) {
+      // 英雄たちにいちばん近い拠点をねらう（守りに行ける距離のものを）
+      const hs = this.aliveHeroes();
+      const c = hs.length ? hs[0] : this.map.start;
+      const o = live.slice().sort((p, q) => this.dist(p, c) - this.dist(q, c))[0];
+      this.raidN++;
+      this.raid = { o, at: this.nextRaidAt, units: [], started: false, n: this.raidN };
+      this.note(`魔物の群れが「${o.name}」の拠点へ向かっている（${RAID_WARN}秒後）`, 'warn');
+      this.emit({ type: 'raidWarn', id: o.id, name: o.name, in: RAID_WARN });
+      return;
+    }
+    const r = this.raid;
+    if (!r) return;
+    if (!r.started && this.time >= r.at) {
+      r.started = true;
+      const spot = this.raidSpot(r.o);
+      const pool = D.ZONES[this.map.zone].pool;
+      const size = Math.min(6, 2 + r.n + (r.o.lv >= 16 ? 1 : 0));
+      const host = { id: 'raid' + r.n, lv: r.o.lv + r.n - 1, units: [], cleared: true, raid: true };
+      const ids = [];
+      for (let i = 0; i < size; i++) {
+        const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], spot.x, spot.y, host);
+        e.home = null; e.raid = r.o; host.units.push(e); r.units.push(e); ids.push(e.id);
+      }
+      this.emit({ type: 'spawn', ids });
+      this.emit({ type: 'raid', id: r.o.id, name: r.o.name });
+      this.note(`「${r.o.name}」の拠点に魔物が押し寄せてきた`, 'warn');
+      return;
+    }
+    if (!r.started) return;
+    if (r.o.hp <= 0 && !r.o.lost) {
+      r.o.lost = true; r.o.camp.cleared = false;
+      for (const e of r.units) if (e.alive) { e.raid = null; e.home = { x: r.o.x, y: r.o.y }; e.camp = r.o.camp; r.o.camp.units.push(e); }   // 残った群れが居すわる（倒せば取り返せる）
+      this.raidsLost++;
+      this.note(`「${r.o.name}」のかがり火が消えた。拠点を魔物に奪われた`, 'down');
+      this.emit({ type: 'raidEnd', id: r.o.id, ok: false });
+      this.raid = null; this.nextRaidAt = this.time + RAID_EVERY;
+    } else if (r.units.every(e => !e.alive)) {
+      this.raidsWon++;
+      this.note(`「${r.o.name}」の拠点を守りきった`, 'mission');
+      this.emit({ type: 'raidEnd', id: r.o.id, ok: true });
+      this.raid = null; this.nextRaidAt = this.time + RAID_EVERY;
+    }
+  };
+  /** 拠点から歩いて 10〜15 マスの場所（群れが現れるところ） */
+  P.raidSpot = function (o) {
+    const { w, h, tiles } = this.map;
+    const d = new Int16Array(w * h).fill(-1);
+    const q = [o.y * w + o.x]; d[q[0]] = 0;
+    const cand = [];
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i], x = p % w, y = (p / w) | 0;
+      if (d[p] >= 10 && d[p] <= 15 && !this.heroes.some(hh => hh.alive && Math.abs(hh.x - x) + Math.abs(hh.y - y) < 6)) cand.push({ x, y });
+      if (d[p] >= 15) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, np = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || d[np] >= 0 || !passable(tiles[np])) continue; d[np] = d[p] + 1; q.push(np); }
+    }
+    return cand.length ? cand[Math.floor(this.rng() * cand.length)] : this.freeNear(o.x + 6, o.y);
+  };
+
   /** 第34版: 大地図の魔物の巣（エリアごとに1つ + 通路に少し。置き場所は毎回同じ。潰した巣はもう出ない） */
   P.placeRegionCamps = function (placed) {
     const map = this.map, R = this.region;
@@ -722,6 +850,7 @@
     } else if (t.camp && t.camp.units.every(u => !u.alive) && !t.camp.cleared) {
       t.camp.cleared = true;
       this.emit({ type: 'camp', camp: t.camp.id });
+      if (this.region && !t.camp.raid) { const old = this.outposts.find(o => o.id === t.camp.id); if (old) { old.lost = false; old.hp = old.maxHp; this.note(`「${old.name}」の拠点を取り返した`, 'mission'); this.emit({ type: 'outpost', id: old.id }); } else this.addOutpost(t.camp, (this.region.builds || {})[t.camp.id]); }
       if (this.mission.kind === 'hunt') this.note(`魔物の巣を潰した（${this.camps.filter(c => c.cleared).length}/${this.camps.length}）`, 'mission');
     }
   };
@@ -922,12 +1051,12 @@
       if (!u.alive) continue;
       u.think -= dt;
       // 第34版: 大地図では、英雄から遠い敵は眠らせておく（動かさない）
-      if (this.region && u.side === 'enemy' && !u.target && this.heroes.every(h => !h.alive || Math.abs(h.x - u.x) + Math.abs(h.y - u.y) > 26)) continue;
+      if (this.region && u.side === 'enemy' && !u.target && !u.raid && this.heroes.every(h => !h.alive || Math.abs(h.x - u.x) + Math.abs(h.y - u.y) > 26)) continue;
       if (u.side === 'hero') this.heroThink(u, dt); else this.enemyThink(u, dt);
     }
     this.updateNpc(dt);
     this.updateMission(dt);
-    if (this.region) this.updateArea();
+    if (this.region) { this.updateArea(); this.updateRaids(dt); }
     this.betrayalCheck(dt);
     // ひと息（敵が近くにいないと少しずつ回復）
     const fighting = this.aliveHeroes().some(h => this.aliveEnemies().some(e => this.dist(e, h) < 7));
@@ -1286,6 +1415,7 @@
     else if (m.kind === 'hunt' || m.kind === 'boss') goal = nearest(this.camps.filter(cc => !cc.cleared && (m.kind === 'hunt' || cc.boss) && known(cc)));
     else if (m.kind === 'relic') goal = nearest(this.relics.filter(rr => !rr.taken && known(rr)));
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
+    if (this.region && this.raid && !this.raid.o.lost) { const o = this.raid.o; if (this.dist(u, o) > 2.2) goal = o; else { u.action = 'guard'; return; } }
     if (!goal && !m.exitOpen) goal = nearest(this.caches.filter(r => !r.taken && known(r) && (!this.region || this.dist(r, u) < 20)));
     if (!goal && m.kind === 'region') goal = nearest(this.camps.filter(cc => !cc.cleared && known(cc) && this.dist(cc, u) < 16));
     if (!goal && !m.exitOpen && m.revealed && m.kind === 'survive') { u.action = 'guard'; return; }
@@ -1363,6 +1493,18 @@
     if (t && u.home && this.dist(t, u.home) > LEASH && !u.boss && this.mission.kind !== 'survive') t = null;   // 巣から離れすぎない
     u.target = t;
     if (t && u.boss) this.summary.bossReached = true;
+    if (!t && u.raid && !u.raid.lost) {
+      const o = u.raid;
+      if (this.dist(u, o) > 1.3) { u.action = 'move'; this.moveToward(u, o.x, o.y, dt, 1.1); return; }
+      u.face = o.x < u.x ? -1 : 1;
+      if (u.atkT > 0) return;
+      u.atkT = 1.7 * CD * 100 / u.spd;
+      u.action = 'attack';
+      const amount = Math.max(1, Math.round(u.atk * 0.55 * FORT.guard(o.fence) * (0.9 + 0.2 * this.rng())));
+      o.hp = Math.max(0, o.hp - amount);
+      this.emit({ type: 'fortHit', id: o.id, from: u.id, amount, hp: o.hp, maxHp: o.maxHp });
+      return;
+    }
     if (!t) {
       if (u.home && this.dist(u, u.home) > 0.8) { this.moveToward(u, u.home.x, u.home.y, dt, 0.5); u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.05 * dt); }
       u.action = 'wait';
@@ -1437,8 +1579,9 @@
       let ex = 0, all = 0;
       for (let i = 0; i < this.explored.length; i++) if (this.map.tiles[i] !== T.WALL) { all++; if (this.explored[i]) ex++; }
       this.result.region = { key: this.region.key, explored: this.explored.slice(), cleared: cl, taken: tk,
-        newCamps: cl.filter(id => !this.startCleared.includes(id)).length, newCaches: tk.filter(id => !this.startTaken.includes(id)).length,
-        pct: Math.round(ex / Math.max(1, all) * 100), camps: this.camps.length, caches: this.caches.length };
+        newCamps: cl.filter(id => !this.startCleared.includes(id)).length, lostIds: this.outposts.filter(o => o.lost).map(o => o.id), newCaches: tk.filter(id => !this.startTaken.includes(id)).length,
+        pct: Math.round(ex / Math.max(1, all) * 100), camps: this.camps.length, caches: this.caches.length,
+        outposts: this.outposts.filter(o => !o.lost).length, names: Object.fromEntries(this.outposts.map(o => [o.id, o.name])), lost: this.outposts.filter(o => o.lost).map(o => o.name), raidsWon: this.raidsWon, raidsLost: this.raidsLost };
     }
     this.emit(Object.assign({ type: 'end' }, this.result));
   };

@@ -392,15 +392,28 @@
       </div>`, { back: towerModal, focus: ids.length ? '[data-action="start"]' : '[data-action="party"]' });
   }
   /** 第34版: 区域の大地図に出かける前の画面 */
-  function regionModal(key) {
+  function regionModal(key, msg) {
     const R = D.REGIONS[key], z = D.ZONES[R.zone];
     const st = Game.regionState(key);
     const ids = Game.partyIds();
+    const ops = Game.regionOutposts(key);
+    // 第35版: 出かける場所（入口か拠点）と、拠点の守り
+    const startBtn = (id, label) => `<button type="button" class="chip start-chip ${st.startAt === id ? 'on' : ''}" data-action="region-from" data-key="${key}" data-id="${id == null ? '' : id}" aria-pressed="${st.startAt === id}">${label}</button>`;
+    const buildRow = (op) => Object.entries(D.REGION_BUILD).map(([k, def]) => {
+      const lv = op.b[k], info = Game.regionBuildInfo(key, op.id, k);
+      return `<button type="button" class="btn btn-small build-btn" data-action="region-build" data-key="${key}" data-id="${op.id}" data-kind="${k}" ${info.can ? '' : 'disabled'} title="${esc(def.desc)}">${def.icon} ${esc(def.name)} Lv${lv}${lv >= 3 ? '' : `<small>${esc(Game.costText(info.cost))}</small>`}</button>`;
+    }).join('');
     openModal(`
-      <h2 id="modal-title">🗺 ${esc(z.name)} <span class="muted">大地図・試作</span></h2>
-      <p>区域ぜんぶが1枚の広い地図。英雄たちが霧の中を進み、魔物の巣を潰し、物資の箱を集める。<b>${Math.round(R.time / 60)}分</b>たつと待機室へ戻る。</p>
-      <p class="muted">見た場所・潰した巣・開けた箱は、次に来たときも残っている。</p>
-      <p class="rewards">探索 ${st.pct}%　魔物の巣 ${st.cleared.length}/12　物資の箱 ${st.taken.length}/${R.caches}　出かけた回数 ${st.runs}</p>
+      <h2 id="modal-title">🗺 ${esc(z.name)} <span class="muted">大地図</span></h2>
+      <p>英雄たちが霧の中を進み、魔物の巣を潰し、物資の箱を集める。潰した巣にはかがり火を灯して<b>拠点</b>にする。<b>${Math.round(R.time / 60)}分</b>たつと待機室へ戻る。</p>
+      <p class="muted">遠征の途中で、魔物の群れが拠点を襲いに来る。英雄たちは守りに向かう。かがり火が消えると拠点を奪われる。</p>
+      <p class="rewards">探索 ${st.pct}%　拠点 ${st.cleared.length}/12　物資の箱 ${st.taken.length}/${R.caches}　出かけた回数 ${st.runs}</p>
+      ${msg ? `<p class="note gold">${esc(msg)}</p>` : ''}
+      <h3 class="sub">出かける場所</h3>
+      <div class="start-row">${startBtn(null, '入口')}${ops.map(op => startBtn(op.id, '🔥 ' + esc(op.name))).join('')}</div>
+      ${ops.length ? `<h3 class="sub">拠点の守り</h3>
+      <div class="outpost-list">${ops.map(op => `<details class="outpost" ${st.startAt === op.id ? 'open' : ''}><summary>🔥 ${esc(op.name)}<span class="muted">柵${op.b.fence}・見張り台${op.b.tower}・罠${op.b.trap}</span></summary><div class="build-row">${buildRow(op)}</div></details>`).join('')}</div>`
+      : '<p class="muted">まだ拠点がない。魔物の巣を潰すと、そこが拠点になる。</p>'}
       ${partyBoxHTML()}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="party">編成</button>
@@ -938,6 +951,10 @@
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
         else if (e.type === 'mission' || e.type === 'exit') this.updateTop();
         else if (e.type === 'area') this.banner('📍 ' + e.name);
+        else if (e.type === 'raidWarn') this.banner('⚠ 襲撃の予告');
+        else if (e.type === 'raid') this.banner('⚔ 防衛');
+        else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : '拠点を奪われた', !e.ok);
+        else if (e.type === 'outpost') this.banner('🔥 拠点');
         else if (e.type === 'end') { this.ending = true; this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); setTimeout(() => this.showResult(e), 1100); }
       }
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
@@ -969,6 +986,7 @@
       if (x.caches.length && !m.exitOpen) text += `・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
       if (m.exitOpen) text = '出口が開いた → 出口へ向かっている';
       if (x.region) text = `🗺 ${x.areaName || ''}・魔物の巣 ${x.camps.filter(c => c.cleared).length}/${x.camps.length}・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
+      if (x.region && x.raid) { const o = x.raid.o; text = x.raid.started ? '⚔ 防衛中「' + o.name + '」かがり火 ' + Math.ceil(o.hp) + '/' + o.maxHp : '⚠ 「' + o.name + '」に襲撃まで ' + Math.max(0, Math.ceil(x.raid.at - x.time)) + '秒'; }
       $('#x-mission').textContent = text;
       $('#x-mission').classList.toggle('known', m.revealed || m.exitOpen);
       Field.drawMap($('#x-map'));
@@ -1143,7 +1161,9 @@
       const rg = e.region || null;
       openModal(`
         <p class="result-title ${win ? 'win' : 'lose'}" id="modal-title">${title}</p>
-        ${rg ? `<p class="muted center">${esc(x.label)}・探索 ${rg.pct}%・潰した巣 +${rg.newCamps}（${rg.cleared.length}/${rg.camps}）・物資の箱 +${rg.newCaches}（${rg.taken.length}/${rg.caches}）</p>` : ''}
+        ${rg ? `<p class="muted center">${esc(x.label)}・探索 ${rg.pct}%・潰した巣 +${rg.newCamps}（${rg.cleared.length}/${rg.camps}）・物資の箱 +${rg.newCaches}（${rg.taken.length}/${rg.caches}）</p>
+          <p class="muted center">拠点 ${rg.outposts}${rg.raidsWon || rg.raidsLost ? `・防衛 ${rg.raidsWon}勝 ${rg.raidsLost}敗` : ''}</p>
+          ${(rg.lost || []).length ? `<p class="note">🔥 奪われた拠点: ${rg.lost.map(esc).join('・')}（巣に戻った。潰せば取り返せる）</p>` : ''}` : ''}
         <p class="muted center" ${rg ? 'hidden' : ''}>${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}</p>
         ${reward.worldSaved ? `<p class="note gold">✦ 世界「${esc(S().base.name)}」を救った</p>` : ''}
         ${reward.freedZone && !reward.worldSaved ? `<p class="note gold">✦ ${esc(reward.freedZone.name)}を取り戻した${reward.freedZone.natives.length ? `（${reward.freedZone.natives.map(nameOf).join('・')} ♥+10）` : ''}</p>` : ''}
@@ -1291,6 +1311,16 @@
         break;
       }
       case 'region': regionModal(el.dataset.key); break;
+      case 'region-from': { const id = el.dataset.id === '' ? null : Number(el.dataset.id); Game.regionSetStart(el.dataset.key, id); regionModal(el.dataset.key); break; }
+      case 'region-build': {
+        const key = el.dataset.key, id = Number(el.dataset.id), kind = el.dataset.kind;
+        const r = Game.regionBuild(key, id, kind);
+        if (!r.ok) { toast(lackText(r.reason)); break; }
+        renderWallet();
+        regionModal(key, `${D.REGION_BUILD[kind].name}を Lv${r.lv} にした`);
+        const box = $(`#modal details.outpost [data-id="${id}"]`); if (box) box.closest('details').open = true;
+        break;
+      }
       case 'region-start': {
         if (EX.ex) { modalOnClose = null; $('#modal').hidden = true; EX.stop(); }
         if (!S().seenDeathWarning) {

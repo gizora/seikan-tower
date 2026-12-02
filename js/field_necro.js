@@ -414,5 +414,94 @@
     return { terrainMesh, terrainCols, tileIndex, ambient };
   }
 
-  root.FieldNecro = { build };
+  // ---------- 第35版: 拠点（潰した巣に灯した大きなかがり火）と、その守り（柵・見張り台・罠） ----------
+  /** o: 戦いの中の拠点 { x, y, hp, maxHp, fence, tower, trap, lost }。返り値 { group, update(dt, tt, az, seen, alert), dispose } */
+  function outpost(world, o, pos, W3) {
+    const g = new THREE.Group();
+    g.position.copy(pos);
+    const part = (name, x, z, ry, s, sy) => {
+      const m = new THREE.Mesh(kgeo(name), matFor(name));
+      m.position.set(x, 0, z); m.rotation.y = ry || 0; m.scale.set(s, s * (sy || 1), s);
+      m.castShadow = true; m.receiveShadow = true; g.add(m); return m;
+    };
+    // 大きなかがり火と、こちらの旗（青緑）
+    part('fire-basket', 0, 0, 0, 2.8);
+    const wood = W3.mat(W3.TEX.wood());
+    const pole = new THREE.Mesh(W3.boxGeo(0.1, 2.4, 0.1, 1), wood); pole.position.set(0.75, 1.2, -0.55); pole.castShadow = true; g.add(pole);
+    const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.48), new THREE.MeshLambertMaterial({ color: 0x3ab8a8, emissive: 0x0a2a26, side: THREE.DoubleSide }));
+    flag.position.set(1.13, 2.15, -0.55); g.add(flag);
+    // 柵: Lv1 こわれた鉄の柵 / Lv2 鉄の柵 / Lv3 石壁。入口を2か所あけて輪に並べる
+    const fenceParts = [];
+    const buildFence = (lv) => {
+      for (const m of fenceParts) g.remove(m);
+      fenceParts.length = 0;
+      if (lv <= 0) return;
+      const name = lv >= 3 ? 'stone-wall' : lv === 2 ? 'iron-fence' : 'iron-fence-damaged';
+      const R = 2.1, N = 12;
+      for (let i = 0; i < N; i++) {
+        if (i === 2 || i === 8) continue;
+        const a = (i + 0.5) / N * Math.PI * 2;
+        // 板の向き: 輪の外側を向く（Kenney の壁はマスの奥のふちにあるので、中心へずらす）
+        const m = part(name, Math.cos(a) * R, Math.sin(a) * R, -a - Math.PI / 2, 1.15, 1.6);
+        m.position.x -= Math.cos(a) * 0.45; m.position.z -= Math.sin(a) * 0.45;
+        fenceParts.push(m);
+      }
+    };
+    buildFence(o.fence);
+    // 見張り台（木の脚と床と屋根）
+    if (o.tower > 0) {
+      const t = new THREE.Group();
+      const h = 2.2 + o.tower * 0.35;
+      for (const [lx, lz] of [[-0.4, -0.4], [0.4, -0.4], [-0.4, 0.4], [0.4, 0.4]]) { const leg = new THREE.Mesh(W3.boxGeo(0.12, h, 0.12, 1), wood); leg.position.set(lx, h / 2, lz); leg.castShadow = true; t.add(leg); }
+      const floor = new THREE.Mesh(W3.boxGeo(1.15, 0.14, 1.15, 1), wood); floor.position.y = h; floor.castShadow = true; t.add(floor);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.95, 0.7, 4), new THREE.MeshLambertMaterial({ color: 0x5a3a2a })); roof.position.y = h + 0.95; roof.rotation.y = Math.PI / 4; roof.castShadow = true; t.add(roof);
+      t.position.set(-1.25, 0, -1.25);
+      g.add(t);
+    }
+    // 罠（とがった杭）
+    if (o.trap > 0) {
+      const spike = new THREE.MeshLambertMaterial({ color: 0x8a8a96 });
+      for (let i = 0; i < 3 + o.trap * 2; i++) {
+        const a = i / (3 + o.trap * 2) * Math.PI * 2 + 0.3;
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.38, 4), spike); c.position.set(Math.cos(a) * 2.75, 0.18, Math.sin(a) * 2.75); c.rotation.z = Math.cos(a) * 0.4; c.rotation.x = -Math.sin(a) * 0.4; g.add(c);
+      }
+    }
+    world.scene.add(g);
+    // 炎（KanaWorks）と光のにじみ
+    if (!flameTex) flameTex = sheetTex('img/fx/field_fire_aura_01.webp');
+    const fb = loopBillboard(flameTex, 3.2, { phase: Math.random(), add: true, opacity: 1 });
+    fb.mesh.position.set(pos.x, 0.2, pos.z);
+    world.scene.add(fb.mesh);
+    const glow = glowTex ? new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false })) : null;
+    if (glow) { glow.scale.set(1.8, 1.8, 1); glow.position.set(pos.x, 0.7, pos.z); glow.renderOrder = 5; world.scene.add(glow); }
+    // 耐久のバー（襲われているときと、傷ついているとき）
+    const barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.16), new THREE.MeshBasicMaterial({ color: 0x1a1420, depthTest: false, transparent: true, opacity: 0.85 }));
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.11), new THREE.MeshBasicMaterial({ color: 0xffb84a, depthTest: false }));
+    bar.geometry.translate(0.78, 0, 0);
+    const barG = new THREE.Group(); barG.add(barBg); barG.add(bar); bar.position.x = -0.78; bar.position.z = 0.01;
+    barBg.renderOrder = bar.renderOrder = 9;
+    barG.position.set(pos.x, 3.6, pos.z);
+    world.scene.add(barG);
+    let lastFence = o.fence;
+    return {
+      o,
+      update(dt, tt, az, seen, alert) {
+        g.visible = seen;
+        const lit = seen && !o.lost;
+        fb.mesh.visible = lit; if (glow) glow.visible = lit;
+        flag.visible = !o.lost;
+        if (lit) { fb.step(dt); fb.mesh.rotation.y = az; if (glow) { const k = 1.8 * (1 + Math.sin(tt * 8) * 0.06); glow.scale.set(k, k, 1); } }
+        flag.rotation.y = Math.sin(tt * 2 + o.id) * 0.25;
+        const k = Math.max(0, o.hp / o.maxHp);
+        barG.visible = seen && !o.lost && (alert || k < 0.999);
+        barG.rotation.y = az;
+        bar.scale.x = Math.max(0.001, k);
+        bar.material.color.set(k < 0.35 ? 0xff5a4a : alert ? 0xffb84a : 0x7ae0a0);
+        if (o.fence !== lastFence) { lastFence = o.fence; buildFence(o.fence); }
+      },
+      dispose() { world.scene.remove(g); world.scene.remove(fb.mesh); fb.dispose(); if (glow) { world.scene.remove(glow); glow.material.dispose(); } world.scene.remove(barG); },
+    };
+  }
+
+  root.FieldNecro = { build, outpost };
 })(window);
