@@ -84,7 +84,15 @@
   function setBillboardCanvas(mesh, canvas, flip) {
     const t = canvasTexture(canvas);
     if (mesh.material.map !== t) { mesh.material.map = t; mesh.material.needsUpdate = true; mesh.customDepthMaterial.map = t; mesh.customDepthMaterial.needsUpdate = true; }
-    mesh.scale.x = flip ? -Math.abs(mesh.scale.x) : Math.abs(mesh.scale.x);
+    // 第31版: 板を左右反転（scale.x をマイナス）すると、光の向き（法線）まで裏返って暗く写るので、絵の UV だけを反転する
+    mesh.scale.x = Math.abs(mesh.scale.x);
+    const f = !!flip;
+    if (!!mesh.userData.uvFlip !== f) {
+      const uv = mesh.geometry.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+      uv.needsUpdate = true;
+      mesh.userData.uvFlip = f;
+    }
   }
   /** 小さなアイコン（頭の上に出す） */
   function iconSprite(text, color, size) {
