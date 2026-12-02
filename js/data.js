@@ -242,9 +242,8 @@
   const STARTER_HEROES = ['tom', 'dolf', 'yuna'];
 
   // 敵（レベル1のときの能力）。sprite はドット絵の種類、tint は色違い
-  // 第24版: ユーザーの指定でスライム（4種）とコウモリはゲームから外した
+  // 第24版: ユーザーの指定でスライム（4種）とコウモリはゲームから外した。第32版で大ネズミも外した
   const ENEMIES = {
-    rat:        { name: '大ネズミ',   sprite: 'rat',      hp: 85,  atk: 17, def: 3,  spd: 120 },
     goblin:     { name: 'ゴブリン',   sprite: 'goblin',   hp: 150, atk: 21, def: 8,  spd: 95 },
     wolf:       { name: 'オオカミ',   sprite: 'wolf',     hp: 170, atk: 25, def: 8,  spd: 125 },
     shaman:     { name: '呪術師',     sprite: 'shaman',   hp: 140, atk: 26, def: 6,  spd: 100,
@@ -317,7 +316,7 @@
   // ---------- 塔: 100階。10階ごとに区域があり、区域の最後の階にボスがいる ----------
   // land は、その区域がかつてどの地方だったか（英雄の故郷）
   const ZONES = [
-    { name: '緑の王国エルデ',   land: 'elde',    boss: 'goblinKing', pool: ['rat', 'goblin', 'wolf', 'shaman'],
+    { name: '緑の王国エルデ',   land: 'elde',    boss: 'goblinKing', pool: ['goblin', 'wolf', 'shaman'],
       places: ['草原の入口', '麦畑の跡', '湿った回廊', '獣の通り道', 'ゴブリンの巣', '崩れた砦', '風の丘', '荒れた村', '古井戸'], bossRoom: 'ゴブリン王の間' },
     { name: '骨の帝国ネクロア', land: 'necroa',  boss: 'boneDragon', pool: ['skeleton', 'wolf', 'orc', 'shaman', 'ghost'],
       places: ['骨の回廊', '静寂の墓所', 'オークの砦', '闇の階段', '帝都の廃墟', '死者の行進路', '錆びた城門', '鐘のない鐘楼', '近衛の詰所'], bossRoom: '骨の竜の玉座' },
@@ -376,7 +375,7 @@
     for (let fi = 0; fi < 100; fi++) {
       const z = ZONES[Math.floor(fi / FLOORS_PER_ZONE)];
       const k = fi % FLOORS_PER_ZONE;
-      const pool = fi < 3 ? ['rat', 'rat', 'goblin'] : z.pool;      // 第24版: スライムを外したので、最初は大ネズミを多めに
+      const pool = fi < 3 ? ['goblin'] : z.pool;      // 第32版: 大ネズミも外したので、最初の3階はゴブリンだけ
       const pick = () => pool[Math.floor(rnd() * pool.length)];
       const size = Math.min(4, 2 + Math.floor(k / 4) + (fi >= 50 ? 1 : 0));
       const waves = [];

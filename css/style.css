@@ -830,3 +830,6 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .bm-hero .ch-img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .bm-hero.sel .ch-shadow { fill: #ffe27a; opacity: .9; }
 .x-cam .fx-btn[data-style="old"] { color: #8a94b0; }
+
+/* 第32版: 待機室を明るく */
+.bm-island { filter: brightness(1.07) saturate(1.08); }

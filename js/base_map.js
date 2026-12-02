@@ -419,7 +419,7 @@
     if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
     updateBubbles(dt);
     frame.nightT = (frame.nightT || 0) - dt;
-    if (frame.nightT <= 0) { frame.nightT = 5; const n = nightLevel(); layers.night.setAttribute('opacity', (n * 0.45).toFixed(2)); container.classList.toggle('bm-is-night', n > 0.5); }
+    if (frame.nightT <= 0) { frame.nightT = 5; const n = nightLevel(); layers.night.setAttribute('opacity', (n * 0.12).toFixed(2)); container.classList.toggle('bm-is-night', n > 0.5); }   // 第32版: 夜も明るく（前は 0.45 で、夜に遊ぶとずっと暗かった）
   }
   // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
   function sortObjs() {

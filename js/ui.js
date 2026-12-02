@@ -219,7 +219,7 @@
       <p class="muted center small">持ち帰る物資 ×${D.DOCK_MULT[lv]}・1日 ${D.DOCK_TRIES[lv]}回</p>` : '<p class="muted center">建てると、飛行船で別の島へ渡れる（曜日のダンジョン）</p>'; }
     else if (D.BUILDINGS[key].prod) body = prodHTML(key);
     else if (key === 'dorm') body = heroListHTML();
-    else if (key === 'strategy') body = `<p class="muted center small">双子の天使の像が守る、塔への門。そばに「作戦の間」がある</p><div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">🗼 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
+    else if (key === 'strategy') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">🗼 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
       <div class="big-actions">${lv ? '<button type="button" class="btn big" data-action="party">📜 編成と作戦</button>' : '<button type="button" class="btn big" data-action="party">📜 編成</button>'}</div>${lv ? '' : '<p class="muted center">作戦の間を建てると、細かい作戦が使える</p>'}`;
     else if (key === 'plaza') body = plazaHTML();
     else if (key === 'training') body = trainingHTML();
@@ -251,7 +251,7 @@
       <i class="meter"><b style="width:${Math.min(100, resNum(r) / cap * 100)}%"></b></i><em>+${Math.round((p.base * lv + p.worker * workers.length) * 60)}/時</em></div>`).join('');
     return `<div class="prod">${rows}</div>
       <p class="muted">働いている英雄 ${workers.length ? workers.map(id => faceHTML(id)).join('') : 'なし'}</p>
-      <p class="muted">英雄は自分の考えで手伝いに来る。人が多いほどたくさん作れる。施設は城壁のレベルまで上げられる（城壁 Lv${Game.fortLv('wall')}）</p>
+      <p class="muted">働く英雄が多いほど、たくさん作れる（城壁 Lv${Game.fortLv('wall')} まで上げられる）</p>
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="fort">🏰 陣地を広げる</button><button type="button" class="btn btn-small" data-action="supplies">📦 物資の一覧</button></div>`;
   }
   function fortEffect(k, lv) {
@@ -371,10 +371,8 @@
     const injured = S().party.filter(id => id && Game.isInjured(id));
     openModal(`
       <h2 id="modal-title">${i + 1}階 <span class="muted">${esc(f.name)}</span></h2>
-      <p class="muted">任務: ？？？（中で手掛かりを調べるとわかる）</p>
-      <div class="enemy-row">${enemies.map(k => `<span class="enemy-chip">${SP.enemyImg(k)}<small>${esc(D.ENEMIES[k].name)}</small></span>`).join('')}</div>
-      ${bossKey ? `<p class="note">👑 ${esc(D.ENEMIES[bossKey].trait)}</p>` : ''}
-      ${i >= D.ABYSS.from ? `<p class="note abyss-note">◆ ${esc(D.ABYSS.name)}: 世界を滅ぼした生命体が棲む。どの世界でも同じ強さ（世界の難易度は効かない）。ふつうの力ではほとんど傷つかない。<b>覚醒した英雄</b>と<b>S ランクの武器</b>で、攻撃が通るようになる</p>` : ''}
+      ${bossKey ? '<p class="note">👑 ボスの階</p>' : ''}
+      ${i >= D.ABYSS.from ? `<p class="note abyss-note">◆ ${esc(D.ABYSS.name)}: <b>覚醒した英雄</b>と<b>S ランクの武器</b>でないと、攻撃がほとんど通らない</p>` : ''}
       <p class="rewards">Lv${f.lv}　🪙${num(Math.round(floorGold(i) * rm))}　✦${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　💎${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
       ${partyBoxHTML()}
       <div class="modal-actions">
@@ -428,7 +426,7 @@
         </div>
         <p class="gacha-info">${D.HANDMADE_ONLY ? `まだ会っていない英雄 ${Game.unsummonedCount()}人` : `★3 ${Math.round(r[3] * 100)}%・天井まで ${Game.pityLeft()}`}・宿舎 ${Object.keys(s.heroes).length}/${Game.dormCap()}</p>
       </div>
-      <p class="muted">呼ばれるのは、記憶をなくした${esc(s.base.name)}の人々。同じ英雄は二度と現れない。${D.HANDMADE_ONLY ? '新しい英雄がいないときは、武器や物資が届く。' : ''}</p>
+      <p class="muted">同じ英雄は二度と現れない。${D.HANDMADE_ONLY ? '新しい英雄がいないときは、武器や物資が届く。' : ''}</p>
       ${Game.roomLeft() <= 0 ? '<p class="note">宿舎がいっぱい（新しい英雄は帰ってしまう）</p>' : ''}${close}`, { back: () => buildingModal('gate'), focus: s.freePull ? '.free-pull' : undefined });
   }
   function doPull(n) {
