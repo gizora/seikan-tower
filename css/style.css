@@ -172,6 +172,10 @@ body.in-tower .cam-tools:not(.x-cam) { display: none; }   /* 塔の中では待�
 .rewards.sup { color: #c8f4ff; }
 .intro { padding-left: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .intro li { padding: 6px 10px; border-radius: 8px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); }
+.credits { margin-top: 12px; font-size: 12px; line-height: 1.6; }
+.credits summary { cursor: pointer; padding: 6px 0; min-height: 32px; }
+.credits p { margin: 6px 0; }
+.credits a { color: #b8a8ff; word-break: break-all; }
 
 /* ---------- 物資・陣地 ---------- */
 .prod { display: grid; gap: 6px; margin: 6px 0; }

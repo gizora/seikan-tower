@@ -1,4 +1,4 @@
-# 星喚の塔（試作版・第32版）
+# 星喚の塔（試作版・第33版）
 
 滅びかけた世界の「待機室」で、記憶をなくした英雄たちを導き、100階の塔を制覇して世界を救うゲームです。
 プレイヤーは英雄たちの「マスター」。ゲームの中で映すのは待機室だけで、建物や英雄をタップしてすべての機能に入ります。
@@ -7,6 +7,15 @@
 名前・キャラクター・世界観・絵はオリジナルです（絵はコードと Blender で描いています。シエルのカードの一枚絵は、作者が画像生成で用意したものです）。
 
 公開ページ: https://gizora.github.io/seikan-tower/
+
+## 第33版で変わったこと
+- **骨の帝国（11〜20階）のフィールドを墓地に（試作）**: これまでの色の箱だけの地形をやめ、夜の墓地にしました（js/field_necro.js）。
+  - 壁は石壁・鉄の柵・柱、壁の奥は枯れ木・岩・十字架・納骨堂。通路には墓石・墓・棺・ろうそく・骨のかけら。部品は Kenney の Graveyard Kit（CC0）から使うものだけを取り出して js/kenney_graveyard.js にまとめています（作り直しは tests/build_kenney.js）。
+  - 地面はドットで描き、道は古い石畳、それ以外は枯れ草と黒い土。
+  - 明かりはかがり火と街灯。かがり火の炎と、墓の上の瘴気は KanaWorks SAKUGA VFX（VFX: KanaWorks_AI (@KanaWorks_AI)）の連番の絵を半分の大きさにして使っています（img/fx/field_*.webp、作り直しは tests/shrink_kanaworks.py）。
+  - 月明かりと霧、漂う光の粒。まだ見ていない場所は、ほかの階と同じく暗く描きます。
+- **クレジット**: 遊び方（？）の画面の下に「クレジット」を追加しました。
+- 確認: tests/scenario-necro.json（15階の画面を撮る）
 
 ## 第32版で変わったこと
 - **待機室を明るく**: 実際の時刻が夜（20時〜4時半）のときにかける紺色の幕を、0.45 から 0.12 に弱めました。土台の絵も少し明るく・鮮やかにしています。
@@ -302,6 +311,9 @@
 | `js/base_art.js` | 第19版の SVG の待機所の絵。第25版からは慰霊碑の絵だけを使っている |
 | `js/base_map.js` | 第19版・第25版: 待機所のマップ（土台の一枚絵と施設の絵・視点の移動と拡大・英雄の歩き回りと施設の利用・吹き出し・生産のポップアップ・建設のエフェクト・昼と夜） |
 | `js/field.js` | 塔の中の映像（立体）。手掛かり・物資の箱 |
+| `js/field_necro.js` | 第33版: 骨の帝国（11〜20階）の墓地のフィールド |
+| `js/kenney_graveyard.js` | 第33版: Kenney の Graveyard Kit（CC0）から取り出した墓地の部品（形と色見本） |
+| `img/fx/field_*.webp` | 第33版: KanaWorks SAKUGA VFX の炎・闇のオーラ（縮小版） |
 | `js/slashfx.js` | 第22版〜: 斬撃・魔法・回復のスプライトシート（vfx.lab で焼いてドットにしたもの）の読み込み・コマ・見た目の切り替え |
 | `img/fx/` | 第22版〜: エフェクトのスプライトシート（ドット版。第22版のなめらか版は第24版で削除） |
 | `fx-preview.html` | 第22版〜: エフェクトの見比べのページ |
@@ -315,5 +327,9 @@
 - **vfx.lab**（第22版: 斬撃のエフェクトを作った道具。コードはゲームに入れておらず、焼いた絵だけを使っている）https://github.com/spellbound-labs/vfx.lab
 
 ライセンスの全文は `js/lib/LICENSES.md` にあります。
+
+墓地の部品（第33版）: Graveyard Kit 5.0 by Kenney（kenney.nl）、CC0 1.0。
+
+炎と瘴気のエフェクト（第33版）: VFX: KanaWorks_AI (@KanaWorks_AI) — KanaWorks SAKUGA VFX（https://github.com/kanaworksai-hue/kanaworks-sakuga-vfx ）。KanaWorks_AI VFX Asset License 1.0（無料・クレジット必須。ゲームに組み込んで使うのは可、エフェクトそのものを素材集として再配布するのは不可）。
 
 敵のモデル（第24版）: Ultimate Animated Character Pack・Animated Monster Pack by Quaternius（quaternius.com）、CC0 1.0（クレジット不要・再配布も自由）。

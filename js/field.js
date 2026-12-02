@@ -64,6 +64,8 @@
 
   function clear() {
     if (!world) return;
+    for (const a of ambient) a.dispose();
+    ambient = [];
     for (const f of fxList) { world.scene.remove(f.mesh); f.dispose(); }
     fxList = [];
     for (const n of numbers) n.el.remove();
@@ -81,7 +83,15 @@
   // ---------- 草原の階（区域1: 森に囲まれた草地・土の道・小川・背の高い草むら） ----------
   const MEADOW_DARK = new THREE.Color(0.3, 0.32, 0.4);
   let terrainMesh = null, terrainCols = null, meadowWater = null;
+  let ambient = [];              // 区域ごとの動く飾り（炎・瘴気・光の粒）
   function isMeadow(map) { return map.zone === 0; }
+  function isNecro(map) { return map.zone === 1 && !!root.FieldNecro && !!root.KENNEY_GRAVE; }
+  // 骨の帝国ネクロア（第33版）: js/field_necro.js
+  function buildNecropolis() {
+    const res = root.FieldNecro.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex });
+    terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
+    updateFog(true);
+  }
 
   /** スタートから出口・巣・手掛かりへの道（タイルの並び） */
   function trailPaths(map) {
@@ -251,6 +261,7 @@
   function buildTerrain() {
     const map = ex.map;
     if (isMeadow(map)) { buildMeadow(); return; }
+    if (isNecro(map)) { buildNecropolis(); return; }
     const th = THEMES[map.zone] || THEMES[0];
     const fTex = W3.TEX.floor(th.floor), rTex = W3.TEX.rock(th.rock);
     const counts = { floor: 0, wall: 0, water: 0, bush: 0, high: 0 };
@@ -626,6 +637,7 @@
     if (waterTex) waterTex.offset.x = (t * 0.06) % 1;
     if (Math.floor(t * 2) !== update.fogT) { update.fogT = Math.floor(t * 2); updateFog(false); }
     const az = world.cam.az;
+    for (const a of ambient) a.update(dt, t, az);
     const all = ex.heroes.concat(ex.enemies);
     for (const u of all) {
       let rec = units[u.id];
@@ -839,8 +851,8 @@
       if (cv.width !== W * K || cv.height !== Hh * K) { cv.width = W * K; cv.height = Hh * K; }
       const g = cv.getContext('2d');
       g.clearRect(0, 0, cv.width, cv.height);
-      const meadow = isMeadow(map);
-      const col = { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
+      const meadow = isMeadow(map), necro = isNecro(map);
+      const col = necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
       for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;
