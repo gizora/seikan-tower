@@ -12,15 +12,18 @@
   const W = 2752, H = 1536;
   const IMG = 'img/base/';
   // 施設の絵の大きさ（Lv1〜5 の [幅, 高さ]。tests/cut_facilities.py が作った tests/base_meta.json から）
-  const FAC = {"dorm":[[187,164],[193,187],[240,262],[255,272],[300,321]],"gate":[[165,96],[201,165],[213,224],[210,266],[250,339]],"fusion":[[110,94],[130,144],[185,211],[210,284],[248,370]],"armory":[[176,164],[200,188],[216,217],[236,260],[270,307]],"training":[[155,109],[196,134],[261,179],[287,236],[400,302]],"dock":[[166,153],[217,241],[278,292],[296,429],[380,518]],"alchemy":[[48,50],[70,80],[94,132],[166,203],[232,331]]};   // 錬金場 ×0.8・合成所 ×0.92・武器倉庫 ×0.9 で表示（道や時空の隙間を隠さないように）
+  // [幅, 高さ, 土台の円の中心の高さ（絵の上から）]。Lv5 の幅を空き地に合わせて縮めた大きさ（tests/base_meta.json から）
+  const FAC = {"dorm":[[187,164,106],[193,187,129],[240,262,188],[255,272,196],[300,321,232]],"gate":[[100,57,28],[200,166,85],[215,226,147],[198,270,166],[250,344,220]],"fusion":[[111,94,59],[131,145,105],[186,212,147],[211,286,215],[250,372,289]],"armory":[[170,158,108],[192,181,126],[208,209,149],[227,250,182],[260,296,211]],"training":[[155,109,60],[196,134,74],[261,179,96],[287,236,142],[400,302,179]],"dock":[[149,137,73],[194,216,163],[249,261,179],[265,384,267],[340,463,268]],"alchemy":[[43,45,29],[63,72,51],[85,119,84],[150,184,122],[210,300,211]]};
   // 平らな施設（英雄が中に入って歩く）。重なりの順番では地面として扱う
   const FLAT = { training: 1 };
-  // ---------- 施設の位置（絵の下の真ん中 = 土台の前のふち） ----------
+  // ---------- 施設の位置（第25版の修正: 建物の土台の円の中心 = 土台の絵の空き地の中心。どの Lv でも空き地の真ん中に建つ） ----------
   const PLOTS = {
-    dorm: { x: 1100, y: 610 }, fusion: { x: 1640, y: 662 }, armory: { x: 1356, y: 834 }, alchemy: { x: 1010, y: 1012 },
-    training: { x: 1185, y: 1380 }, gate: { x: 1805, y: 942 }, dock: { x: 1846, y: 1528 },
-    farm: { x: 459, y: 900 }, lumber: { x: 694, y: 690 }, mine: { x: 2083, y: 690 },
+    dorm: { x: 1090, y: 488 }, fusion: { x: 1565, y: 560 }, armory: { x: 1330, y: 722 }, alchemy: { x: 1062, y: 852 },
+    training: { x: 1150, y: 1252 }, gate: { x: 1800, y: 842 }, dock: { x: 1885, y: 1290 },       // 発着場は島の右下の空に浮かぶ港（下の門から出る）
+    farm: { x: 459, y: 854 }, lumber: { x: 694, y: 641 }, mine: { x: 2083, y: 598 },
   };
+  const DISK = 0.25;                       // （測った値がないとき）土台の円の中心は、絵の下から幅のこの割合だけ上
+  const foot = (key, lv) => { const n = Math.max(1, Math.min(5, lv || 5)); const [w, h, cy] = FAC[key][n - 1]; return { w, h, dy: cy != null ? cy : h - w * DISK }; };
   // 土台に描かれている物（タップできる範囲: 中心 x, y, 横の半径, 縦の半径）
   const AREAS = { farm: [459, 854, 245, 170], lumber: [694, 641, 150, 85], mine: [2083, 598, 245, 160], rift: [1485, 246, 160, 130], plaza: [1495, 1004, 170, 95] };
   const TOWERS = [[555, 502], [320, 598], [897, 577], [1324, 139], [1773, 267], [2307, 598], [1816, 598], [886, 822], [1600, 1110]];
@@ -29,9 +32,9 @@
   const MEMORIAL = { x: 1346, y: 1140 };
   // 道の分かれ目（英雄はここをつないで歩く）
   const N = {
-    R: [1479, 360], C1: [1378, 449], C2: [1215, 625], C3: [1153, 694], DM: [1070, 645], F: [1560, 690], A: [1356, 870], P: [1495, 1060],
-    AL: [1080, 1035], WG: [876, 748], FA: [555, 860], L: [726, 720], G: [1760, 975], ME: [1975, 900], MI: [2050, 760], M: [1346, 1160],
-    TR: [1282, 1228], S: [1581, 1228], DK: [1700, 1440],
+    R: [1479, 360], C1: [1378, 449], C2: [1215, 640], C3: [1080, 735], DM: [1100, 612], F: [1560, 668], A: [1345, 845], P: [1495, 1060],
+    AL: [1060, 925], WG: [876, 748], FA: [555, 860], L: [726, 720], G: [1690, 960], ME: [1975, 900], MI: [2050, 760], M: [1346, 1160],
+    TR: [1282, 1228], S: [1581, 1228], DK: [1735, 1335],
   };
   const EDGES = [['R', 'C1'], ['C1', 'C2'], ['C2', 'DM'], ['C2', 'C3'], ['C2', 'F'], ['C2', 'A'], ['C3', 'AL'], ['C3', 'WG'], ['WG', 'FA'], ['WG', 'L'], ['A', 'P'], ['AL', 'P'], ['P', 'G'], ['G', 'ME'], ['ME', 'MI'], ['P', 'M'], ['M', 'TR'], ['P', 'S'], ['S', 'DK']];
   const ADJ = {};
@@ -184,8 +187,8 @@
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
       const p = PLOTS[key];
-      const fh = FAC[key] ? FAC[key][4][1] : 0;
-      const e = mk('g', { class: 'bm-plot bm-obj', 'data-key': key, transform: `translate(${p.x},${p.y})`, 'data-y': FLAT[key] ? p.y - fh : p.y }, layers.objs);
+      const front = FAC[key] ? FAC[key][4][1] - FAC[key][4][2] : 0;          // 土台の円の前のふち（ここより手前の英雄が建物の前に出る）
+      const e = mk('g', { class: 'bm-plot bm-obj', 'data-key': key, transform: `translate(${p.x},${p.y})`, 'data-y': FLAT[key] ? p.y - 400 : p.y + front }, layers.objs);
       plotEls[key] = e;
     }
     plotEls.plaza = svg.querySelector('.bm-area[data-key=plaza]');
@@ -200,8 +203,8 @@
   function lotArt(key) {
     const big = key === 'farm' || key === 'mine' || key === 'training';
     const rx = big ? 150 : 105, ry = big ? 70 : 48;
-    return `<ellipse cx="0" cy="${-ry}" rx="${rx}" ry="${ry}" fill="rgba(255,250,230,.16)" stroke="#fff6d8" stroke-width="4" stroke-dasharray="16 10" class="bm-pulse"/>`
-      + `<g transform="translate(0,${-ry})"><rect x="-5" y="-62" width="10" height="62" fill="#6a4626"/><rect x="-66" y="-100" width="132" height="42" rx="6" fill="#e2c084" stroke="#5a3c1c" stroke-width="4"/>`
+    return `<ellipse cx="0" cy="0" rx="${rx}" ry="${ry}" fill="rgba(255,250,230,.16)" stroke="#fff6d8" stroke-width="4" stroke-dasharray="16 10" class="bm-pulse"/>`
+      + `<g transform="translate(0,0)"><rect x="-5" y="-62" width="10" height="62" fill="#6a4626"/><rect x="-66" y="-100" width="132" height="42" rx="6" fill="#e2c084" stroke="#5a3c1c" stroke-width="4"/>`
       + `<text x="0" y="-70" text-anchor="middle" font-size="25" font-weight="700" fill="#3a2410">建設予定地</text></g>`;
   }
   function drawPlot(key, lv, fx) {
@@ -210,8 +213,8 @@
     const name = (D.BUILDINGS[key] || {}).name || '';
     let art = '';
     if (lv > 0 && FAC[key]) {
-      const n = Math.min(5, lv), [w, h] = FAC[key][n - 1];
-      art = `<image class="bm-fac" href="${IMG}fac_${key}_${n}.webp" x="${-w / 2}" y="${-h}" width="${w}" height="${h}"/>`;
+      const n = Math.min(5, lv), F = foot(key, n);
+      art = `<image class="bm-fac" href="${IMG}fac_${key}_${n}.webp" x="${-F.w / 2}" y="${(-F.dy).toFixed(1)}" width="${F.w}" height="${F.h}"/>`;
     } else if (lv === 0) art = lotArt(key);
     e.innerHTML = art + `<title>${name} ${lv ? 'Lv' + lv : '未建設'}</title>`;
     e.classList.toggle('lv0', lv === 0);
@@ -219,8 +222,8 @@
   }
   function buildFx(key, lv) {
     const p = PLOTS[key];
-    const fh = FAC[key] ? FAC[key][Math.max(0, Math.min(5, lv) - 1)][1] : 120;
-    const gfx = mk('g', { class: 'bm-build', transform: `translate(${p.x},${p.y - fh * 0.25}) scale(1.6)` }, layers.fx);
+    const F = FAC[key] ? foot(key, lv) : { dy: 60 };
+    const gfx = mk('g', { class: 'bm-build', transform: `translate(${p.x},${p.y - F.dy * 0.35}) scale(1.6)` }, layers.fx);
     let s = '<ellipse class="bm-ring1" cx="0" cy="0" rx="90" ry="45" fill="none" stroke="#fff3c0" stroke-width="5"/>';
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; s += `<circle class="bm-dust" cx="${Math.cos(a) * 60}" cy="${Math.sin(a) * 26}" r="${10 + (i % 3) * 3}" fill="rgba(230,220,200,.85)" style="--dx:${Math.cos(a) * 30}px;--dy:${Math.sin(a) * 14 - 10}px"/>`; }
     for (let i = 0; i < 10; i++) s += `<g transform="translate(${rnd(-80, 80).toFixed(0)},${rnd(-110, 0).toFixed(0)})"><path class="bm-spark" d="M0,-6 L2,0 L0,6 L-2,0 Z" fill="#ffe27a" style="animation-delay:${(i * 0.06).toFixed(2)}s"/></g>`;
@@ -277,11 +280,11 @@
     }
     if (info.activity === 'work' && info.work && built(info.work)) {
       const w = P[info.work];
-      if (info.work === 'farm') return { x: w.x + rnd(-170, 150), y: w.y + rnd(-120, 30), act: 'work', node: 'FA' };
-      if (info.work === 'lumber') return { x: w.x + rnd(-90, 80), y: w.y + rnd(-20, 30), act: 'work', node: 'L' };
-      if (info.work === 'mine') return { x: w.x + rnd(-150, 120), y: w.y + rnd(-60, 20), act: 'work', node: 'MI' };
+      if (info.work === 'farm') return { x: w.x + rnd(-170, 150), y: w.y + rnd(-90, 80), act: 'work', node: 'FA' };
+      if (info.work === 'lumber') return { x: w.x + rnd(-90, 80), y: w.y + rnd(20, 70), act: 'work', node: 'L' };
+      if (info.work === 'mine') return { x: w.x + rnd(-150, 120), y: w.y + rnd(20, 110), act: 'work', node: 'MI' };
     }
-    if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-130, 130), y: P.training.y - rnd(70, 190), act: 'train', node: 'TR' };
+    if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-140, 140), y: P.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (info.activity === 'rest') { if (chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
     // ふだん: 建っている施設をのぞいて回る
     const opts2 = [['plaza', 3]];
@@ -296,7 +299,7 @@
     if (key === 'memorial') return { x: MEMORIAL.x, y: MEMORIAL.y + 12, act: 'mourn', node: 'M' };
     if (key === 'gate') return { x: N.G[0] + rnd(-40, 30), y: N.G[1] + rnd(0, 20), act: 'visit-gate', node: 'G' };
     if (key === 'dock') return { x: N.DK[0] + rnd(-50, 40), y: N.DK[1] + rnd(-10, 10), act: 'visit-dock', node: 'DK' };
-    if (key === 'training') return { x: PLOTS.training.x + rnd(-130, 130), y: PLOTS.training.y - rnd(70, 190), act: 'train', node: 'TR' };
+    if (key === 'training') return { x: PLOTS.training.x + rnd(-140, 140), y: PLOTS.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (key === 'farm' || key === 'lumber' || key === 'mine') return Object.assign(spotFor(h, { activity: 'work', work: key }), {});
     return { x: nd[0] + rnd(-36, 36), y: nd[1] + rnd(-4, 8), act: 'visit-' + key, node: NODE_OF[key] };
   }
@@ -413,16 +416,27 @@
     for (const h of Object.values(heroes)) stepHero(h, dt);
     // 奥から手前へ並べ直す（手前の物が上に重なる）
     frame.sortT = (frame.sortT || 0) - dt;
-    if (frame.sortT <= 0) {
-      frame.sortT = 0.2;
-      const kids = [...layers.objs.children];
-      const y = (e) => (e.__y != null ? e.__y : Number(e.getAttribute('data-y')) || 0);
-      const sorted = kids.slice().sort((a, b) => y(a) - y(b));
-      if (sorted.some((e, i) => e !== kids[i])) for (const e of sorted) layers.objs.appendChild(e);
-    }
+    if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
     updateBubbles(dt);
     frame.nightT = (frame.nightT || 0) - dt;
     if (frame.nightT <= 0) { frame.nightT = 5; const n = nightLevel(); layers.night.setAttribute('opacity', (n * 0.45).toFixed(2)); container.classList.toggle('bm-is-night', n > 0.5); }
+  }
+  // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
+  function sortObjs() {
+    const y = (e) => (e.__y != null ? e.__y : Number(e.getAttribute('data-y')) || 0);
+    const isHero = (e) => e.hasAttribute('data-hero');
+    const kids = [...layers.objs.children];
+    const cur = kids.filter(e => !isHero(e));
+    const statics = cur.slice().sort((a, b) => y(a) - y(b));
+    if (statics.some((e, i) => e !== cur[i])) for (const e of statics) layers.objs.appendChild(e);   // 建物どうしは、ずれたときだけ（作ったとき・慰霊碑が増えたとき）
+    for (const h of kids.filter(isHero)) {
+      const idx = statics.findIndex(st => y(st) > y(h));
+      const before = idx < 0 ? null : statics[idx];
+      const want = idx < 0 ? statics[statics.length - 1] || null : idx > 0 ? statics[idx - 1] : null;
+      let n = h.nextElementSibling; while (n && isHero(n)) n = n.nextElementSibling;
+      let p = h.previousElementSibling; while (p && isHero(p)) p = p.previousElementSibling;
+      if (n !== before || p !== want) layers.objs.insertBefore(h, before);
+    }
   }
   function stepHero(h, dt) {
     const info = h.info || {};
@@ -565,8 +579,8 @@
       const ar = AREAS[key];
       const p = key === 'memorial' ? MEMORIAL : ar && (key === 'rift' || key === 'plaza' || (levels[key] || 0) > 0) ? { x: ar[0], y: ar[1] } : PLOTS[key];
       if (!p) return null;
-      const fh = FAC[key] && (levels[key] || 0) > 0 ? FAC[key][Math.min(5, levels[key]) - 1][1] : 0;
-      const q = { x: p.x, y: p.y - (key === 'memorial' ? 30 : fh ? fh * 0.45 : ar ? 0 : 60) };
+      const F = FAC[key] && (levels[key] || 0) > 0 ? foot(key, levels[key]) : null;
+      const q = { x: p.x, y: p.y - (key === 'memorial' ? 30 : F ? F.dy * 0.4 : ar ? 0 : 20) };
       const r = container.getBoundingClientRect(), sp = toScreen(q.x, q.y);
       const hit = document.elementFromPoint(sp.x, sp.y);
       if (!hit || !svg.contains(hit) || sp.y > r.bottom - r.height * 0.2 || sp.x < r.left + 20 || sp.x > r.right - 60) { cam.z = Math.max(cam.z, 2); cam.x = q.x; cam.y = q.y; applyCam(); }   // 上の表示などに隠れていれば、寄ってそこを真ん中に

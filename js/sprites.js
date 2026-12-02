@@ -762,7 +762,7 @@
     /** 全身の <img>。alt は空（名前は別に書くため） */
     heroImg(id, cls) {
       const def = D.heroById[id];
-      if (def && def.art && HART[def.art]) return `<img class="px body art ${cls || ''}" src="${this.url(this.heroCanvas(id, 'idle0'), 2)}" alt="" width="${HH * 2}" height="${HH * 2}">`;
+      if (def && def.art && HART[def.art]) return `<img class="px body art ${cls || ''}" src="${this.url(this.heroCanvas(id, 'idle0'), 2)}" data-body="${id}" alt="" width="${HH * 2}" height="${HH * 2}">`;
       return `<img class="px body ${cls || ''}" src="${this.heroUrl(id)}" alt="" width="${HW * 2}" height="${HH * 2}">`;
     },
     /** 手に入れたときのカードのイラスト（data URL）。なければ null */
@@ -774,7 +774,7 @@
     /** 手作りの英雄（VRoid の絵）か */
     isArt(id) { const def = D.heroById[id]; return !!(def && def.art && HART[def.art]); },
     artPoses(id) { const def = D.heroById[id]; return def && HART[def.art] ? HART[def.art].poses : []; },
-    faceImg(id, cls) { return `<img class="px facei ${cls || ''}" src="${this.faceUrl(id)}" alt="" width="40" height="40">`; },
+    faceImg(id, cls) { return `<img class="px facei ${cls || ''}" src="${this.faceUrl(id)}" data-face="${id}" alt="" width="40" height="40">`; },
     /** 第24版: 立体のモデルから書き出した絵がある敵か（ゴブリン・骸骨の姿） */
     hasEnemyArt(key) { return !!art3(key); },
     /** その敵の pose の絵（絵がまだなら null）。絵の大きさ（塔の中の単位）は enemyArtWorld */
@@ -793,5 +793,10 @@
 
   root.Sprites = Sprites;
   // 武器の絵を読み込んだら、英雄の絵を描き直す（待機室と塔の中は毎回 heroCanvas を呼ぶので、すぐ反映される）
-  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:') || k.startsWith('f:') || k.startsWith('u:') || k.startsWith('e3')) delete cache[k]; Sprites.version++; });
+  loadArt(() => { for (const k of Object.keys(cache)) if (k.startsWith('h:') || k.startsWith('hw:') || k.startsWith('wi:') || k.startsWith('f:') || k.startsWith('u:') || k.startsWith('e3')) delete cache[k]; Sprites.version++;
+    // 第25版: 絵を読み込む前に開いた画面（「留守のあいだに」など）の顔と全身も、描き直す
+    if (typeof document !== 'undefined') {
+      document.querySelectorAll('img[data-face]').forEach(im => { im.src = Sprites.faceUrl(im.dataset.face); });
+      document.querySelectorAll('img[data-body]').forEach(im => { im.src = Sprites.url(Sprites.heroCanvas(im.dataset.body, 'idle0'), 2); });
+    } });
 })(window);
