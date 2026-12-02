@@ -191,7 +191,7 @@
     const ortho = opts.ortho || null;
     const camera = ortho ? new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 700) : new THREE.PerspectiveCamera(opts.fov || 32, 1, 0.5, 400);
     let aspect = 1;
-    const cam = { target: new THREE.Vector3(0, 0, 0), dist: opts.dist || 26, az: ortho ? 0 : (opts.az || 0.6), pol: ortho ? ortho.pol : (opts.pol || 0.95), minDist: opts.minDist || 10, maxDist: opts.maxDist || 48, bounds: opts.bounds || 30, follow: null };
+    const cam = { target: new THREE.Vector3(0, 0, 0), dist: opts.dist || 26, az: ortho && !ortho.rotate ? 0 : (opts.az == null ? 0.6 : opts.az), pol: ortho ? ortho.pol : (opts.pol || 0.95), minDist: opts.minDist || 10, maxDist: opts.maxDist || 48, bounds: opts.bounds || 30, follow: null };
     // 第11版: 見やすい視点（なめらかに動く・寄るほど低い角度・ドラッグのあとは自動で戻る）
     cam.distGoal = cam.dist; cam.azGoal = cam.az; cam.targetGoal = null; cam.pauseUntil = 0;
     cam.home = { dist: cam.dist, az: cam.az, target: new THREE.Vector3(0, 0, 0) };
@@ -240,12 +240,12 @@
         cam.pol = opts.autoPitch[0] + (opts.autoPitch[1] - opts.autoPitch[0]) * k;
       }
       if (ortho) {                                                                    // 2D: 見える高さ = dist
-        cam.az = cam.azGoal = 0;
+        if (!ortho.rotate) cam.az = cam.azGoal = 0;               // 第34版: 塔の中の 2D 風は 90° ずつ回せる
         clampTarget();
         const hh = cam.dist / 2, hw = hh * aspect;
         Object.assign(camera, { left: -hw, right: hw, top: hh, bottom: -hh });
         camera.updateProjectionMatrix();
-        camera.position.set(cam.target.x, cam.target.y + Math.cos(cam.pol) * 300, cam.target.z + Math.sin(cam.pol) * 300);
+        camera.position.set(cam.target.x + Math.sin(cam.az) * Math.sin(cam.pol) * 300, cam.target.y + Math.cos(cam.pol) * 300, cam.target.z + Math.cos(cam.az) * Math.sin(cam.pol) * 300);
         camera.lookAt(cam.target);
         sun.target.position.copy(cam.target);
         sun.position.set(cam.target.x + sunDir.x * 40, cam.target.y + sunDir.y * 40, cam.target.z + sunDir.z * 40);
@@ -399,7 +399,7 @@
         const r = canvas.getBoundingClientRect();
         return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, visible: p.z < 1 };
       },
-      rotate(d) { if (!ortho) cam.azGoal += d; },
+      rotate(d) { if (!ortho || ortho.rotate) cam.azGoal += d; },
       ortho: !!ortho,
       zoom(f) { cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * f)); },
       /** その場所へカメラを動かす */

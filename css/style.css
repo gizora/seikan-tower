@@ -837,3 +837,8 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 
 /* 第32版: 待機室を明るく */
 .bm-island { filter: brightness(1.07) saturate(1.08); }
+/* 第34版: 塔の中の見え方（2D 風 ⇔ 3D）と、区域の大地図 */
+.x-cam .view-btn { font-size: 13px; letter-spacing: .02em; }
+.region-row { display: grid; gap: 8px; margin: 4px 0 10px; }
+.region-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 48px; text-align: left; }
+.region-btn small { font-weight: 600; opacity: .8; }

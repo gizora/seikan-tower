@@ -12,6 +12,11 @@
   function expToNext(lv) { return 30 + 25 * (lv - 1); }
   const isBossFloor = (fi) => (fi + 1) % D.FLOORS_PER_ZONE === 0;
   function floorExp(fi) { return 40 + 9 * (fi + 1); }
+  // 第34版: 見た場所（0/1 の並び）を小さく保存する
+  const b64enc = (u8) => (typeof Buffer !== 'undefined' ? Buffer.from(u8).toString('base64') : btoa(Array.from(u8, c => String.fromCharCode(c)).join('')));
+  const b64dec = (str) => (typeof Buffer !== 'undefined' ? new Uint8Array(Buffer.from(str, 'base64')) : Uint8Array.from(atob(str), c => c.charCodeAt(0)));
+  function packBits(arr) { const out = new Uint8Array(Math.ceil(arr.length / 8) + 4); new DataView(out.buffer).setUint32(0, arr.length); for (let i = 0; i < arr.length; i++) if (arr[i]) out[4 + (i >> 3)] |= 1 << (i & 7); return b64enc(out); }
+  function unpackBits(str) { if (!str) return null; try { const b = b64dec(str); const n = new DataView(b.buffer, b.byteOffset).getUint32(0); const out = new Uint8Array(n); for (let i = 0; i < n; i++) out[i] = (b[4 + (i >> 3)] >> (i & 7)) & 1; return out; } catch (e) { return null; } }
   function floorGold(fi) { return 50 + 12 * (fi + 1); }
   function firstClearGems(fi) { return isBossFloor(fi) ? 800 : 100; }
   function firstClearShards(fi) { return 4 + Math.floor(0.6 * (fi + 1)) + (isBossFloor(fi) ? 30 : 0); }
@@ -126,6 +131,7 @@
       res: Object.assign({}, D.START_RES),          // 物資（食料・木材と石材・鉱石・魔石）
       fort: { wall: 1, tower: 0 },                  // 陣地（城壁・見張り塔）
       daily: { day: '', tries: 0 },                 // 曜日のダンジョンに入った回数（その日の分）
+      regions: {},                                  // 第34版: 区域の大地図の進み具合 { key: { seed, explored(base64), cleared, taken, runs, pct } }
       hungry: false,                                // 食料が尽きている
     };
   }
@@ -213,6 +219,7 @@
       if (def && def.id === id && D.CLASSES[def.cls] && def.look && def.name) defs[id] = registerDef(def);
     }
     const out = Object.assign(base, s, { v: VERSION });
+    if (!out.regions || typeof out.regions !== 'object') out.regions = {};
     out.heroDefs = defs;
     out.tactics = Object.assign({}, D.DEFAULT_TACTICS, s.tactics || {});
     out.heroes = {};
@@ -540,6 +547,34 @@
       s.res.food = 0;
       this.save();
       return true;
+    },
+
+    // ---------- 第34版: 区域の大地図 ----------
+    regionOpen(key) { const R = D.REGIONS[key]; return !!R && this.state.cleared >= R.req; },
+    regionState(key) {
+      const s = this.state, R = D.REGIONS[key];
+      if (!s.regions) s.regions = {};
+      if (!s.regions[key]) s.regions[key] = { seed: (s.seed * 13 + R.zone * 977) % 99991 + 1, explored: '', cleared: [], taken: [], runs: 0, pct: 0 };
+      return s.regions[key];
+    },
+    /** 大地図に出かける。戦闘に渡す設定を返す */
+    regionStart(key) {
+      const R = D.REGIONS[key];
+      if (!R) return { ok: false, reason: 'bad' };
+      if (!this.regionOpen(key)) return { ok: false, reason: 'floor', req: R.req };
+      const st = this.regionState(key);
+      const z = D.ZONES[R.zone];
+      const fi = R.zone * D.FLOORS_PER_ZONE + 4;
+      return { ok: true, opts: {
+        region: { key, zone: R.zone, seed: st.seed, explored: unpackBits(st.explored), cleared: st.cleared.slice(), taken: st.taken.slice() },
+        timeLimit: R.time, mission: 'region', caches: R.caches, floorIndex: fi,
+        floor: { name: z.name, lv: D.FLOORS[fi].lv, waves: [z.pool.slice(0, 1)], zone: R.zone }, label: z.name + '（大地図）', seed: st.seed } };
+    },
+    /** 大地図の進み具合を保存する（全滅・撤退でも、見た場所と潰した巣は残る） */
+    regionSave(r) {
+      if (!r || !D.REGIONS[r.key]) return;
+      const st = this.regionState(r.key);
+      st.explored = packBits(r.explored); st.cleared = r.cleared.slice(); st.taken = r.taken.slice(); st.runs++; st.pct = r.pct;
     },
 
     // ---------- 第6版: 曜日のダンジョン ----------
@@ -1353,11 +1388,12 @@
       s.stats.battles++;
       const survivors = partyIds.filter(id => !fallenIds.includes(id) && s.heroes[id]);
       const daily = extra.daily || null;          // 曜日のダンジョン { def, tier, caches }
+      const region = extra.region || null;        // 第34版: 大地図 { key, explored, cleared, taken, newCamps, newCaches, pct }
       const dailyLv = daily ? D.DAILY_TIERS[daily.tier].lv : 0;
       const exp = daily ? Math.round((40 + 9 * dailyLv) * (win ? (daily.def.reward.exp || 1) : 0.3))
-        : Math.round(floorExp(fi) * (win ? 1 : 0.3));
+        : Math.round(floorExp(fi) * (win ? 1 : region ? 0.5 : 0.3));
       const rm = this.difficulty().reward;
-      let gold = win && !daily && !extra.trial ? Math.round(floorGold(fi) * rm) : 0;   // 試練は階の進み具合にも報酬にもならない
+      let gold = win && !daily && !region && !extra.trial ? Math.round(floorGold(fi) * rm) : 0;   // 試練は階の進み具合にも報酬にもならない
       let gems = 0;
       let shards = 0;
       let firstClear = false;
@@ -1369,6 +1405,11 @@
           else { const g = this.addRes(k, v); if (g > 0) dailyGot[k] = Math.round(g); continue; }
           dailyGot[k] = v;
         }
+        if (win) s.stats.wins++;
+      } else if (region) {
+        this.regionSave(region);
+        gold += Math.round(region.newCamps * 45 * rm);
+        shards += Math.round(region.newCamps * 3 * rm);
         if (win) s.stats.wins++;
       } else if (win && !extra.trial) {
         s.stats.wins++;
@@ -1393,7 +1434,11 @@
       }
       // 物資（勝つと、その階で集めた木材と石材・鉱石・魔石を持ち帰る）
       const supplies = daily ? dailyGot : {};
-      if (win && !daily && !extra.trial) {
+      if (region && survivors.length) {           // 物資の箱は、誰かが帰ってくれば持ち帰れる
+        const add = (k, n) => { const g = this.addRes(k, Math.round(n * rm)); if (g > 0) supplies[k] = (supplies[k] || 0) + Math.round(g); };
+        if (region.newCaches) { add('wood', 4 * region.newCaches); add('stone', 3 * region.newCaches); add('ore', 2 * region.newCaches); add('mana', 1 * region.newCaches); }
+      }
+      if (win && !daily && !region && !extra.trial) {
         const add = (k, n) => { const g = this.addRes(k, Math.round(n * rm)); if (g > 0) supplies[k] = Math.round(g); };
         add('wood', 8 + fi * 0.5);
         add('ore', 3 + fi * 0.3);

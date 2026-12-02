@@ -712,6 +712,10 @@
   };
 
   // 塔の任務（最初は不明。NPC や石碑から聞くと判明する）
+  // 第34版: 区域の大地図（試作は骨の帝国だけ）。req はその前の区域を抜けた階数
+  const REGIONS = {
+    necro: { zone: 1, req: 10, caches: 14, time: 600 },
+  };
   const MISSIONS = {
     hunt:    { name: '討伐', desc: '魔物の巣をすべて潰せ' },
     relic:   { name: '回収', desc: '散らばった遺物を3つ集めよ' },
@@ -719,6 +723,7 @@
     explore: { name: '探索', desc: '隠された出口を見つけ出せ' },
     survive: { name: '生存', desc: '押し寄せる魔物から90秒耐え抜け' },
     boss:    { name: '主の討伐', desc: 'この階の主を倒せ' },
+    region:  { name: '大地図の探索', desc: '霧を晴らし、魔物の巣を潰し、物資を持ち帰れ（時間になったら帰る）' },
   };
   // 第6版: 任務の手掛かり。調べた手掛かりの点数が CLUE_NEED に届くと、任務が判明する
   const CLUES = {
@@ -766,7 +771,7 @@
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
-    REL_COMPAT, QUARREL, MISSIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
+    REL_COMPAT, QUARREL, MISSIONS, REGIONS, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],

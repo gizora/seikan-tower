@@ -208,6 +208,131 @@
     return map;
   }
 
+  // ---------- 第34版: 区域の大地図（同じ seed なら毎回同じ地図。探索した場所は保存して次も使う） ----------
+  /**
+   * 3×3 のエリア（区域の地名）を、曲がりくねった通路でつなぐ。左上がスタート、右下がいちばん奥（ボスの部屋の予定地）
+   * 返り値は makeMap と同じ形 + areas（[{ x, y, name }]）・region: true
+   */
+  function makeRegionMap(seed, zone, size) {
+    const W = size || 112, H = size || 112, K = W / 96;
+    const rng = mulberry(seed * 7919 + zone * 104729 + 31);
+    let tiles = new Uint8Array(W * H).fill(T.WALL);
+    const inb = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2;
+    const dig = (x, y, r) => {
+      for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
+        const nx = Math.round(x) + dx, ny = Math.round(y) + dy;
+        if (inb(nx, ny) && dx * dx + dy * dy <= r * r + 0.3) tiles[ny * W + nx] = T.FLOOR;
+      }
+    };
+    // エリアの中心（3×3 のマス目に、少しずらして置く）
+    const G = 3, cw = W / G, ch = H / G;
+    const Z = D.ZONES[zone] || D.ZONES[0];
+    const areas = [];
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
+      areas.push({ gx, gy, x: Math.round(cw * (gx + 0.5) + (rng() - 0.5) * cw * 0.3), y: Math.round(ch * (gy + 0.5) + (rng() - 0.5) * ch * 0.3) });
+    }
+    areas.forEach((a, i) => { a.name = i === areas.length - 1 ? Z.bossRoom : Z.places[i % Z.places.length]; });
+    // 部屋: 中心のまわりに、大きさの違う丸をいくつか重ねる
+    for (const a of areas) {
+      const big = (8.5 + rng() * 3.5) * K;
+      dig(a.x, a.y, big);
+      for (let k = 0; k < 7; k++) {
+        const ang = rng() * Math.PI * 2, d = big * (0.55 + rng() * 0.7);
+        dig(a.x + Math.cos(ang) * d, a.y + Math.sin(ang) * d, (3 + rng() * 3.5) * K);
+      }
+    }
+    // 通路: となりのエリアどうしを、ランダムな木（全部つながる）+ 少しの近道でつなぐ
+    const edges = [];
+    for (let i = 0; i < areas.length; i++) for (let j = i + 1; j < areas.length; j++) {
+      const a = areas[i], b = areas[j];
+      if (Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy) === 1) edges.push([i, j]);
+    }
+    for (let i = edges.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [edges[i], edges[j]] = [edges[j], edges[i]]; }
+    const group = areas.map((_, i) => i);
+    const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
+    const links = [];
+    for (const [i, j] of edges) {
+      if (find(i) !== find(j)) { group[find(i)] = find(j); links.push([i, j]); }
+      else if (rng() < 0.3) links.push([i, j]);
+    }
+    for (const [i, j] of links) {
+      const a = areas[i], b = areas[j];
+      let x = a.x, y = a.y, guard = 0;
+      const wide = rng() < 0.5 ? 2.4 : 1.6;
+      while ((Math.abs(x - b.x) > 1 || Math.abs(y - b.y) > 1) && guard++ < 900) {
+        const dx = b.x - x, dy = b.y - y;
+        if (rng() < 0.72) { if (Math.abs(dx) > Math.abs(dy)) x += Math.sign(dx); else y += Math.sign(dy); }
+        else if (rng() < 0.5) x += rng() < 0.5 ? -1 : 1; else y += rng() < 0.5 ? -1 : 1;
+        x = Math.max(3, Math.min(W - 4, x)); y = Math.max(3, Math.min(H - 4, y));
+        dig(x, y, wide);
+        if (rng() < 0.025) dig(x + (rng() - 0.5) * 6, y + (rng() - 0.5) * 6, 2.5 + rng() * 2.5);   // 通路の脇の小部屋
+      }
+    }
+    // 壁のふちを少し崩して、自然な形に
+    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? T.WALL : tiles[y * W + x];
+    for (let it = 0; it < 2; it++) {
+      const next = tiles.slice();
+      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && at(x + dx, y + dy) === T.WALL) n++;
+        const i = y * W + x;
+        if (tiles[i] === T.WALL && n <= 3 && inb(x, y) && rng() < 0.7) next[i] = T.FLOOR;
+        else if (tiles[i] === T.FLOOR && n >= 6) next[i] = T.WALL;
+      }
+      tiles = next;
+    }
+    // 部屋の中に、ときどき柱のような壁（隠れる場所）
+    for (const a of areas) for (let k = 0; k < 5; k++) {
+      const x = Math.round(a.x + (rng() - 0.5) * 12), y = Math.round(a.y + (rng() - 0.5) * 12);
+      if (inb(x, y) && Math.hypot(x - a.x, y - a.y) > 2.5) tiles[y * W + x] = T.WALL;
+    }
+    for (let x = 0; x < W; x++) { tiles[x] = T.WALL; tiles[(H - 1) * W + x] = T.WALL; }
+    for (let y = 0; y < H; y++) { tiles[y * W] = T.WALL; tiles[y * W + W - 1] = T.WALL; }
+    const map = { w: W, h: H, tiles, zone, areas, region: true };
+    const nearestFloor = (p) => {
+      for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const x = p.x + dx, y = p.y + dy; if (x > 0 && y > 0 && x < W - 1 && y < H - 1 && tiles[y * W + x] === T.FLOOR) return { x, y }; }
+      return { x: p.x, y: p.y };
+    };
+    const start = nearestFloor(areas[0]);
+    const exit = nearestFloor(areas[areas.length - 1]);
+    // スタートから行けない床は壁にする
+    const keepReach = () => { const d = bfs(map, start.x, start.y); for (let i = 0; i < W * H; i++) if (tiles[i] !== T.WALL && d[i] < 0) tiles[i] = T.WALL; return d; };
+    keepReach();
+    // 地形: 高台・草むら・水（エリアの数に合わせて多め）
+    const near = (x, y, p, r) => Math.abs(x - p.x) + Math.abs(y - p.y) <= r;
+    const blob = (type, count, size) => {
+      for (let n = 0; n < count; n++) for (let tries = 0; tries < 30; tries++) {
+        const cx = 2 + Math.floor(rng() * (W - 4)), cy = 2 + Math.floor(rng() * (H - 4));
+        if (tiles[cy * W + cx] !== T.FLOOR || near(cx, cy, start, 6) || near(cx, cy, exit, 4)) continue;
+        const r = size * (0.6 + rng() * 0.6);
+        for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) {
+          if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
+          if (tiles[y * W + x] === T.FLOOR && Math.hypot(x - cx, y - cy) <= r && !near(x, y, start, 3)) tiles[y * W + x] = type;
+        }
+        break;
+      }
+    };
+    blob(T.HIGH, Math.round(14 * K * K), 2.4);
+    blob(T.BUSH, Math.round(22 * K * K), 2.0);
+    blob(T.WATER, Math.round(7 * K * K), 2.0);
+    keepReach();
+    map.start = start;
+    map.exit = exit;
+    map.dist = bfs(map, start.x, start.y);
+    let far = 0;
+    for (let i = 0; i < W * H; i++) if (map.dist[i] > far) far = map.dist[i];
+    map.far = far;
+    map.rng = rng;
+    return map;
+  }
+  /** その場所がどのエリアか（いちばん近いエリアの中心） */
+  function areaAt(map, x, y) {
+    if (!map.areas) return null;
+    let best = null, bd = Infinity;
+    for (const a of map.areas) { const d = Math.hypot(a.x - x, a.y - y); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+
   /** 床のうち、スタートからの距離が [lo, hi]（割合）の場所を1つ選ぶ（others から gap 以上離す） */
   function placeAt(map, lo, hi, others, gap) {
     const { w, h, tiles, dist, far, rng } = map;
@@ -229,6 +354,7 @@
     sx = Math.round(sx); sy = Math.round(sy); tx = Math.round(tx); ty = Math.round(ty);
     if (sx === tx && sy === ty) return [];
     if (tx < 0 || ty < 0 || tx >= w || ty >= h) return null;
+    if (w * h > 2500) return findPathBig(map, sx, sy, tx, ty);
     const start = sy * w + sx, goal = ty * w + tx;
     const came = new Int32Array(w * h).fill(-1);
     const g = new Float32Array(w * h).fill(Infinity);
@@ -256,6 +382,40 @@
         if (dx && dy && (!passable(tiles[y * w + nx]) || !passable(tiles[ny * w + x]))) continue;   // 角を斜めに抜けない
         const cost = g[p] + (dx && dy ? 1.41 : 1);
         if (cost < g[np]) { g[np] = cost; came[np] = p; f[np] = cost + H(np); if (!inOpen[np]) { open.push(np); inOpen[np] = 1; } }
+      }
+    }
+    if (came[goal] < 0) return null;
+    const path = [];
+    for (let p = goal; p !== start; p = came[p]) path.push({ x: p % w, y: (p / w) | 0 });
+    return path.reverse();
+  }
+
+  /** 第34版: 大地図用（二分ヒープで速く。遠くまで探せる） */
+  function findPathBig(map, sx, sy, tx, ty) {
+    const { w, h, tiles } = map;
+    const N = w * h, start = sy * w + sx, goal = ty * w + tx;
+    const came = new Int32Array(N).fill(-1), g = new Float32Array(N).fill(Infinity), closed = new Uint8Array(N);
+    const heap = [], hf = [];
+    const push = (p, f) => { heap.push(p); hf.push(f); let i = heap.length - 1; while (i > 0) { const q = (i - 1) >> 1; if (hf[q] <= hf[i]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; [hf[q], hf[i]] = [hf[i], hf[q]]; i = q; } };
+    const pop = () => { const top = heap[0], lp = heap.pop(), lf = hf.pop(); if (heap.length) { heap[0] = lp; hf[0] = lf; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let m = i; if (l < heap.length && hf[l] < hf[m]) m = l; if (r < heap.length && hf[r] < hf[m]) m = r; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; [hf[m], hf[i]] = [hf[i], hf[m]]; i = m; } } return top; };
+    const H = (p) => { const x = p % w, y = (p / w) | 0, dx = Math.abs(x - tx), dy = Math.abs(y - ty); return Math.max(dx, dy) + 0.41 * Math.min(dx, dy); };
+    g[start] = 0; push(start, H(start));
+    let guard = 0;
+    while (heap.length && guard++ < N) {
+      const p = pop();
+      if (closed[p]) continue;
+      closed[p] = 1;
+      if (p === goal) break;
+      const x = p % w, y = (p / w) | 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        const np = ny * w + nx;
+        if (closed[np] || (!passable(tiles[np]) && np !== goal)) continue;
+        if (dx && dy && (!passable(tiles[y * w + nx]) || !passable(tiles[ny * w + x]))) continue;
+        const cost = g[p] + (dx && dy ? 1.41 : 1);
+        if (cost < g[np]) { g[np] = cost; came[np] = p; push(np, cost + H(np)); }
       }
     }
     if (came[goal] < 0) return null;
@@ -320,8 +480,13 @@
     this.lastHeroDeath = -99;
     this.summary = { deaths: 0, healed: 0, skills: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
-    const map = this.map = makeMap(opts.floorIndex, opts.seed || 1);
+    // 第34版: 区域の大地図（opts.region = { key, zone, seed, explored, cleared, taken }）
+    this.region = opts.region || null;
+    this.timeLimit = opts.timeLimit || TIME_LIMIT;
+    const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : makeMap(opts.floorIndex, opts.seed || 1);
     this.explored = new Uint8Array(map.w * map.h);
+    if (this.region && this.region.explored && this.region.explored.length === this.explored.length) this.explored.set(this.region.explored);
+    this.areaName = null;
     // 任務
     const boss = this.floor.waves.some(wv => wv.some(k => D.ENEMIES[k].boss));
     const kinds = ['hunt', 'relic', 'escort', 'explore', 'survive'];
@@ -354,8 +519,9 @@
     const placed = [map.start];
     const waves = this.floor.waves.slice();
     const normalWaves = waves.filter(wv => !wv.some(k => D.ENEMIES[k].boss));
-    const campCount = opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
+    const campCount = this.region ? 0 : opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
     this.camps = [];
+    if (this.region) this.placeRegionCamps(placed);
     for (let c = 0; c < campCount; c++) {
       const isBossCamp = boss && c === campCount - 1;
       const wave = isBossCamp ? waves.find(wv => wv.some(k => D.ENEMIES[k].boss)) : normalWaves[c % Math.max(1, normalWaves.length)] || waves[0];
@@ -388,7 +554,13 @@
     if (kind === 'relic') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.relics.push({ x: sp.x, y: sp.y, taken: false }); } }
     // 曜日のダンジョン: 物資の箱
     this.caches = [];
-    for (let r = 0; r < (opts.caches || 0); r++) { const sp = placeAt(map, 0.15, 1, placed, 5) || placeAt(map, 0.1, 1, placed, 3); if (sp) { placed.push(sp); this.caches.push({ x: sp.x, y: sp.y, taken: false }); } }
+    for (let r = 0; r < (opts.caches || 0); r++) { const sp = placeAt(map, 0.15, 1, placed, 5) || placeAt(map, 0.1, 1, placed, 3); if (sp) { placed.push(sp); this.caches.push({ id: r, x: sp.x, y: sp.y, taken: false }); } }
+    if (this.region) {
+      const taken = new Set(this.region.taken || []);
+      for (const c of this.caches) if (taken.has(c.id)) c.taken = true;
+      this.startCleared = this.camps.filter(c => c.cleared).map(c => c.id);
+      this.startTaken = this.caches.filter(c => c.taken).map(c => c.id);
+    }
     // 見張り塔の偵察
     this.scout = Math.max(0, Math.min(5, opts.scout || 0));
     this.reveal(map.start.x, map.start.y, SIGHT + 1 + this.scout * 1.5);
@@ -407,6 +579,24 @@
   }
 
   const P = Expedition.prototype;
+  /** 第34版: 大地図の魔物の巣（エリアごとに1つ + 通路に少し。置き場所は毎回同じ。潰した巣はもう出ない） */
+  P.placeRegionCamps = function (placed) {
+    const map = this.map, R = this.region;
+    const cleared = new Set(R.cleared || []);
+    const zone = map.zone;
+    const add = (id, spot) => {
+      const ratio = Math.max(0, map.dist[spot.y * map.w + spot.x]) / Math.max(1, map.far);
+      const fl = D.FLOORS[zone * D.FLOORS_PER_ZONE + Math.min(8, Math.round(ratio * 8))];
+      const normal = fl.waves.map(wv => wv.filter(k => !D.ENEMIES[k].boss)).filter(wv => wv.length);
+      const wave = normal[id % Math.max(1, normal.length)] || ['skeleton'];
+      const camp = { id, x: spot.x, y: spot.y, boss: false, cleared: cleared.has(id), units: [], lv: fl.lv };
+      if (!camp.cleared) wave.forEach((key) => camp.units.push(this.spawnEnemy(key, spot.x, spot.y, camp)));
+      this.camps.push(camp);
+      placed.push(spot);
+    };
+    map.areas.forEach((a, i) => { if (i > 0) add(i, this.freeNear(a.x, a.y)); });
+    for (let k = 0; k < 4; k++) { const sp = placeAt(map, 0.2, 0.95, placed, 10); if (sp) add(100 + k, sp); }
+  };
   P.unit = function (u) {
     return Object.assign({ uid: ++this.uid, alive: true, atkT: this.rng() * 0.8, skillT: 2 + this.rng() * 2, guardT: 0, tauntT: 0, defUpT: 0, atkUpT: 0,
       fear: 0, bleed: 0, bleedT: 0, path: null, pathT: 0, goal: null, order: null, action: 'wait', slackT: 0, fleeT: 0, target: null, think: 0, face: 1,
@@ -422,14 +612,14 @@
   };
   P.spawnEnemy = function (key, x, y, camp) {
     const tpl = D.ENEMIES[key];
-    const st = enemyStats(tpl, this.floor.lv);
+    const st = enemyStats(tpl, (camp && camp.lv) || this.floor.lv);
     const pos = this.freeNear(x + Math.round((this.rng() - 0.5) * 3), y + Math.round((this.rng() - 0.5) * 3));
     const ranged = tpl.sprite === 'shaman' || tpl.sprite === 'eye' || key === 'iceWitch' || !!tpl.ranged;
     const ab = this.abyss ? D.ABYSS : { hp: 1, atk: 1, def: 1 };
     const u = this.unit({
       id: 'e' + (this.uid + 1), side: 'enemy', key, name: tpl.name, boss: !!tpl.boss, skill: tpl.skill || null, crit: 0.05,
       maxHp: Math.round(st.hp * this.enemyMult * ab.hp), hp: Math.round(st.hp * this.enemyMult * ab.hp), atk: Math.round(st.atk * this.enemyMult * ab.atk), def: Math.round(st.def * ab.def), spd: st.spd,
-      range: ranged ? 4 : 1.4, x: pos.x, y: pos.y, home: { x: pos.x, y: pos.y }, camp, lv: this.floor.lv,
+      range: ranged ? 4 : 1.4, x: pos.x, y: pos.y, home: { x: pos.x, y: pos.y }, camp, lv: (camp && camp.lv) || this.floor.lv,
     });
     if (tpl.barrier) { u.maxShield = Math.round(u.maxHp * tpl.barrier); u.shield = u.maxShield; u.shieldT = 0; }
     this.enemies.push(u);
@@ -731,10 +921,13 @@
       if (u.side === 'hero') this.heroStatus(u, dt);
       if (!u.alive) continue;
       u.think -= dt;
+      // 第34版: 大地図では、英雄から遠い敵は眠らせておく（動かさない）
+      if (this.region && u.side === 'enemy' && !u.target && this.heroes.every(h => !h.alive || Math.abs(h.x - u.x) + Math.abs(h.y - u.y) > 26)) continue;
       if (u.side === 'hero') this.heroThink(u, dt); else this.enemyThink(u, dt);
     }
     this.updateNpc(dt);
     this.updateMission(dt);
+    if (this.region) this.updateArea();
     this.betrayalCheck(dt);
     // ひと息（敵が近くにいないと少しずつ回復）
     const fighting = this.aliveHeroes().some(h => this.aliveEnemies().some(e => this.dist(e, h) < 7));
@@ -746,10 +939,24 @@
     else if (this.mission.exitOpen && alive.some(h => this.dist(h, this.map.exit) < 1.6)) {
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
-    } else if (this.time >= TIME_LIMIT) this.finish(false, 'timeout');
+    } else if (this.time >= this.timeLimit) { if (this.region) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); } else this.finish(false, 'timeout'); }
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;
+  };
+
+  /** 第34版: 先頭の英雄が新しいエリアに入ったら知らせる */
+  P.updateArea = function () {
+    if (Math.floor(this.time) === this.areaT) return;
+    this.areaT = Math.floor(this.time);
+    const lead = this.aliveHeroes()[0];
+    if (!lead) return;
+    const a = areaAt(this.map, lead.x, lead.y);
+    if (a && a.name !== this.areaName) {
+      this.areaName = a.name;
+      this.note(`「${a.name}」に入った`, 'sys');
+      this.emit({ type: 'area', name: a.name });
+    }
   };
 
   P.autoRetreat = function () {
@@ -794,7 +1001,7 @@
     if (Math.abs(dx) > 0.05) u.face = dx < 0 ? -1 : 1;
     if (dd > 0.01) { u.dirX = dx / dd; u.dirY = dy / dd; }
     u.moving = true;
-    if (u.side === 'hero') this.reveal(u.x, u.y, SIGHT);
+    if (u.side === 'hero') this.reveal(u.x, u.y, this.region ? 5 : SIGHT);   // 第34版: 大地図は見える範囲を少し狭く
     return false;
   };
 
@@ -1079,7 +1286,8 @@
     else if (m.kind === 'hunt' || m.kind === 'boss') goal = nearest(this.camps.filter(cc => !cc.cleared && (m.kind === 'hunt' || cc.boss) && known(cc)));
     else if (m.kind === 'relic') goal = nearest(this.relics.filter(rr => !rr.taken && known(rr)));
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
-    if (!goal && !m.exitOpen) goal = nearest(this.caches.filter(r => !r.taken && known(r)));
+    if (!goal && !m.exitOpen) goal = nearest(this.caches.filter(r => !r.taken && known(r) && (!this.region || this.dist(r, u) < 20)));
+    if (!goal && m.kind === 'region') goal = nearest(this.camps.filter(cc => !cc.cleared && known(cc) && this.dist(cc, u) < 16));
     if (!goal && !m.exitOpen && m.revealed && m.kind === 'survive') { u.action = 'guard'; return; }
     // 別の組の先頭（二手に分かれた・偵察）は、本隊から離れた場所を探す
     const sub = leader && u !== leader;
@@ -1096,6 +1304,7 @@
   /** まだ見ていない場所のうち近いところ */
   P.frontier = function (u, avoid) {
     if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0 && (!avoid || Math.hypot(u.explore.x - avoid.x, u.explore.y - avoid.y) > 6)) return u.explore;
+    if (this.region) return (u.explore = this.frontierBfs(u, avoid));
     const { w, h, tiles } = this.map;
     let best = null, bd = Infinity;
     for (let i = 0; i < 160; i++) {
@@ -1107,6 +1316,28 @@
     }
     u.explore = best || this.map.exit;
     return u.explore;
+  };
+
+  /** 第34版: 大地図では、歩いて行ける中でいちばん近いまだ見ていない場所へ（少し先を目指す） */
+  P.frontierBfs = function (u, avoid) {
+    const { w, h, tiles } = this.map;
+    const s = Math.round(u.y) * w + Math.round(u.x);
+    const seen = new Uint8Array(w * h);
+    const q = [s]; seen[s] = 1;
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i], x = p % w, y = (p / w) | 0;
+      if (!this.explored[p] && (!avoid || Math.hypot(x - avoid.x, y - avoid.y) > 8)) {
+        // 見えていない場所の少し奥を目指すと、ちょこちょこ止まらずに進む
+        return { x, y };
+      }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, np = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[np]) continue;
+        seen[np] = 1;
+        if (passable(tiles[np]) || !this.explored[np]) { if (passable(tiles[np])) q.push(np); }
+      }
+    }
+    return null;
   };
 
   P.updateNpc = function (dt) {
@@ -1201,6 +1432,14 @@
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done }, caches: this.caches.filter(c => c.taken).length,
       clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(), learned: this.learned.slice(), trial: this.trial,
     };
+    if (this.region) {
+      const cl = this.camps.filter(c => c.cleared).map(c => c.id), tk = this.caches.filter(c => c.taken).map(c => c.id);
+      let ex = 0, all = 0;
+      for (let i = 0; i < this.explored.length; i++) if (this.map.tiles[i] !== T.WALL) { all++; if (this.explored[i]) ex++; }
+      this.result.region = { key: this.region.key, explored: this.explored.slice(), cleared: cl, taken: tk,
+        newCamps: cl.filter(id => !this.startCleared.includes(id)).length, newCaches: tk.filter(id => !this.startTaken.includes(id)).length,
+        pct: Math.round(ex / Math.max(1, all) * 100), camps: this.camps.length, caches: this.caches.length };
+    }
     this.emit(Object.assign({ type: 'end' }, this.result));
   };
 
@@ -1212,7 +1451,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

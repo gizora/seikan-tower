@@ -637,7 +637,8 @@
     if (waterTex) waterTex.offset.x = (t * 0.06) % 1;
     if (Math.floor(t * 2) !== update.fogT) { update.fogT = Math.floor(t * 2); updateFog(false); }
     const az = world.cam.az;
-    for (const a of ambient) a.update(dt, t, az);
+    fitFog();
+    for (const a of ambient) a.update(dt, t, az, world);
     const all = ex.heroes.concat(ex.enemies);
     for (const u of all) {
       let rec = units[u.id];
@@ -729,7 +730,7 @@
     if (exitObj) {
       const m = ex.mission;
       const seen = ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1;
-      exitObj.group.visible = seen && (m.exitFound || m.kind !== 'explore');
+      exitObj.group.visible = !ex.region && seen && (m.exitFound || m.kind !== 'explore');
       exitObj.disc.material.color.set(m.exitOpen ? 0xc8a8ff : 0x4a3a6a);
       exitObj.disc.material.opacity = m.exitOpen ? 0.9 : 0.3;
       exitObj.group.rotation.y = az;
@@ -789,17 +790,51 @@
     opts.onTapGround && opts.onTapGround(tx, ty);
   }
 
+  // ---------- 第34版: 見え方（3D ⇔ 2D 風）。2D 風は真上寄りの斜めから・遠近なし・景色はドット・90° ずつ回す ----------
+  const VIEW_KEY = 'seikan-tower-view';
+  let viewMode = (() => { try { return root.localStorage.getItem(VIEW_KEY) === '2d' ? '2d' : '3d'; } catch (e) { return '3d'; } })();
+  let running = false;
+  const homeDist = () => (viewMode === '2d' ? 16 : 13);
+  function makeWorld() {
+    const common = { bounds: 30, bloom: 0.35, tilt: false, keepFollow: true, followResume: 3000, onTap };
+    world = viewMode === '2d'
+      ? W3.createWorld(container, Object.assign({ ortho: { pol: 0.86, rotate: true }, az: 0, dist: 16, minDist: 8, maxDist: 44, shadowSize: 20, pixel: true, dots: 210 }, common))
+      : W3.createWorld(container, Object.assign({ dist: 13, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 34, shadowSize: 16, pixel: false, autoPitch: [0.98, 0.62] }, common));
+    world.onFrame = (dt) => update(dt);
+    if (layer) container.appendChild(layer);          // 数字の層をいちばん上に
+  }
+  /** 2D 風のときは、カメラが遠く（300）にあるので、霧の距離をそれに合わせる */
+  function fitFog() {
+    if (!world.ortho || !world.scene.fog) return;
+    const d = world.cam.dist;
+    world.scene.fog.near = 300 + d * 0.2; world.scene.fog.far = 300 + d * 2.2;
+  }
+
   const Field = {
     mount(el, options) {
       opts = options || {};
       if (root.SlashFX && root.SlashFX.style() !== 'old') root.SlashFX.preload();
       if (world && container === el) return;
       container = el;
-      world = W3.createWorld(el, { dist: 13, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 34, bounds: 30, shadowSize: 16, bloom: 0.35, pixel: false, tilt: false, autoPitch: [0.98, 0.62], keepFollow: true, followResume: 3000, onTap });
       layer = document.createElement('div');
       layer.className = 'num-layer';
       el.appendChild(layer);
-      world.onFrame = (dt) => update(dt);
+      makeWorld();
+    },
+    view() { return viewMode; },
+    /** 見え方を変える（作り直して、今の階を描き直す） */
+    setView(v) {
+      viewMode = v === '2d' ? '2d' : '3d';
+      try { root.localStorage.setItem(VIEW_KEY, viewMode); } catch (e) { /* 保存できなくても続ける */ }
+      if (!world) return viewMode;
+      const cur = ex, wasRunning = running;
+      if (cur) clear();
+      world.dispose();
+      makeWorld();
+      if (cur) { ex = null; Field.load(cur); }
+      world.resize();
+      if (wasRunning) world.start();
+      return viewMode;
     },
     load(expedition) {
       clear();
@@ -811,7 +846,8 @@
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
       world.cam.follow = () => center();
-      world.setDist(13); world.cam.home.dist = 13;
+      world.setDist(homeDist()); world.cam.home.dist = homeDist();
+      world.cam.bounds = Math.max(30, Math.max(ex.map.w, ex.map.h) * 0.72);
       onEvent.saidEnemy = false;
       setTimeout(() => { if (ex && ex.leader()) say(ex.leader().id, 'start', true); }, 1200);
       world.resize();
@@ -820,8 +856,8 @@
     events(list) { for (const e of list) onEvent(e); },
     say(uid, key) { return say(uid, key, true); },
     bubbleCount() { return bubbles.length; },
-    start() { if (world) world.start(); },
-    stop() { if (world) world.stop(); },
+    start() { running = true; if (world) world.start(); },
+    stop() { running = false; if (world) world.stop(); },
     resize() { if (world) world.resize(); },
     setTargeting(on) { targeting = !!on; },
     setPicked(uid) { picked = uid; },
@@ -840,7 +876,7 @@
       world.scene.add(movePreview);
       setTimeout(() => { if (movePreview) { world.scene.remove(movePreview); movePreview = null; } }, 1600);
     },
-    rotate(d) { if (world) world.rotate(d); },
+    rotate(d) { if (world) world.rotate(world.ortho ? Math.sign(d) * Math.PI / 2 : d); },
     /** 視点の状態（テスト用） */
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
@@ -848,22 +884,31 @@
     drawMap(cv) {
       if (!ex || !cv) return;
       const map = ex.map, W = map.w, Hh = map.h, K = 3;
-      if (cv.width !== W * K || cv.height !== Hh * K) { cv.width = W * K; cv.height = Hh * K; }
+      // 第34版: 大地図は、英雄たちのまわり 48 マスだけを映す
+      const V = W > 60 ? 48 : 0;
+      let ox = 0, oy = 0;
+      if (V) {
+        const hs = ex.aliveHeroes(), c = hs.length ? hs.reduce((a, h) => ({ x: a.x + h.x / hs.length, y: a.y + h.y / hs.length }), { x: 0, y: 0 }) : map.start;
+        ox = Math.max(0, Math.min(W - V, Math.round(c.x - V / 2))); oy = Math.max(0, Math.min(Hh - V, Math.round(c.y - V / 2)));
+      }
+      const VW = V || W, VH = V || Hh;
+      if (cv.width !== VW * K || cv.height !== VH * K) { cv.width = VW * K; cv.height = VH * K; }
       const g = cv.getContext('2d');
       g.clearRect(0, 0, cv.width, cv.height);
       const meadow = isMeadow(map), necro = isNecro(map);
       const col = necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
-      for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+      for (let y = oy; y < oy + VH; y++) for (let x = ox; x < ox + VW; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;
         g.fillStyle = col[map.tiles[i]] || '#555';
-        g.fillRect(x * K, y * K, K, K);
+        g.fillRect((x - ox) * K, (y - oy) * K, K, K);
       }
-      const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round(x * K + K / 2 - s / 2), Math.round(y * K + K / 2 - s / 2), s, s); };
+      const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round((x - ox) * K + K / 2 - s / 2), Math.round((y - oy) * K + K / 2 - s / 2), s, s); };
       const seen = (x, y) => ex.explored[Math.round(y) * W + Math.round(x)] === 1;
       for (const c of ex.camps) if (!c.cleared && seen(c.x, c.y)) dot(c.x, c.y, '#e04a4a', 5);
+      if (ex.region) for (const r of ex.caches) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffd36a', 4);
       for (const c of ex.clues) if (!c.found && (c.seen || seen(c.x, c.y))) dot(c.x, c.y, '#8ad8ff', 4);
-      if (seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
+      if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
       for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, '#ff7a5a', 3);
       for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
     },

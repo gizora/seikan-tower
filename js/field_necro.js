@@ -120,8 +120,11 @@
   function build(api) {
     const { world, map, T, toWorld, SC, trailPaths } = api;
     const W = map.w, Hh = map.h;
-    const PPT = 8, M = 4;
+    const M = 4;
     const TW = W + M * 2, TH = Hh + M * 2;
+    const PPT = TW * 8 > 1024 ? Math.max(5, Math.floor(1024 / TW)) : 8;     // 地面の絵は 1024 ドットまで
+    // 第34版: 大地図は、かたまり（CH×CH マス）ごとに分けて、カメラの近くだけ描く
+    const big = W * Hh > 2500, CH = 20;
     const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= Hh) ? T.WALL : map.tiles[y * W + x];
     const passable = (t) => t !== T.WALL && t !== T.WATER;
     const seed = map.tiles.reduce((a, v, i) => (a + v * (i % 97)) % 100000, 11);
@@ -175,11 +178,22 @@
     // ---------- 置くもの ----------
     const tileIndex = new Array(W * Hh);
     const lists = {};
-    const put = (key, tx, ty, it) => { (lists[key] = lists[key] || []).push(Object.assign(it, { tile: (tx >= 0 && ty >= 0 && tx < W && ty < Hh) ? ty * W + tx : -1 })); };
+    const put = (key, tx, ty, it) => { if (big) key += '|' + Math.floor((tx + M) / CH) + '_' + Math.floor((ty + M) / CH); (lists[key] = lists[key] || []).push(Object.assign(it, { tile: (tx >= 0 && ty >= 0 && tx < W && ty < Hh) ? ty * W + tx : -1 })); };
     const pickW = (pairs) => { let k = r(), s = 0; for (const [name, w] of pairs) { s += w; if (k < s) return name; } return pairs[pairs.length - 1][0]; };
     const SIDE = [[0, 1, Math.PI], [0, -1, 0], [1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2]];   // 隣（dx, dy）と、壁の板をそちらへ向ける回転
     const lights = [];
     let startLit = false;
+    const depth = new Uint8Array(TW * TH).fill(255);
+    if (big) {
+      const q = [];
+      for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) if (passable(tileAt(tx, ty))) { const i = (ty + M) * TW + tx + M; depth[i] = 0; q.push(i); }
+      for (let k = 0; k < q.length; k++) {
+        const i = q[k], x = i % TW, y = (i / TW) | 0;
+        if (depth[i] >= 5) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const j = ny * TW + nx; if (depth[j] === 255) { depth[j] = depth[i] + 1; q.push(j); } }
+      }
+    }
+    const LMAX = big ? 40 : 12, LGAP = big ? 7 : 5;
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty);
       const p = toWorld(tx, ty, map);
@@ -197,6 +211,8 @@
           // 壁の奥にも少し（向こうが墓地だとわかるように）
           if (r() < 0.35) put(pickW([['gravestone-cross-large', 0.4], ['pine-crooked', 0.35], ['rocks-tall', 0.25]]), tx, ty, { x: p.x - open[0][0] * 0.15 + jx * 0.3, z: p.z - open[0][1] * 0.15 + jz * 0.3, ry: r() * 6.3, s: 1.3 + r() * 0.3, tint: 0.8 + r() * 0.2 });
         } else {
+          // 大地図の壁の奥深く（通路から 4 マス以上）は、ときどき木を立てるだけ（描く数を減らす）
+          if (big && depth[(ty + M) * TW + tx + M] > 3) { if (r() < 0.07) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.7 + r() * 0.2 }); continue; }
           const k = r();
           if (k < 0.28) put(r() < 0.75 ? 'pine-crooked' : 'pine-fall-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.25 + r() * 0.4, tint: 0.75 + r() * 0.25 });
           else if (k < 0.42) put('rocks-tall', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.4 + r() * 0.5, tint: 0.8 + r() * 0.2 });
@@ -218,7 +234,7 @@
       const nW = SIDE.filter(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL).length;
       // 明かり（壁ぎわ、ほどよく離して）
       const nearStart = !startLit && Math.hypot(tx - map.start.x, ty - map.start.y) < 4.5;   // スタートのそばには必ず1つ
-      if (nW >= 1 && lights.length < 12 && (nearStart || r() < 0.16) && lights.every(l => Math.hypot(l.tx - tx, l.ty - ty) > 5)) {
+      if (nW >= 1 && lights.length < LMAX && (nearStart || r() < 0.16) && lights.every(l => Math.hypot(l.tx - tx, l.ty - ty) > LGAP)) {
         if (nearStart) startLit = true;
         const post = r() < 0.4;
         put(post ? 'lightpost-single' : 'fire-basket', tx, ty, { x: p.x + jx * 0.5, z: p.z + jz * 0.5, y, ry: r() * 6.3, s: post ? 1.45 : 1.7, tint: 1 });
@@ -239,18 +255,30 @@
     }
     // 形ごとにまとめて置く（まだ見ていない場所は field.js の updateFog が暗くする）
     const DARK = new THREE.Color(0.3, 0.32, 0.4);
-    const register = (mesh, list) => {
+    const groups = {};
+    const groupOf = (ck) => {
+      if (!groups[ck]) {
+        const g = new THREE.Group();
+        const [cx, cy] = ck ? ck.split('_').map(Number) : [0, 0];
+        g.userData.cx = (cx + 0.5) * CH - M - W / 2; g.userData.cz = (cy + 0.5) * CH - M - Hh / 2;
+        groups[ck] = g; world.scene.add(g);
+      }
+      return groups[ck];
+    };
+    const register = (mesh, list, ck) => {
+      mesh.frustumCulled = false;
       list.forEach((it, i) => { if (it.tile >= 0) (tileIndex[it.tile] = tileIndex[it.tile] || []).push({ mesh, index: i, base: it.tint == null ? 1 : it.tint }); else mesh.setColorAt(i, DARK.clone().multiplyScalar(it.tint == null ? 1 : it.tint)); });
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      world.scene.add(mesh);
+      groupOf(ck || '').add(mesh);
     };
     let waterTex = null;
-    for (const [key, list] of Object.entries(lists)) {
+    for (const [fullKey, list] of Object.entries(lists)) {
+      const [key, ck] = fullKey.split('|');
       let mesh;
       if (key === '__grass') mesh = SC.tuft('grass', list);
       else if (key === '__tall') mesh = SC.tuft('tall', list);
       else if (key === '__water') {
-        waterTex = api.W3.TEX.water().clone(); waterTex.needsUpdate = true;
+        if (!waterTex) { waterTex = api.W3.TEX.water().clone(); waterTex.needsUpdate = true; }
         const wm = new THREE.MeshLambertMaterial({ map: waterTex, color: 0x4a6a5a, emissive: 0x08140f, transparent: true, opacity: 0.88 });
         const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
         mesh = new THREE.InstancedMesh(g, wm, list.length);
@@ -265,7 +293,7 @@
         mesh.castShadow = true; mesh.receiveShadow = true;
       } else mesh = kscatter(key, list);
       mesh.instanceMatrix.needsUpdate = true;
-      register(mesh, list);
+      register(mesh, list, ck);
     }
 
     // ---------- 明かり・瘴気・光の粒 ----------
@@ -281,7 +309,10 @@
       g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
       glowTex = new THREE.CanvasTexture(c);
     }
-    lights.forEach((l, i) => {
+    const cam = () => world.cam.target;
+    const nearCam = (x, z, R) => { const c = cam(); return Math.abs(x - c.x) < R && Math.abs(z - c.z) < R; };
+    const viewR = () => (world.ortho ? world.cam.dist * 1.1 + 6 : 30);
+    const flames = lights.map((l, i) => {
       // かがり火は KanaWorks の炎の輪（根もとを かごに合わせる）、街灯は灯りのにじみだけ
       const fb = l.post ? null : loopBillboard(flameTex, 2.1, { phase: r(), add: true, opacity: 1 });
       if (fb) { fb.mesh.position.set(l.x, l.y - 0.12, l.z); world.scene.add(fb.mesh); }
@@ -289,40 +320,64 @@
       const gs = l.post ? 0.8 : 1.0;
       glow.scale.set(gs, gs, 1); glow.position.set(l.x, l.y + (l.post ? -0.12 : 0.22), l.z); glow.renderOrder = 5;
       world.scene.add(glow);
-      // 点光源は数を固定（見えない間は強さ 0。数を変えると描き方の作り直しで止まるため）
-      let light = null;
-      if (i < 5) { light = new THREE.PointLight(0xff8a3a, 0, 7.5, 2); light.position.set(l.x, l.y + 0.6, l.z); world.scene.add(light); }
-      let vt = 0, on = false;
-      ambient.push({
-        update(dt, tt, az) {
-          if (fb) { fb.step(dt); fb.mesh.rotation.y = az; }
-          vt -= dt;
-          if (vt <= 0) { vt = 0.5; on = explored(l.tile); if (fb) fb.mesh.visible = on; glow.visible = on; }
-          const fl = Math.sin(tt * 9 + i) * 0.1 + Math.sin(tt * 23 + i * 3) * 0.05;
-          if (light) light.intensity = on ? 2.0 * (1 + fl) : 0;
-          if (on) { const k = gs * (1 + fl * 0.6); glow.scale.set(k, k, 1); }
-        },
-        dispose() { if (fb) { world.scene.remove(fb.mesh); fb.dispose(); } world.scene.remove(glow); glow.material.dispose(); if (light) world.scene.remove(light); },
-      });
+      return { l, i, fb, glow, gs, on: false };
     });
+    // 点光源は数を固定（数を変えると描き方の作り直しで止まるため）。見えている近くの明かりに割り当てる
+    const pls = [];
+    for (let k = 0; k < Math.min(5, lights.length); k++) { const pl = new THREE.PointLight(0xff8a3a, 0, 7.5, 2); world.scene.add(pl); pls.push(pl); }
+    let lt = 0, assigned = [];
+    ambient.push({
+      update(dt, tt, az) {
+        lt -= dt;
+        if (lt <= 0) {
+          lt = 0.4;
+          const R = viewR();
+          for (const f of flames) { f.on = explored(f.l.tile) && nearCam(f.l.x, f.l.z, R); if (f.fb) f.fb.mesh.visible = f.on; f.glow.visible = f.on; }
+          const c = cam();
+          assigned = flames.filter(f => f.on).sort((p, q) => Math.hypot(p.l.x - c.x, p.l.z - c.z) - Math.hypot(q.l.x - c.x, q.l.z - c.z)).slice(0, pls.length);
+          pls.forEach((pl, k) => { const f = assigned[k]; if (f) pl.position.set(f.l.x, f.l.y + 0.6, f.l.z); });
+        }
+        for (const f of flames) {
+          if (!f.on) continue;
+          if (f.fb) { f.fb.step(dt); f.fb.mesh.rotation.y = az; }
+          const fl = Math.sin(tt * 9 + f.i) * 0.1 + Math.sin(tt * 23 + f.i * 3) * 0.05;
+          const k = f.gs * (1 + fl * 0.6); f.glow.scale.set(k, k, 1);
+        }
+        pls.forEach((pl, k) => { const f = assigned[k]; pl.intensity = f ? 2.0 * (1 + Math.sin(tt * 9 + f.i) * 0.1) : 0; });
+      },
+      dispose() { for (const f of flames) { if (f.fb) { world.scene.remove(f.fb.mesh); f.fb.dispose(); } world.scene.remove(f.glow); f.glow.material.dispose(); } for (const pl of pls) world.scene.remove(pl); },
+    });
+    // かたまりごとに、カメラの近くだけ描く
+    if (big) {
+      let gt = 0;
+      ambient.push({
+        update(dt) {
+          gt -= dt; if (gt > 0) return; gt = 0.3;
+          const R = viewR() + CH * 0.75;
+          for (const g of Object.values(groups)) g.visible = nearCam(g.userData.cx, g.userData.cz, R);
+        },
+        dispose() {},
+      });
+    }
     // 墓の上の瘴気（いくつか）
-    const graves = (lists['grave'] || []).concat(lists['grave-border'] || [], lists['gravestone-cross'] || []).filter(it => it.tile >= 0);
-    for (let i = 0; i < Math.min(4, graves.length); i++) {
+    const listsOf = (name) => Object.entries(lists).filter(([k]) => k.split('|')[0] === name).flatMap(([, v]) => v);
+    const graves = listsOf('grave').concat(listsOf('grave-border'), listsOf('gravestone-cross')).filter(it => it.tile >= 0);
+    for (let i = 0; i < Math.min(big ? 14 : 4, graves.length); i++) {
       const g = graves[Math.floor(r() * graves.length)];
       const ab = loopBillboard(auraTex, 2.0, { phase: r(), opacity: 0.8, add: true });
       ab.mesh.position.set(g.x, (g.y || 0) + 0.02, g.z);
       world.scene.add(ab.mesh);
       let vt = 0;
       ambient.push({
-        update(dt, tt, az) { ab.step(dt, 0.6); ab.mesh.rotation.y = az; vt -= dt; if (vt <= 0) { vt = 0.5; ab.mesh.visible = explored(g.tile); } },
+        update(dt, tt, az) { vt -= dt; if (vt <= 0) { vt = 0.5; ab.mesh.visible = explored(g.tile) && nearCam(g.x, g.z, viewR()); } if (ab.mesh.visible) { ab.step(dt, 0.6); ab.mesh.rotation.y = az; } },
         dispose() { world.scene.remove(ab.mesh); ab.dispose(); },
       });
     }
     // 漂う光の粒（MengTo/Skills の「粒ごとに決まった乱数・まとめて描く」の考え方）
-    const N = 110;
+    const N = 80;
     const pos = new Float32Array(N * 3), seeds = [];
     for (let i = 0; i < N; i++) {
-      const sx = (r() - 0.5) * W, sz = (r() - 0.5) * Hh;
+      const sx = (r() - 0.5) * 36, sz = (r() - 0.5) * 36;
       seeds.push({ x: sx, z: sz, y0: r() * 2.6, sp: 0.12 + r() * 0.18, ph: r() * 6.3, amp: 0.15 + r() * 0.3 });
     }
     const pg = new THREE.BufferGeometry();
@@ -333,17 +388,19 @@
     world.scene.add(pts);
     ambient.push({
       update(dt, tt) {
+        const c = cam();
+        const wrap = (v, o) => o + ((((v - o + 18) % 36) + 36) % 36) - 18;     // カメラのまわり 36 マスの中をめぐる
         for (let i = 0; i < N; i++) {
           const s = seeds[i];
           const y = (s.y0 + tt * s.sp) % 2.8;
-          pos[i * 3] = s.x + Math.sin(tt * 0.7 + s.ph) * s.amp;
+          pos[i * 3] = wrap(s.x + Math.sin(tt * 0.7 + s.ph) * s.amp, c.x);
           pos[i * 3 + 1] = 0.15 + y;
-          pos[i * 3 + 2] = s.z + Math.cos(tt * 0.5 + s.ph) * s.amp;
+          pos[i * 3 + 2] = wrap(s.z + Math.cos(tt * 0.5 + s.ph) * s.amp, c.z);
         }
         pg.attributes.position.needsUpdate = true;
         pm.opacity = 0.55 + Math.sin(tt * 1.3) * 0.15;
       },
-      dispose() { world.scene.remove(pts); pg.dispose(); pm.dispose(); },
+      dispose() { world.scene.remove(pts); pg.dispose(); pm.dispose(); for (const g of Object.values(groups)) world.scene.remove(g); },
     });
     if (waterTex) ambient.push({ update(dt, tt) { waterTex.offset.x = (tt * 0.03) % 1; }, dispose() {} });
 

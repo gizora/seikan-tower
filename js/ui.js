@@ -152,6 +152,11 @@
     syncSoundBtn();
     document.body.classList.add('view-2d');
   }
+  /** 第34版: 塔の中の見え方のボタン（押すと切り替わる先を表示） */
+  function syncFieldViewBtn() {
+    const b = $('.view-btn');
+    if (b) { const v = Field.view(); b.textContent = v === '2d' ? '3D' : '2D'; b.setAttribute('aria-label', v === '2d' ? '3D の見え方にする' : '2D 風の見え方にする'); }
+  }
   function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); checkWorldLost(); }
   /** 英雄が一人もおらず、もう誰も来ない → 世界は滅びた（はじめからやり直す） */
   function checkWorldLost() {
@@ -342,8 +347,14 @@
       rows += `<button type="button" class="tf ${cleared ? 'cleared' : ''} ${current ? 'current' : ''} ${locked ? 'locked' : ''} ${isBossFloor(i) ? 'boss' : ''} ${just ? 'just' : ''}" style="--w:${w}%;--d:${just ? (i - fresh[0]) * 0.12 : 0}s" data-action="floor" data-floor="${i}" ${locked ? 'disabled' : ''} aria-label="${i + 1}階${cleared ? ' クリア済み' : current ? ' 次の階' : ''}">
         <span class="tn">${i + 1}</span><span class="tw" aria-hidden="true"></span>${isBossFloor(i) ? '<span class="tb" aria-hidden="true">👑</span>' : ''}${current ? '<em>NEXT</em>' : ''}</button>`;
     }
+    // 第34版: 区域の大地図（試作）
+    const regionBtns = Object.entries(D.REGIONS).map(([key, R]) => {
+      const open = Game.regionOpen(key), st = (S().regions || {})[key];
+      return `<button type="button" class="btn region-btn" data-action="region" data-key="${key}" ${open ? '' : 'disabled'}>🗺 ${esc(D.ZONES[R.zone].name)}の大地図<small>${open ? `試作・探索 ${st ? st.pct : 0}%` : `${R.req}階クリアで解放`}</small></button>`;
+    }).join('');
     openModal(`
       <h2 id="modal-title">🗼 塔 <span class="muted">${s.cleared} / ${N}階</span></h2>
+      <div class="region-row">${regionBtns}</div>
       <div class="tower-wrap">
         <div class="tower-meter" aria-hidden="true"><i style="height:${s.cleared / N * 100}%"></i><span style="bottom:${s.cleared / N * 100}%">${s.cleared}</span></div>
         <div class="tower-stack" id="tower-stack">
@@ -379,6 +390,22 @@
         <button type="button" class="btn" data-action="party">編成</button>
         <button type="button" class="btn btn-gold" data-action="start" data-floor="${i}" ${ids.length ? '' : 'disabled'}>挑戦</button>
       </div>`, { back: towerModal, focus: ids.length ? '[data-action="start"]' : '[data-action="party"]' });
+  }
+  /** 第34版: 区域の大地図に出かける前の画面 */
+  function regionModal(key) {
+    const R = D.REGIONS[key], z = D.ZONES[R.zone];
+    const st = Game.regionState(key);
+    const ids = Game.partyIds();
+    openModal(`
+      <h2 id="modal-title">🗺 ${esc(z.name)} <span class="muted">大地図・試作</span></h2>
+      <p>区域ぜんぶが1枚の広い地図。英雄たちが霧の中を進み、魔物の巣を潰し、物資の箱を集める。<b>${Math.round(R.time / 60)}分</b>たつと待機室へ戻る。</p>
+      <p class="muted">見た場所・潰した巣・開けた箱は、次に来たときも残っている。</p>
+      <p class="rewards">探索 ${st.pct}%　魔物の巣 ${st.cleared.length}/12　物資の箱 ${st.taken.length}/${R.caches}　出かけた回数 ${st.runs}</p>
+      ${partyBoxHTML()}
+      <div class="modal-actions">
+        <button type="button" class="btn" data-action="party">編成</button>
+        <button type="button" class="btn btn-gold" data-action="region-start" data-key="${key}" ${ids.length ? '' : 'disabled'}>出かける</button>
+      </div>`, { back: towerModal, focus: ids.length ? '[data-action="region-start"]' : '[data-action="party"]' });
   }
   /** 出かける編成と、持っていく食料 */
   function partyBoxHTML() {
@@ -820,7 +847,7 @@
   const EX = {
     ex: null, floorIndex: 0, partyIds: [], raf: 0, last: 0, acc: 0, paused: false, ending: false, cmd: null, orderMode: false,
 
-    start(floorIndex, dailyTier, trialId) {
+    start(floorIndex, dailyTier, trialId, regionKey) {
       let party = Game.partyForBattle().filter(p => !Game.isInjured(p.def.id));
       this.trialId = trialId || null;
       if (trialId) party = [{ def: D.heroById[trialId], owned: Game.owned(trialId) }];
@@ -835,6 +862,12 @@
         floorIndex = r.opts.floorIndex;
       }
       if (trialId) extra = Object.assign({}, Game.trialOptions(trialId), { leader: trialId });
+      this.region = null;
+      if (regionKey) {                      // 第34版: 区域の大地図
+        const r = Game.regionStart(regionKey);
+        if (!r.ok) { toast(r.reason === 'floor' ? r.req + '階クリアで解放' : '入れません'); return; }
+        extra = r.opts; floorIndex = r.opts.floorIndex; this.region = regionKey;
+      }
       const bare = party.filter(p => !p.owned.weapon);
       if (bare.length) setTimeout(() => toast(`${bare.map(p => p.def.name).join('・')}は素手のまま（攻撃が弱く、スキルが使えない）`), 900);
       const hungry = Game.takeRations(party.length);
@@ -854,6 +887,7 @@
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
       Field.load(this.ex);
+      syncFieldViewBtn();
       this.renderList();
       this.updateTop();
       this.updateSpeed();
@@ -903,7 +937,8 @@
         else if (e.type === 'proposal') this.showProposal(e.proposal);
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
         else if (e.type === 'mission' || e.type === 'exit') this.updateTop();
-        else if (e.type === 'end') { this.ending = true; this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); setTimeout(() => this.showResult(e), 1100); }
+        else if (e.type === 'area') this.banner('📍 ' + e.name);
+        else if (e.type === 'end') { this.ending = true; this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); setTimeout(() => this.showResult(e), 1100); }
       }
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
     },
@@ -933,10 +968,12 @@
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
       if (x.caches.length && !m.exitOpen) text += `・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
       if (m.exitOpen) text = '出口が開いた → 出口へ向かっている';
+      if (x.region) text = `🗺 ${x.areaName || ''}・魔物の巣 ${x.camps.filter(c => c.cleared).length}/${x.camps.length}・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
       $('#x-mission').textContent = text;
       $('#x-mission').classList.toggle('known', m.revealed || m.exitOpen);
       Field.drawMap($('#x-map'));
-      $('#x-time').textContent = `${Math.max(0, Math.ceil(E.TIME_LIMIT - x.time))}秒`;
+      const left = Math.max(0, Math.ceil((x.timeLimit || E.TIME_LIMIT) - x.time));
+      $('#x-time').textContent = x.region ? `のこり ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left}秒`;
       const g = $('#x-gauge');
       const ready = x.canCommand();
       g.classList.toggle('ready', ready);
@@ -1080,6 +1117,7 @@
     },
 
     showResult(e) {
+      const rg0 = e.region || null;
       this.lastWin = !!e.win;
       const x = this.ex;
       const win = e.win;
@@ -1087,7 +1125,7 @@
       const reward = Game.applyBattleResult(this.floorIndex, win, this.partyIds, e.fallen, e.reason, daily ? Object.assign({}, e, { daily: { def: daily.def, tier: daily.tier, caches: e.caches } }) : e);
       renderWallet();
       const fi = this.floorIndex;
-      const hasNext = !daily && !e.trial && win && fi + 1 < D.FLOORS.length && Game.isUnlocked(fi + 1);
+      const hasNext = !daily && !rg0 && !e.trial && win && fi + 1 < D.FLOORS.length && Game.isUnlocked(fi + 1);
       const dailyLeft = daily ? Game.dailyTriesLeft() : 0;
       const sup = {};
       for (const k of D.RES_KEYS) if (reward.supplies && reward.supplies[k]) sup[k] = reward.supplies[k];
@@ -1101,10 +1139,12 @@
       const lost = reward.fallen.length ? `<ul class="ups lost">${reward.fallen.map(f => `<li>${SP.faceImg(f.id, 'mono')}<span>${esc(f.name)}<b>${f.cause === 'betrayal' ? esc(f.by) + 'に殺された' : '戦死'}</b></span></li>`).join('')}</ul>` : '';
       const slackers = e.heroStats.filter(h => h.slack > 0).map(h => `${nameOf(h.heroId)} ${h.slack}回`);
       const md = D.MISSIONS[e.mission.kind];
-      const title = win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅';
+      const title = e.reason === 'return' ? '帰還' : win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅';
+      const rg = e.region || null;
       openModal(`
         <p class="result-title ${win ? 'win' : 'lose'}" id="modal-title">${title}</p>
-        <p class="muted center">${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}</p>
+        ${rg ? `<p class="muted center">${esc(x.label)}・探索 ${rg.pct}%・潰した巣 +${rg.newCamps}（${rg.cleared.length}/${rg.camps}）・物資の箱 +${rg.newCaches}（${rg.taken.length}/${rg.caches}）</p>` : ''}
+        <p class="muted center" ${rg ? 'hidden' : ''}>${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}</p>
         ${reward.worldSaved ? `<p class="note gold">✦ 世界「${esc(S().base.name)}」を救った</p>` : ''}
         ${reward.freedZone && !reward.worldSaved ? `<p class="note gold">✦ ${esc(reward.freedZone.name)}を取り戻した${reward.freedZone.natives.length ? `（${reward.freedZone.natives.map(nameOf).join('・')} ♥+10）` : ''}</p>` : ''}
         ${(e.betrayals || []).length ? `<p class="note">⚔ ${e.betrayals.map(b => `${esc(nameOf(b.by))}が${esc(D.heroById[b.victim].name)}を裏切った`).join('、')}</p>` : ''}
@@ -1123,7 +1163,7 @@
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
         <div class="modal-actions">
           ${e.trial ? '' : hasNext ? `<button type="button" class="btn btn-gold" data-action="start" data-floor="${fi + 1}">次へ ${fi + 2}階</button>` : ''}
-          ${e.trial ? '' : daily ? `<button type="button" class="btn btn-gold" data-action="daily-start" data-tier="${daily.tier}" ${dailyLeft > 0 && Game.partyIds().length ? '' : 'disabled'}>もう一度<small>今日あと${dailyLeft}回</small></button>`
+          ${rg0 ? `<button type="button" class="btn btn-gold" data-action="region-start" data-key="${esc(rg0.key)}" ${Game.partyIds().length ? '' : 'disabled'}>もう一度</button>` : e.trial ? '' : daily ? `<button type="button" class="btn btn-gold" data-action="daily-start" data-tier="${daily.tier}" ${dailyLeft > 0 && Game.partyIds().length ? '' : 'disabled'}>もう一度<small>今日あと${dailyLeft}回</small></button>`
             : `<button type="button" class="btn ${hasNext ? '' : 'btn-gold'}" data-action="start" data-floor="${fi}" ${Game.partyIds().length ? '' : 'disabled'}>${win ? 'もう一度' : '再挑戦'}</button>`}
           <button type="button" class="btn" data-action="result-home">待機室へ</button>
         </div>`, { locked: true, onClose: () => { if (this.ex === x) this.stop(); } });
@@ -1250,6 +1290,18 @@
         EX.start(0, tier);
         break;
       }
+      case 'region': regionModal(el.dataset.key); break;
+      case 'region-start': {
+        if (EX.ex) { modalOnClose = null; $('#modal').hidden = true; EX.stop(); }
+        if (!S().seenDeathWarning) {
+          openModal(`<h2 id="modal-title">⚠ 倒れた英雄は二度と戻らない</h2><p class="muted">危ないときは「撤退」。</p>
+            <div class="modal-actions"><button type="button" class="btn" data-action="close">やめる</button><button type="button" class="btn btn-gold" data-action="region-confirmed" data-key="${esc(el.dataset.key)}">出かける</button></div>`);
+        } else EX.start(0, null, null, el.dataset.key);
+        break;
+      }
+      case 'region-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(0, null, null, el.dataset.key); break;
+      // 第34版: 塔の中の見え方（2D風 ⇔ 3D）
+      case 'view': { const v = Field.setView(Field.view() === '2d' ? '3d' : '2d'); syncFieldViewBtn(); toast(v === '2d' ? '見え方: 2D風（斜め上から・ドット）' : '見え方: 3D（自由に回せる）'); break; }
       case 'building': buildingModal(el.dataset.key); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;
