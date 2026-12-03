@@ -463,7 +463,8 @@
   }
 
   // ---------- 遠征（塔の1つの階） ----------
-  const TIME_LIMIT = 900;          // 秒（ゲームの中の時間。第6版でゆっくり探索するようにしたので長め）
+  const TIME_LIMIT = 900;          // 秒（第40版から塔の階では使わない。ほかから参照されるので残す）
+  const SAFETY_LIMIT = 3600;       // 第40版: 時間制限はなし。英雄が進めなくなったときだけ、1時間（ゲームの中）で引き返す
   const PACE = 1.8;                // 歩く速さ（タイル/秒・速さ100のとき）
   const CD = 1.3;                  // 攻撃の間隔の倍率（第6版でゆっくりにした）
   const AGGRO = 5.5, LEASH = 11, SIGHT = 6.5;
@@ -507,7 +508,7 @@
     this.uid = 0;
     // 第34版: 区域の大地図（opts.region = { key, zone, seed, explored, cleared, taken }）
     this.region = opts.region || null;
-    this.timeLimit = opts.timeLimit || TIME_LIMIT;
+    this.timeLimit = opts.timeLimit || 0;          // 第40版: 塔の階・曜日のダンジョンは時間制限なし（大地図だけ、時間になったら帰還）
     const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : makeMap(opts.floorIndex, opts.seed || 1);
     this.explored = new Uint8Array(map.w * map.h);
     if (this.region && this.region.explored && this.region.explored.length === this.explored.length) this.explored.set(this.region.explored);
@@ -673,7 +674,7 @@
     // 拠点のそばでは早く休める
     for (const h of this.aliveHeroes()) if (live.some(o => this.dist(h, o) < 3) && this.time - this.lastCombat > 2) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.05 * dt);
     // 予告
-    if (!this.raid && live.length && this.time >= this.nextRaidAt - RAID_WARN && this.time < this.timeLimit - 30) {
+    if (!this.raid && live.length && this.time >= this.nextRaidAt - RAID_WARN && (!this.timeLimit || this.time < this.timeLimit - 30)) {
       // 英雄たちにいちばん近い拠点をねらう（守りに行ける距離のものを）
       const hs = this.aliveHeroes();
       const c = hs.length ? hs[0] : this.map.start;
@@ -1144,7 +1145,8 @@
     else if (this.mission.exitOpen && alive.some(h => this.dist(h, this.map.exit) < 1.6)) {
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
-    } else if (this.time >= this.timeLimit) { if (this.region) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); } else this.finish(false, 'timeout'); }
+    } else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
+    else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'warn'); this.finish(false, 'retreat'); }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;
@@ -1745,7 +1747,7 @@
   P.runToEnd = function (dt) {
     dt = dt || 0.1;
     let guard = 0;
-    while (this.state === 'running' && guard++ < 20000) this.step(dt);
+    while (this.state === 'running' && guard++ < 40000) this.step(dt);   // 第40版: 時間制限なし（安全装置の1時間まで）
     return this.result;
   };
 

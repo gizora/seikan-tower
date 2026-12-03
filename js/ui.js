@@ -1026,8 +1026,8 @@
       $('#x-mission').textContent = text;
       $('#x-mission').classList.toggle('known', m.revealed || m.exitOpen);
       Field.drawMap($('#x-map'));
-      const left = Math.max(0, Math.ceil((x.timeLimit || E.TIME_LIMIT) - x.time));
-      $('#x-time').textContent = x.region ? `のこり ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : `${left}秒`;
+      const left = x.timeLimit ? Math.max(0, Math.ceil(x.timeLimit - x.time)) : Math.floor(x.time);   // 第40版: 時間制限のない階は、かかった時間を出す
+      $('#x-time').textContent = `${x.region ? 'のこり' : '経過'} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       const g = $('#x-gauge');
       const ready = x.canCommand();
       g.classList.toggle('ready', ready);
