@@ -244,20 +244,21 @@
   // 敵（レベル1のときの能力）。sprite はドット絵の種類、tint は色違い
   // 第24版: ユーザーの指定でスライム（4種）とコウモリはゲームから外した。第32版で大ネズミも外した
   const ENEMIES = {
-    goblin:     { name: 'ゴブリン',   sprite: 'goblin',   hp: 150, atk: 21, def: 8,  spd: 95 },
-    wolf:       { name: 'オオカミ',   sprite: 'wolf',     hp: 170, atk: 25, def: 8,  spd: 125 },
+    // 第40版: 動きの印 howl 遠吠え / coward 弱ると逃げる / rush 突進 / ambush 草むらで待ち伏せ
+    goblin:     { name: 'ゴブリン',   sprite: 'goblin',   hp: 150, atk: 21, def: 8,  spd: 95, coward: true, ambush: true },
+    wolf:       { name: 'オオカミ',   sprite: 'wolf',     hp: 170, atk: 25, def: 8,  spd: 125, howl: true, ambush: true },
     shaman:     { name: '呪術師',     sprite: 'shaman',   hp: 140, atk: 26, def: 6,  spd: 100,
                   skill: { name: '呪いの炎', type: 'aoe', mult: 0.7, cd: 3 } },
     skeleton:   { name: 'スケルトン', sprite: 'skeleton', hp: 210, atk: 28, def: 16, spd: 90 },
-    orc:        { name: 'オーク',     sprite: 'orc',      hp: 330, atk: 33, def: 15, spd: 80,
+    orc:        { name: 'オーク',     sprite: 'orc',      hp: 330, atk: 33, def: 15, spd: 80, rush: true,
                   skill: { name: '叩きつけ', type: 'single', mult: 1.8, cd: 3 } },
-    ghost:      { name: 'ゴースト',   sprite: 'ghost',    hp: 120, atk: 26, def: 4,  spd: 135 },
-    iceWolf:    { name: '雪狼',       sprite: 'wolf',  tint: 'ice', hp: 200, atk: 30, def: 10, spd: 130 },
-    golem:      { name: 'ゴーレム',   sprite: 'golem',    hp: 420, atk: 30, def: 30, spd: 60 },
+    ghost:      { name: 'ゴースト',   sprite: 'ghost',    hp: 120, atk: 26, def: 4,  spd: 135, ambush: true },
+    iceWolf:    { name: '雪狼',       sprite: 'wolf',  tint: 'ice', hp: 200, atk: 30, def: 10, spd: 130, howl: true },
+    golem:      { name: 'ゴーレム',   sprite: 'golem',    hp: 420, atk: 30, def: 30, spd: 60, rush: true },
     gargoyle:   { name: 'ガーゴイル', sprite: 'bat',   tint: 'stone', hp: 190, atk: 30, def: 20, spd: 110 },
-    deathKnight:{ name: '死霊騎士',   sprite: 'skeleton', tint: 'dark', hp: 300, atk: 38, def: 22, spd: 95,
+    deathKnight:{ name: '死霊騎士',   sprite: 'skeleton', tint: 'dark', hp: 300, atk: 38, def: 22, spd: 95, rush: true,
                   skill: { name: '死霊の剣', type: 'single', mult: 1.8, cd: 3 } },
-    imp:        { name: 'インプ',     sprite: 'shaman', tint: 'fire', hp: 150, atk: 32, def: 8, spd: 120,
+    imp:        { name: 'インプ',     sprite: 'shaman', tint: 'fire', hp: 150, atk: 32, def: 8, spd: 120, coward: true,
                   skill: { name: '火の粉', type: 'aoe', mult: 0.6, cd: 3 } },
     // 塔の上の区域の敵
     lavaGolem:  { name: '溶岩ゴーレム', sprite: 'golem', tint: 'lava', hp: 460, atk: 36, def: 30, spd: 60 },

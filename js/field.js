@@ -609,6 +609,16 @@
         break;
       }
       case 'status': fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
+      // 第40版: 新しい動き
+      case 'dodge': fxAtUnit('spawn/poof', e.id, 0.1, 1 / 40); break;
+      case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); number(e.id, 'かばう', 'heal'); break;
+      case 'charge': number(e.id, '突撃！', 'crit'); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 34); break;
+      case 'rush': number(e.id, '突進！', 'crit'); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 30); break;
+      case 'knock': fxAtUnit('impacts/blunt-hit', e.id, null, 1 / 26); if (units[e.id]) units[e.id].hitT = 0.5; break;
+      case 'rally': fxAtUnit('holy/blessing', e.id, null, 1 / 24); number(e.id, '鼓舞', 'heal'); break;
+      case 'howl': fxAtUnit('status/rage', e.id, null, 1 / 30); number(e.id, '遠吠え', 'crit'); break;
+      case 'enemyFlee': number(e.id, '逃走', 'miss'); break;
+      case 'ambush': fxAtUnit('ui/exclamation', e.id, null, 1 / 30); number(e.id, '奇襲！', 'crit'); break;
       case 'outpost': { const o = (ex.outposts || []).find(x => x.id === e.id); if (o) addOutpostObj(o); break; }
       case 'death': {
         const rec = units[e.id];
@@ -661,7 +671,7 @@
       const map = ex.map;
       const p = toWorld(u.x, u.y, map);
       const y = heightAt(u.x, u.y);
-      const visible = u.side === 'hero' || ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1;
+      const visible = u.side === 'hero' || (!u.hidden && ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1);   // 第40版: 待ち伏せ中は見えない
       rec.mesh.visible = rec.shadow.visible = visible || !u.alive;
       rec.hitT -= dt; rec.atkT -= dt; rec.castT = (rec.castT || 0) - dt;
       // ポーズ

@@ -775,6 +775,13 @@
       range: ranged ? 4 : 1.4, x: pos.x, y: pos.y, home: { x: pos.x, y: pos.y }, camp, lv: (camp && camp.lv) || this.floor.lv,
     });
     if (tpl.barrier) { u.maxShield = Math.round(u.maxHp * tpl.barrier); u.shield = u.maxShield; u.shieldT = 0; }
+    // 第40版: 待ち伏せする魔物は、巣のそばに草むらがあれば、ときどきそこに隠れている
+    if (tpl.ambush && camp && !camp.raid && this.rng() < 0.4) {
+      for (let r = 1; r <= 4 && !u.hidden; r++) for (let dy = -r; dy <= r && !u.hidden; dy++) for (let dx = -r; dx <= r; dx++) {
+        const bx = x + dx, by = y + dy;
+        if (this.tileAt(bx, by) === T.BUSH) { u.x = bx; u.y = by; u.home = { x: bx, y: by }; u.hidden = true; break; }
+      }
+    }
     this.enemies.push(u);
     return u;
   };
@@ -840,10 +847,31 @@
   P.nextSkill = function (u) { if (u.skills && u.skills.length > 1) { u.skillIdx = (u.skillIdx + 1) % u.skills.length; u.skill = u.skills[u.skillIdx]; } };
   P.damage = function (a, t, mult, forceCrit, noCounter, kind) {
     const T0 = this.tactics;
+    // 第40版: かばう（戦士は、HP の低い仲間への攻撃を前に出て受け止める）
+    if (a.side === 'enemy' && t.side === 'hero' && t.hp / t.maxHp < 0.35 && !noCounter) {
+      const g = this.heroes.find(h => h.alive && h !== t && h.cls === 'warrior' && (h.coverT || 0) <= 0 && h.hp / h.maxHp > 0.45 && this.dist(h, t) < 2.4);
+      if (g) {
+        g.coverT = 4;
+        const p = this.freeNear(Math.round((t.x + a.x) / 2), Math.round((t.y + a.y) / 2));
+        if (this.dist(p, t) < 2) { g.x = p.x; g.y = p.y; }
+        this.emit({ type: 'cover', id: g.id, ally: t.id });
+        if (this.rng() < 0.5) this.note(`${g.name}が${t.name}をかばった`, 'order', g);
+        t = g; mult *= 0.55;
+      }
+    }
     if (!forceCrit && t.evade > 0 && this.rng() < t.evade) {          // 敏捷が高いと、よける
       this.emit({ type: 'hit', from: a.id, to: t.id, amount: 0, miss: true, kind: kind || 'attack' });
+      // 第40版: 回避ステップ（攻撃の向きと直角に一歩よける）
+      if (t.side === 'hero') {
+        const dx = t.x - a.x, dy = t.y - a.y, L = Math.hypot(dx, dy) || 1, sgn = this.rng() < 0.5 ? 1 : -1;
+        const nx = t.x - dy / L * 0.55 * sgn, ny = t.y + dx / L * 0.55 * sgn;
+        if (passable(this.tileAt(nx, ny))) { t.x = nx; t.y = ny; }
+        this.emit({ type: 'dodge', id: t.id });
+      }
       return { from: a.id, to: t.id, amount: 0, miss: true, dead: false };
     }
+    if (a.chargeBonus) { mult *= a.chargeBonus; a.chargeBonus = 0; }          // 第40版: 突撃・突進の最初の一撃
+    if (a.ambushBonus) { mult *= a.ambushBonus; a.ambushBonus = 0; }          // 第40版: 待ち伏せの奇襲
     const fearMul = D.STATUS.fear.mult;
     let atkMul = (a.side === 'hero' ? STANCE[T0.stance].atk : 1) * (a.atkUpT > 0 ? 1.25 : 1) * (a.fear > 0 ? fearMul : 1);
     const defMul = (t.side === 'hero' ? STANCE[T0.stance].def : 1) * (t.guardT > 0 ? 2 : 1) * (t.defUpT > 0 ? 1.35 : 1) * (t.fear > 0 ? fearMul : 1);
@@ -1089,6 +1117,10 @@
       if (u.guardT > 0) u.guardT -= dt;
       if (u.tauntT > 0) u.tauntT -= dt;
       if (u.defUpT > 0) u.defUpT -= dt;
+      if (u.coverT > 0) u.coverT -= dt;
+      if (u.chargeCd > 0) u.chargeCd -= dt;
+      if (u.rallyCd > 0) u.rallyCd -= dt;
+      if (u.fleeT2 > 0) u.fleeT2 -= dt;
       if (u.atkUpT > 0) u.atkUpT -= dt;
       if (u.fear > 0) u.fear -= dt;
       if (u.side === 'hero') this.heroStatus(u, dt);
@@ -1180,6 +1212,7 @@
 
   P.visibleEnemies = function (u, range) {
     return this.aliveEnemies().filter(e => {
+      if (e.hidden) return false;                     // 第40版: 待ち伏せ中の魔物は見えない
       const d = this.dist(e, u);
       const r = this.tileAt(e.x, e.y) === T.BUSH ? range * 0.6 : range;
       return d <= r && lineOfSight(this.map, u.x, u.y, e.x, e.y);
@@ -1199,9 +1232,21 @@
   };
 
   // 英雄の思考
+  /** 第40版: リーダーの鼓舞（仲間がおびえたり、倒れそうなとき。恐怖を消し、攻撃を上げる） */
+  P.tryRally = function (u) {
+    if ((u.rallyCd || 0) > 0 || u.fear > 0) return;
+    const allies = this.aliveHeroes().filter(h => this.dist(h, u) < 7);
+    const scared = allies.filter(h => h.fear > 0).length, weak = allies.some(h => h.hp / h.maxHp < 0.3);
+    if (scared < 2 && !(weak && this.aliveEnemies().some(e => this.dist(e, u) < 6))) return;
+    u.rallyCd = 28;
+    for (const h of allies) { h.fear = 0; h.atkUpT = Math.max(h.atkUpT || 0, 6); }
+    this.emit({ type: 'rally', id: u.id });
+    this.note(`${u.name}が仲間を鼓舞した（恐怖が消え、攻撃が上がる）`, 'order', u);
+  };
   P.heroThink = function (u, dt) {
     u.moving = false;
     u.pace = 1;
+    if (u === this.leader()) this.tryRally(u);
     const T0 = this.tactics;
     if (u.order && this.time > u.order.until) u.order = null;
     if (u.slackT > 0) { u.slackT -= dt; u.action = 'slack'; return; }
@@ -1291,12 +1336,19 @@
     u.target = target;
     const d = this.dist(u, target);
     const range = u.range + (this.tileAt(u.x, u.y) === T.HIGH && u.range > 2 ? 1 : 0);
+    // 第40版: 突撃（近接の英雄が、少し離れた敵へ駆け寄る。最初の一撃が強い）
+    if (u.range <= 1.6 && !u.charging && (u.chargeCd || 0) <= 0 && d > 2.6 && d < 5.5 && (u.cls === 'swordsman' || u.cls === 'warrior') && lineOfSight(this.map, u.x, u.y, target.x, target.y)) {
+      u.charging = true; u.chargeCd = 7;
+      this.emit({ type: 'charge', id: u.id, to: target.id });
+    }
+    if (u.charging) { u.pace = 2.3; if (d <= range) { u.charging = false; u.chargeBonus = 1.35; u.pace = 1; } }
     if (d > range || (u.range > 2 && !lineOfSight(this.map, u.x, u.y, target.x, target.y))) {
       u.action = 'move';
       this.moveToward(u, target.x, target.y, dt, u.range > 2 ? Math.min(range - 0.3, Math.max(1.5, d - 1)) : range - 0.2);
       return;
     }
-    if (u.range > 2 && d < 1.6 && u.pers === 'careful') { const p = this.freeNear(Math.round(u.x + (u.x - target.x)), Math.round(u.y + (u.y - target.y))); this.moveToward(u, p.x, p.y, dt, 0.2); }
+    // 第40版: 弓・魔法は近寄られると下がって撃つ（引き撃ち）
+    if (u.range > 2 && d < 1.6 && (u.pers === 'careful' || u.cls === 'archer' || u.cls === 'mage') && (target.range || 1.4) < 2) { const p = this.freeNear(Math.round(u.x + (u.x - target.x)), Math.round(u.y + (u.y - target.y))); this.moveToward(u, p.x, p.y, dt, 0.2); }
     u.face = target.x < u.x ? -1 : 1;
     if (u.atkT <= 0) this.attack(u, target);
     else if (u.action !== 'skill' || u.atkT < 0.6) u.action = 'attack';
@@ -1537,8 +1589,37 @@
       const seen = this.aliveHeroes().filter(h => { const r = this.tileAt(h.x, h.y) === T.BUSH ? AGGRO * 0.5 : AGGRO; return this.dist(h, u) < r && lineOfSight(this.map, u.x, u.y, h.x, h.y); });
       if (seen.length) t = seen.reduce((m, h) => (this.dist(h, u) < this.dist(m, u) ? h : m));
     }
-    if (t && u.home && this.dist(t, u.home) > LEASH && !u.boss && this.mission.kind !== 'survive') t = null;   // 巣から離れすぎない
+    if (t && u.home && this.dist(t, u.home) > LEASH && !u.boss && this.mission.kind !== 'survive' && !u.raid) t = null;   // 巣から離れすぎない
+    // 第40版: 待ち伏せ（草むらに隠れている。英雄がすぐそばに来たら、奇襲する）
+    if (u.hidden) {
+      let near = this.aliveHeroes().find(h => this.dist(h, u) < 2.6);
+      // 巣の仲間が戦い始めたら（または全員倒れたら）、隠れていた魔物も飛び出す（巣が潰せなくならないように）
+      if (!near && u.camp && u.camp.units.some(m => m !== u && m.alive ? !!m.target : true)) {
+        const cand = this.aliveHeroes().filter(h => this.dist(h, u) < 14);
+        if (cand.length) near = cand.reduce((m, h) => (this.dist(h, u) < this.dist(m, u) ? h : m));
+      }
+      if (!near) { u.action = 'wait'; return; }
+      u.hidden = false; t = near; u.atkT = 0; u.ambushBonus = 1.3;
+      this.emit({ type: 'ambush', id: u.id, to: near.id });
+      this.note(`草むらから${u.name}が飛び出した！`, 'warn');
+    }
+    // 第40版: 遠吠え（はじめて敵を見つけた狼は、まわりの仲間を呼び、群れの攻撃が上がる）
+    if (t && !u.target && tpl.howl && !u.howled) {
+      u.howled = true;
+      for (const e of this.aliveEnemies()) if (e !== u && this.dist(e, u) < 9 && !e.target) { e.target = t; e.hidden = false; if (D.ENEMIES[e.key].howl) e.atkUpT = 8; }
+      u.atkUpT = 8;
+      this.emit({ type: 'howl', id: u.id });
+      this.note(`${u.name}が遠吠えで仲間を呼んだ`, 'warn');
+    }
     u.target = t;
+    // 第40版: 逃走（臆病な魔物は、弱ると巣のほうへ逃げる）
+    if (t && tpl.coward && !u.boss && !u.fled && u.hp / u.maxHp < 0.22) { u.fled = true; u.fleeT2 = 4; this.emit({ type: 'enemyFlee', id: u.id }); }
+    if ((u.fleeT2 || 0) > 0 && t) {
+      const dx = u.x - t.x, dy = u.y - t.y, L = Math.hypot(dx, dy) || 1;
+      const p = this.freeNear(Math.round(u.x + dx / L * 3), Math.round(u.y + dy / L * 3));
+      u.action = 'move'; u.pace = 1.3; this.moveToward(u, p.x, p.y, dt, 0.3); u.pace = 1;
+      return;
+    }
     if (t && u.boss) this.summary.bossReached = true;
     if (!t && u.raid && !u.raid.lost) {
       const o = u.raid;
@@ -1558,7 +1639,33 @@
       return;
     }
     const d = this.dist(u, t);
-    if (d > u.range) { u.action = 'move'; this.moveToward(u, t.x, t.y, dt, u.range - 0.2); return; }
+    // 第40版: 突進（重い魔物が体当たり。当たると英雄を吹き飛ばし、ひるませる）
+    if (tpl.rush && !u.rushing && (u.chargeCd || 0) <= 0 && d > 2.5 && d < 6.5 && lineOfSight(this.map, u.x, u.y, t.x, t.y)) {
+      u.rushing = true; u.chargeCd = 9;
+      this.emit({ type: 'rush', id: u.id, to: t.id });
+    }
+    if (u.rushing && d <= u.range + 0.1) {
+      u.rushing = false;
+      const dx = t.x - u.x, dy = t.y - u.y, L = Math.hypot(dx, dy) || 1;
+      const nx = t.x + dx / L, ny = t.y + dy / L;
+      if (passable(this.tileAt(nx, ny))) { t.x = nx; t.y = ny; }
+      t.atkT = Math.max(t.atkT, 0) + 0.7;
+      u.chargeBonus = 1.4; u.atkT = 0;
+      this.emit({ type: 'knock', id: t.id, from: u.id });
+    }
+    if (d > u.range) {
+      u.action = 'move';
+      // 第40版: 取り囲み（同じ英雄をねらう仲間が多いと、まわりに散って囲む）
+      let gx = t.x, gy = t.y;
+      if (!u.rushing && u.range < 2) {
+        const mates = this.aliveEnemies().filter(e => e.target === t && e.range < 2);
+        if (mates.length >= 2) { const k = mates.indexOf(u), ang = (k / mates.length) * Math.PI * 2 + (t.uid || 0); gx = t.x + Math.cos(ang) * 1.1; gy = t.y + Math.sin(ang) * 1.1; if (!passable(this.tileAt(gx, gy))) { gx = t.x; gy = t.y; } }
+      }
+      u.pace = u.rushing ? 2.4 : 1;
+      this.moveToward(u, gx, gy, dt, gx === t.x && gy === t.y ? u.range - 0.2 : 0.25);
+      u.pace = 1;
+      return;
+    }
     u.face = t.x < u.x ? -1 : 1;
     if (u.atkT > 0) return;
     u.atkT = 1.7 * CD * 100 / u.spd;
