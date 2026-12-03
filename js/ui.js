@@ -124,7 +124,7 @@
       getHeroes: () => Object.keys(S().heroes).map(id => ({ id, activity: S().heroes[id].activity, work: S().heroes[id].work, injured: S().heroes[id].injured > 0, proposal: S().proposals.some(p => p.heroId === id), quarrel: quarrelOf(id) })),
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
-      onHero: (id) => heroDetail(id),
+      onHero: (id) => heroCard(id),
       onBuilding: (key) => (key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
@@ -642,6 +642,41 @@
     const land = D.LANDS.find(l => l.id === h.land);
     return land ? `${esc(land.name)}${Game.landFreed(h.land) ? ' ✦' : ''}` : '？';
   }
+  /** 第39版: 保有スキルの一覧（術は Lv、技はランクと Lv。Lv10 からは進化までの目盛り） */
+  function skillListHTML(id) {
+    const bar = (p, cls) => `<i class="sk-bar ${cls || ''}"><b style="width:${Math.round(p * 100)}%"></b></i>`;
+    const arts = Game.arts(id).map(a => a.rank < 0
+      ? `<li class="sk art learning"><span class="sk-n">${esc(a.name)}</span><span class="sk-lv muted">覚えかけ</span>${bar(a.exp / a.next)}</li>`
+      : `<li class="sk art"><span class="sk-n">${esc(a.name)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
+    const techs = Game.techs(id).map(t => `<li class="sk tech" title="${esc(t.desc)}"><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
+    return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない（戦いの中で閃く）</li>'}</ul>`;
+  }
+  /** 第39版: 英雄をタップしたときの画面（イラスト・レベル・能力値・保有スキルだけ。ほかは「くわしく」） */
+  function heroCard(id, note) {
+    const h = D.heroById[id];
+    const o = Game.owned(id);
+    if (!o) { closeModal(); return; }
+    const st = Game.stats(id);
+    const maxLv = Game.maxLv(id);
+    const atMax = o.lv >= maxLv;
+    const c = D.CLASSES[h.cls];
+    const art = SP.cardUrl(id) ? `<img class="hs-img${SP.isIllust(id) ? ' illust' : ''}" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id);
+    openModal(`
+      <div class="hero-sheet" data-hero-detail="${id}" data-hero-sheet="1">
+        <div class="hs-art r${o.star}">${art}</div>
+        <h2 id="modal-title" class="center">${esc(h.name)} <span class="muted">${c.icon}${esc(c.name)}</span>${o.awakened ? '<span class="awk-badge">覚醒</span>' : ''}</h2>
+        <div class="hc-lv center"><span class="stars">${'★'.repeat(o.star)}</span> <b>Lv${o.lv}</b><span class="muted">/${maxLv}</span></div>
+        <div class="expbar" aria-label="経験値"><i style="width:${atMax ? 100 : Math.floor(o.exp / expToNext(o.lv) * 100)}%"></i></div>
+      </div>
+      ${note ? `<p class="note">${note}</p>` : ''}
+      <h3 class="sub">能力値</h3>
+      <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b></span>`).join('')}</div>
+      <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}</p>
+      <h3 class="sub">保有スキル</h3>
+      ${skillListHTML(id)}
+      <div class="modal-actions"><button type="button" class="btn" data-action="hero-more" data-id="${id}">くわしく<small>武器・特性・昇級など</small></button></div>
+      ${close}`, { focus: '[data-action="close"]', onClose: () => Room.clearSelection() });
+  }
   function heroDetail(id, note) {
     const h = D.heroById[id];
     const o = Game.owned(id);
@@ -677,7 +712,7 @@
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
       <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}・回避 ${Math.round(st.evade * 100)}%</p>
-      <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).map(a => `<span class="chip-s art" title="練度 ${a.exp}${a.next ? ' / ' + a.next : ''}">${esc(a.name)}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
+      <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).filter(a => a.rank >= 0).map(a => `<span class="chip-s art">${esc(a.name)} Lv${a.lv}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)} ${t.rank}${t.lv}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
       <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${rankTag(o.weapon)}${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
       <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
@@ -689,7 +724,7 @@
         <button type="button" class="btn" data-action="toggle-party" data-id="${id}" data-from="detail" ${full ? 'disabled' : ''}>${inP ? '外す' : '編成'}<small>${inP ? '編成中' : full ? '満員' : ''}</small></button>
         <button type="button" class="btn" data-action="farewell" data-id="${id}">送り出す<small>✦${Game.farewellShards(id)}</small></button>
       </div>
-      ${close}`, { focus: '[data-action="close"]', onClose: () => Room.clearSelection() });
+      ${close}`, { focus: '[data-action="close"]', back: () => heroCard(id), onClose: () => Room.clearSelection() });
   }
   function weaponModal(id) {
     const o = Game.owned(id);
@@ -951,6 +986,7 @@
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
         else if (e.type === 'mission' || e.type === 'exit') this.updateTop();
         else if (e.type === 'area') this.banner('📍 ' + e.name);
+        else if (e.type === 'skillAwaken') this.banner('✦ ' + e.name + ' 覚醒');
         else if (e.type === 'raidWarn') this.banner('⚠ 襲撃の予告');
         else if (e.type === 'raid') this.banner('⚔ 防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : '拠点を奪われた', !e.ok);
@@ -1176,7 +1212,8 @@
         ${reward.promoted ? `<p class="note gold">✨ ${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった ──「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
         ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
-        ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}が「${esc(a.name)}」${a.learned ? 'を覚えた' : 'になった'}`).join('・')}</p>` : ''}
+        ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
+        ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
         ${(reward.loot || []).length ? `<p class="rewards center sup loot">拾った武器 ${reward.loot.map(w => SP.weaponImg(w, 'sm') + rankTag(w) + esc(Game.weaponName(w))).join('　')}</p>` : ''}
         ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => D.RESOURCES[k].icon + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
@@ -1359,7 +1396,8 @@
       case 'dbg-res': { const cap = Game.resCap(); for (const k of D.RES_KEYS) S().res[k] = cap; S().gold += 100000; S().gems += 3000; Game.save(); refreshHome(); toast('物資を補充しました（確認用）'); break; }
       case 'dbg-lv': { const v = el.dataset.lv === 'off' ? null : Number(el.dataset.lv); Room.previewLevels(v); toast(v == null ? '実際のレベルに戻しました' : `全施設を Lv${v} で表示中（見るだけ・保存しない）`); break; }
       case 'dbg-demo': { Room._demo = !Room._demo; Room.setDemo(Room._demo); toast(Room._demo ? '見本の英雄を歩かせています（保存しない）' : '見本の英雄を戻しました'); break; }
-      case 'hero': heroDetail(id); break;
+      case 'hero': heroCard(id); break;
+      case 'hero-more': heroDetail(id); break;
       case 'prop-yes': case 'prop-no': {
         const pid = Number(el.dataset.pid);
         const p = S().proposals.find(x => x.id === pid);
@@ -1482,7 +1520,7 @@
   setInterval(clockTick, 5000);
 
   if (/[?&]debug/.test(location.search) && $('#dbg')) $('#dbg').hidden = false;   // 第19版: 確認用のボタン
-  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail };
+  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail, heroCard };
 
   if (/^https?:$/.test(location.protocol)) {
     const link = document.createElement('link');

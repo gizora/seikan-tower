@@ -36,6 +36,25 @@
     return r;
   }
   function artName(art, rank) { return (rank >= 0 ? D.ART_RANKS[rank].name : '') + D.ARTS[art].name; }
+  /** 第39版: 術のレベル { t 級, lv 1〜10, base その級のはじまりの練度, span その級の練度の幅, top 最後の級か, cap これ以上たまらない練度 } */
+  function artLevel(arts, art) {
+    const e = arts && arts[art];
+    if (e == null) return null;
+    const t = artRank(arts, art);
+    const base = D.ART_RANKS[t].exp, next = D.ART_RANKS[t + 1];
+    const span = next ? next.exp - base : D.ART_TOP_SPAN;
+    const lv = Math.max(1, Math.min(D.SKILL_MAX_LV, 1 + Math.floor((e - base) / (span / D.SKILL_MAX_LV))));
+    return { t, lv, base, span, top: !next, cap: next ? next.exp - 1 : base + span, exp: e };
+  }
+  /** 術の強さの倍率（級の中でも Lv で少しずつ上がる） */
+  function artMult(arts, art) {
+    const L = artLevel(arts, art);
+    if (!L) return 0.95;
+    const a = D.ART_RANKS[L.t].mult, b = D.ART_RANKS[L.t + 1] ? D.ART_RANKS[L.t + 1].mult : a + 0.12;
+    return a + (b - a) * (L.lv - 1) / D.SKILL_MAX_LV;
+  }
+  /** 第39版: 技のランクとレベル */
+  function techLevel(owned, id) { const v = (owned.techLv || {})[id] || {}; return { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, v.r | 0)), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, v.lv || 1)), xp: v.xp || 0, over: v.over || 0 }; }
 
   /** 英雄の戦う力（能力値・信頼度・特性・装備・術から） */
   function heroStats(def, owned) {
@@ -57,7 +76,8 @@
     const atkW = !wp ? D.UNARMED_ATK : fit ? 1 + wb : D.WEAPON_UNFIT.atk * (1 + wb * D.WEAPON_UNFIT.bonus);
     const art = artOfWeapon(wp);
     const rank = artRank(owned.arts, art);
-    const am = rank >= 0 ? D.ART_RANKS[rank].mult : 0.95;
+    const am = artMult(owned.arts, art);
+    const artL = artLevel(owned.arts, art);
     const main = D.MAGIC_CLASSES.includes(def.cls) ? 'int' : 'str';
     // 第16版: 覚醒した英雄は大きく強くなり、性格ごとの力が目覚める
     const aw = owned.awakened ? D.AWAKEN.mult : { hp: 1, atk: 1, def: 1, spd: 1 };
@@ -71,7 +91,7 @@
       critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0),
       evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)),
       cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)),
-      armed: !!wp, fit, attrs: A, art, artRank: rank, awakened: !!owned.awakened,
+      armed: !!wp, fit, attrs: A, art, artRank: rank, artLv: artL ? artL.lv : 0, artTop: artL ? artL.top : true, awakened: !!owned.awakened,
     };
   }
   /** その英雄が、いまの武器で使える技 */
@@ -79,7 +99,11 @@
     const art = st.art;
     const ok = st.fit || (!st.armed && art === 'fist');
     if (!ok) return [];
-    return (owned.techs || []).filter(id => D.TECHS[id] && D.TECHS[id].art === art).map(id => Object.assign({ id }, D.TECHS[id]));
+    return (owned.techs || []).filter(id => D.TECHS[id] && D.TECHS[id].art === art).map(id => {
+      const L = techLevel(owned, id), R = D.TECH_RANKS[L.r], base = D.TECHS[id];
+      // 第39版: ランクとレベルで威力が上がり、使う間隔が短くなる
+      return Object.assign({ id }, base, { r: L.r, lv: L.lv, mult: base.mult * R.mult * (1 + D.TECH_LV_MULT * (L.lv - 1)), cd: base.cd * R.cd });
+    });
   }
   /** まだ覚えていない技（閃くときの候補）。その英雄だけの技は、その英雄にだけ */
   function techPool(def, owned, art) {
@@ -476,6 +500,7 @@
     this.plan = 'together';               // リーダーの指示: together まとまって / split 二手に / scout 偵察 / hold 守りを固める
     this.leaderDown = false;
     this.learned = [];                    // 第10版: この戦いで閃いた技 [{ heroId, tech, cond }]
+    this.awakenings = [];                 // 第39版: この戦いで覚醒したスキル [{ heroId, kind: 'art'|'tech', art|id }]
     this.trial = !!opts.trial;            // 昇級の試練（倒れても死なない）
     this.lastHeroDeath = -99;
     this.summary = { deaths: 0, healed: 0, skills: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
@@ -509,7 +534,7 @@
         trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: 1 + traitVal(tr, 'mend'), drain: traitVal(tr, 'drain'),
         undying: traitVal(tr, 'undying'), undyingUsed: false, counter: traitVal(tr, 'counter'),
         tacOverride: p.tactic || null, x: pos.x, y: pos.y, stats: { dmg: 0, heal: 0, taken: 0, kills: 0, slack: 0, acts: 0, hits: 0 },
-        hungry: !!opts.hungry,
+        hungry: !!opts.hungry, artLv: st.artLv, artTop: st.artTop, techUse: {}, awoke: {},
       });
     });
     for (const u of this.heroes) u.skill = u.skills[0] || null;
@@ -800,6 +825,18 @@
   };
 
   // ---------- ダメージ ----------
+  /** 第39版: 技を使った（回数を数える。Lv10 の技は、極限の戦いの中で覚醒することがある） */
+  P.usedSkill = function (u, sk) {
+    if (!sk || !sk.id || u.side !== 'hero') return;
+    u.techUse[sk.id] = (u.techUse[sk.id] || 0) + 1;
+    const extreme = u.hp / u.maxHp < 0.3 || this.aliveEnemies().some(e => e.boss && this.dist(e, u) < 10);
+    if (extreme && sk.lv >= D.SKILL_MAX_LV && sk.r < D.TECH_RANKS.length - 1 && !u.awoke['t:' + sk.id] && this.rng() < D.SKILL_AWAKEN.tech) {
+      u.awoke['t:' + sk.id] = true;
+      this.awakenings.push({ heroId: u.heroId, kind: 'tech', id: sk.id });
+      this.note(`${u.name}の技「${sk.name}」が、極限の中で覚醒した（${D.TECH_RANKS[sk.r + 1].key}ランクへ）`, 'inspire', u);
+      this.emit({ type: 'skillAwaken', unit: u.id, name: sk.name });
+    }
+  };
   P.nextSkill = function (u) { if (u.skills && u.skills.length > 1) { u.skillIdx = (u.skillIdx + 1) % u.skills.length; u.skill = u.skills[u.skillIdx]; } };
   P.damage = function (a, t, mult, forceCrit, noCounter, kind) {
     const T0 = this.tactics;
@@ -841,6 +878,13 @@
     t.action = 'down';
     if (by && by.side === 'hero' && by !== t) by.stats.kills++;
     if (by && by.side === 'hero' && by !== t && by.alive && t.side === 'enemy') this.tryInspire(by, t);
+    // 第39版: Lv10 の術は、極限の戦い（HP3割以下・ボス）で敵を倒すと覚醒することがある
+    if (by && by.side === 'hero' && by.alive && t.side === 'enemy' && by.art && by.artLv >= D.SKILL_MAX_LV && !by.artTop && !by.awoke['a'] && (by.hp / by.maxHp < 0.3 || t.boss) && this.rng() < D.SKILL_AWAKEN.art) {
+      by.awoke['a'] = true;
+      this.awakenings.push({ heroId: by.heroId, kind: 'art', art: by.art });
+      this.note(`${by.name}の${D.ARTS[by.art].name}が、極限の中で覚醒した`, 'inspire', by);
+      this.emit({ type: 'skillAwaken', unit: by.id, name: D.ARTS[by.art].name });
+    }
     if (t.side === 'hero') this.lastHeroDeath = this.time;
     this.emit({ type: 'death', id: t.id, side: t.side });
     if (t.side === 'hero') {
@@ -1197,6 +1241,7 @@
           if (u.atkT <= 0) {
             u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
             this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, x: u.x, y: u.y });
+            this.usedSkill(u, sk);
             for (const a of allies) if (this.dist(a, u) < 7) this.heal(u, a, sk.mult);
             if (force) u.order = null;
           }
@@ -1271,12 +1316,14 @@
       for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
       if (sk.partyDef) for (const a of this.aliveHeroes()) if (this.dist(a, u) < 7) a.defUpT = 8;
       this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', x: u.x, y: u.y });
+      this.usedSkill(u, sk);
       u.action = 'skill'; if (force) u.order = null;
       return;
     }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
       this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type, x: target.x, y: target.y });
+      this.usedSkill(u, sk);
       if (sk.type === 'single') { this.damage(u, target, sk.mult, sk.sure, false, 'skill'); if (sk.partyAtk) for (const a of this.aliveHeroes()) a.atkUpT = 8; }
       else if (sk.type === 'multi') {
         for (let i = 0; i < sk.hits; i++) {
@@ -1569,7 +1616,8 @@
     for (const h of this.heroes) if (!mvp || score(h) > score(mvp)) mvp = h;
     this.result = {
       win, reason: reason || null, fallen: this.trial ? [] : this.fallenHeroIds(), mvp: mvp ? mvp.heroId : null,
-      heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats })),
+      heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats, techUse: Object.assign({}, h.techUse) })),
+      awakenings: this.awakenings.slice(),
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done }, caches: this.caches.filter(c => c.taken).length,
       clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(), learned: this.learned.slice(), trial: this.trial,
@@ -1594,7 +1642,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

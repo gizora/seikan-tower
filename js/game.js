@@ -37,7 +37,7 @@
     for (let i = 0; i < traitSlots(star0); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
     const arts = {}; arts[D.CLASS_ART[def.cls]] = 0;     // 第10版: はじめは職業の術が「下級」
     return { lv: 1, exp: 0, star: star0, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
-      arts, artProgress: {}, techs: [],                 // 術（練度）・まだ覚えていない術の練度・技
+      arts, artProgress: {}, techs: [], techLv: {}, artOver: {},   // 術（練度）・まだ覚えていない術の練度・技・第39版: 技のランクとレベル・術の進化の目盛り
       weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
       bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now(),
       awakened: false, effort: 0, understood: false };   // 第16版: 覚醒・★6 になってからの努力・マスターの理解
@@ -168,6 +168,13 @@
     out.artProgress = {};
     for (const [k, v] of Object.entries(ap)) if (D.ARTS[k] && out.arts[k] == null) out.artProgress[k] = Math.max(0, Math.min(D.ART_LEARN, int(v, 0)));
     out.techs = Array.isArray(h.techs) ? [...new Set(h.techs.filter(id => D.TECHS[id] && (!D.TECHS[id].signature || def.signature === id)))].slice(0, D.MAX_TECHS) : [];
+    // 第39版: 技のランクとレベル・術の進化の目盛り
+    out.techLv = {};
+    const tl = (h.techLv && typeof h.techLv === 'object') ? h.techLv : {};
+    for (const t of out.techs) if (tl[t]) out.techLv[t] = { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, int(tl[t].r, 0))), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, int(tl[t].lv, 1))), xp: Math.max(0, int(tl[t].xp, 0)), over: Math.max(0, int(tl[t].over, 0)) };
+    out.artOver = {};
+    const ao = (h.artOver && typeof h.artOver === 'object') ? h.artOver : {};
+    for (const [k, v] of Object.entries(ao)) if (out.arts[k] != null) out.artOver[k] = Math.max(0, int(v, 0));
     out.injured = Math.max(0, int(h.injured, 0));
     out.activity = typeof h.activity === 'string' ? h.activity : 'wander';
     out.work = typeof h.work === 'string' ? h.work : null;
@@ -766,18 +773,66 @@
 
     // ---------- 能力値・術・技（第10版） ----------
     attrs(id) { return E.attrsOf(D.heroById[id], this.owned(id)); },
-    /** 術の一覧 [{ art, rank, exp, next, name }]（まだ覚えていない術の練度も） */
+    /** 術の一覧 [{ art, rank, lv, exp, next, name, p（次の Lv までの割合）, max（Lv10）, over（進化までの割合）, top（極） }]（まだ覚えていない術の練度も） */
     arts(id) {
       const h = this.owned(id);
       const out = Object.entries(h.arts || {}).map(([art, exp]) => {
         const rank = E.artRank(h.arts, art);
         const nx = D.ART_RANKS[rank + 1];
-        return { art, rank, exp, next: nx ? nx.exp : null, name: E.artName(art, rank) };
+        const L = E.artLevel(h.arts, art);
+        const step = L.span / D.SKILL_MAX_LV;
+        const max = L.lv >= D.SKILL_MAX_LV;
+        const over = max && !L.top ? Math.min(1, ((h.artOver || {})[art] || 0) / (L.span * D.ART_OVER)) : 0;
+        return { art, rank, lv: L.lv, exp, next: nx ? nx.exp : null, name: E.artName(art, rank), p: max ? 1 : Math.min(1, (exp - L.base - (L.lv - 1) * step) / step), max, over, top: L.top };
       }).sort((a, b) => b.exp - a.exp);
       for (const [art, p] of Object.entries(h.artProgress || {})) if (p > 0) out.push({ art, rank: -1, exp: p, next: D.ART_LEARN, name: D.ARTS[art].name + '（修行中）' });
       return out;
     },
-    techs(id) { return (this.owned(id).techs || []).map(t => Object.assign({ id: t }, D.TECHS[t])); },
+    techs(id) {
+      const o = this.owned(id);
+      return (o.techs || []).map(t => {
+        const L = E.techLevel(o, t), max = L.lv >= D.SKILL_MAX_LV, top = L.r >= D.TECH_RANKS.length - 1;
+        return Object.assign({ id: t }, D.TECHS[t], { r: L.r, rank: D.TECH_RANKS[L.r].key, lv: L.lv, max, top, p: max ? 1 : Math.min(1, L.xp / D.TECH_NEED(L.lv)), over: max && !top ? Math.min(1, L.over / D.TECH_OVER) : 0 });
+      });
+    },
+    /** 第39版: 技を使った回数を足す。Lv が上がったり、進化したりしたら返す */
+    addTechUse(id, t, n) {
+      const o = this.owned(id);
+      if (!o || !D.TECHS[t] || !(o.techs || []).includes(t) || n <= 0) return null;
+      if (!o.techLv) o.techLv = {};
+      const L = E.techLevel(o, t);
+      const from = { r: L.r, lv: L.lv };
+      let { r, lv, xp, over } = L;
+      xp += n;
+      while (lv < D.SKILL_MAX_LV && xp >= D.TECH_NEED(lv)) { xp -= D.TECH_NEED(lv); lv++; }
+      if (lv >= D.SKILL_MAX_LV) { over += xp; xp = 0; }
+      let evolved = false;
+      if (lv >= D.SKILL_MAX_LV && r < D.TECH_RANKS.length - 1 && over >= D.TECH_OVER) { r++; lv = 1; over = 0; evolved = true; }
+      if (r >= D.TECH_RANKS.length - 1 && lv >= D.SKILL_MAX_LV) over = 0;
+      o.techLv[t] = { r, lv, xp, over };
+      return (lv !== from.lv || r !== from.r) ? { kind: 'tech', id: t, name: D.TECHS[t].name, rank: D.TECH_RANKS[r].key, lv, evolved } : null;
+    },
+    /** 第39版: スキルの覚醒（極限の戦いで）。術は次の級へ、技は次のランクへ */
+    awakenSkill(id, a) {
+      const o = this.owned(id);
+      if (!o) return null;
+      if (a.kind === 'art') {
+        const L = E.artLevel(o.arts, a.art);
+        if (!L || L.top) return null;
+        o.arts[a.art] = L.cap + 1;
+        if (o.artOver) delete o.artOver[a.art];
+        const r = E.artRank(o.arts, a.art);
+        return { kind: 'art', art: a.art, rank: r, lv: 1, name: E.artName(a.art, r), evolved: true, awakened: true };
+      }
+      if (a.kind === 'tech' && (o.techs || []).includes(a.id)) {
+        if (!o.techLv) o.techLv = {};
+        const L = E.techLevel(o, a.id);
+        if (L.r >= D.TECH_RANKS.length - 1) return null;
+        o.techLv[a.id] = { r: L.r + 1, lv: 1, xp: 0, over: 0 };
+        return { kind: 'tech', id: a.id, name: D.TECHS[a.id].name, rank: D.TECH_RANKS[L.r + 1].key, lv: 1, evolved: true, awakened: true };
+      }
+      return null;
+    },
     /** 術の練度を足す。級が上がったり、新しく覚えたりしたら返す */
     addArtExp(id, art, n) {
       const h = this.owned(id);
@@ -789,10 +844,26 @@
         h.arts[art] = 0;
         return { art, rank: 0, learned: true, name: E.artName(art, 0) };
       }
-      const before = E.artRank(h.arts, art);
-      h.arts[art] += Math.round(n);
-      const after = E.artRank(h.arts, art);
-      return after > before ? { art, rank: after, name: E.artName(art, after) } : null;
+      // 第39版: 級の中は Lv1〜10。Lv10 になったら練度は止まり、そのあとの修行は「進化」の目盛りにたまる
+      const L0 = E.artLevel(h.arts, art);
+      let add = Math.round(n);
+      const room = L0.cap - h.arts[art];
+      if (add > room) {
+        const extra = add - Math.max(0, room);
+        h.arts[art] = L0.cap;
+        if (!L0.top) {
+          if (!h.artOver) h.artOver = {};
+          h.artOver[art] = (h.artOver[art] || 0) + extra;
+          if (h.artOver[art] >= L0.span * D.ART_OVER) {
+            h.arts[art] = L0.cap + 1; delete h.artOver[art];
+            const r = E.artRank(h.arts, art);
+            return { art, rank: r, lv: 1, name: E.artName(art, r), evolved: true };
+          }
+        }
+      } else h.arts[art] += add;
+      const L1 = E.artLevel(h.arts, art);
+      if (L1.t > L0.t) return { art, rank: L1.t, lv: L1.lv, name: E.artName(art, L1.t), evolved: true };
+      return L1.lv > L0.lv ? { art, rank: L1.t, lv: L1.lv, name: E.artName(art, L1.t), lvUp: true } : null;
     },
 
     // ---------- リーダー（第9版） ----------
@@ -1485,6 +1556,7 @@
       // 戦闘を通して伸びる（使った能力が伸びる。才能がないと少しだけ）
       const growth = {};
       const artUps = [];
+      const techUps = [];
       // 閃いた技を覚える
       const learned = [];
       for (const l of extra.learned || []) {
@@ -1529,6 +1601,14 @@
         // 術: 使った武器の術の練度がたまる
         const up = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), (st.hits || 0) * 3 + (win ? 20 : 6));
         if (up) artUps.push(Object.assign({ id }, up));
+        // 第39版: 使った技のレベル
+        for (const [t, n] of Object.entries(st.techUse || {})) { const tu = this.addTechUse(id, t, n); if (tu) techUps.push(Object.assign({ id }, tu)); }
+      }
+      // 第39版: 極限の戦いで覚醒したスキル（生きて帰った英雄だけ）
+      for (const a of extra.awakenings || []) {
+        if (!s.heroes[a.heroId] || fallenIds.includes(a.heroId)) continue;
+        const r = this.awakenSkill(a.heroId, a);
+        if (r) (r.kind === 'art' ? artUps : techUps).push(Object.assign({ id: a.heroId }, r));
       }
       // 裏切り: 仲は戻らないほど悪くなる
       const betrayed = new Map();
@@ -1592,6 +1672,9 @@
           const before = this.owned(id).lv;
           const up = this.gainExp(id, trainExp);
           trained.push(id);
+          // 第39版: 訓練所での修行でも、武器の術の練度がたまる（Lv10 からは進化の目盛りに）
+          const au = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), Math.round(trainExp * 0.25));
+          if (au && !au.lvUp) artUps.push(Object.assign({ id, training: true }, au));
           if (up > 0) levelUps.push({ id, from: before, to: this.owned(id).lv, training: true });
         }
       }
@@ -1599,7 +1682,7 @@
       const proposal = this.maybePropose();
       this.save();
       return { win, reason: reason || null, exp, gold, gems, shards, firstClear, levelUps, fallen, trust, newcomer, freedZone, worldSaved, mvp,
-        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, artUps, learned, promoted, awakened, effort };
+        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, artUps, techUps, learned, promoted, awakened, effort };
     },
   };
 

@@ -665,6 +665,22 @@
     { name: '極',   exp: 4000, mult: 1.32 },
   ];
   const ART_LEARN = 60;                                // まだ覚えていない術は、これだけ練度がたまると「下級」になる
+  // 第39版: スキルのレベル。術は級（下級〜極）の中で Lv1〜10。技はランク（D〜S）と Lv1〜10
+  //   Lv10 になったら、さらに修行を続ける（術: 練度・技: 使った回数）か、極限の戦いで覚醒すると、次の級・ランクへ進化する
+  const SKILL_MAX_LV = 10;
+  const ART_TOP_SPAN = 3000;                           // 「極」の Lv1〜10 にかかる練度
+  const ART_OVER = 0.3;                                // 術: Lv10 のあと、その級の練度の 3 割を修行すると進化
+  const TECH_RANKS = [
+    { key: 'D', mult: 1.0,  cd: 1.0 },
+    { key: 'C', mult: 1.12, cd: 0.94 },
+    { key: 'B', mult: 1.26, cd: 0.88 },
+    { key: 'A', mult: 1.42, cd: 0.82 },
+    { key: 'S', mult: 1.62, cd: 0.75 },
+  ];
+  const TECH_LV_MULT = 0.03;                           // 技: Lv が 1 上がるごとに威力 +3%
+  const TECH_NEED = (lv) => 2 + lv;                    // 技: 次の Lv までに使う回数
+  const TECH_OVER = 25;                                // 技: Lv10 のあと、これだけ使うと進化
+  const SKILL_AWAKEN = { art: 0.35, tech: 0.25 };      // 極限の戦い（HP3割以下・ボス）で Lv10 のスキルが覚醒する確率
   // 技（戦いの中で閃いて覚える。極限ほど閃きやすい）。art: その術の武器を持っていると使える
   const TECHS = {
     kagenui:  { name: '影縫い',   art: 'sword',  type: 'single', mult: 2.7, cd: 4, sure: true, desc: '影から踏み込む、必ず当たる重い一撃', signature: true },
@@ -775,7 +791,7 @@
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
-    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
+    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,

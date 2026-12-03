@@ -854,3 +854,21 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .build-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px 0 4px; }
 .build-btn { display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; min-height: 52px; }
 .build-btn small { font-size: 10px; opacity: .8; font-weight: 500; }
+/* 第39版: 英雄の画面（イラスト・レベル・能力値・保有スキル） */
+.hero-sheet { display: grid; gap: 4px; }
+.hs-art { width: min(58vw, 220px); aspect-ratio: 3 / 4; margin: 0 auto 4px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); }
+.hs-art img, .hs-art canvas { width: 100%; max-width: none; position: static; transform: none; height: 100%; object-fit: cover; image-rendering: pixelated; }
+.hs-art .hs-img.illust { image-rendering: auto; object-position: 50% 20%; }
+.hc-lv { font-size: 15px; }
+.skill-list { list-style: none; padding: 0; margin: 4px 0 8px; display: grid; gap: 6px; }
+.skill-list .sk { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 8px; padding: 7px 10px; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); }
+.skill-list .sk.art { grid-template-columns: 1fr auto; }
+.skill-list .sk-n { font-weight: 700; }
+.skill-list .sk-lv { font-weight: 800; color: #d8f4ff; font-size: 13px; }
+.skill-list .sk-lv em { font-style: normal; font-size: 10px; margin-left: 4px; padding: 1px 5px; border-radius: 6px; background: #ffd36a; color: #3a2a00; }
+.skill-list .sk-bar { grid-column: 1 / -1; display: block; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .1); overflow: hidden; }
+.skill-list .sk-bar b { display: block; height: 100%; background: linear-gradient(90deg, #6ad0ff, #a98bff); }
+.skill-list .sk-bar.over b { background: linear-gradient(90deg, #ffd36a, #ff8a5a); }
+.skill-list .sk-note { grid-column: 1 / -1; font-size: 11px; color: #b8c4d8; }
+.skill-list .sk-r { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-weight: 900; font-size: 13px; background: #3a4458; color: #fff; }
+.skill-list .sk-r.rC { background: #3a7a5a; } .skill-list .sk-r.rB { background: #3a6ab8; } .skill-list .sk-r.rA { background: #8a4ad0; } .skill-list .sk-r.rS { background: linear-gradient(135deg, #ffd36a, #ff8a3a); color: #3a2000; }
