@@ -166,6 +166,44 @@
       cam.layers.enableAll();
     }
   }
+  // ---------- 第36版: 色味の調整（彩度・明暗の差・色かぶり・暗部の持ち上げ） ----------
+  const GradeShader = {
+    uniforms: { tDiffuse: { value: null }, saturation: { value: 1.0 }, contrast: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3(0, 0, 0) } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform sampler2D tDiffuse; uniform float saturation; uniform float contrast; uniform vec3 tint; uniform vec3 lift; varying vec2 vUv;',
+      'void main() {',
+      '  vec4 c = texture2D(tDiffuse, vUv);',
+      '  float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));',
+      '  vec3 col = mix(vec3(l), c.rgb, saturation);',
+      '  col = (col - 0.5) * contrast + 0.5;',
+      '  col = col * tint + lift * (1.0 - col);',
+      '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);',
+      '}'].join('\n'),
+  };
+
+  // 第36版: ミニチュア風のぼかし（真ん中の帯はくっきり、上下に行くほどぼける）。dir: [1,0] 横 / [0,1] 縦
+  function tiltBandShader(dir) {
+    return {
+      uniforms: { tDiffuse: { value: null }, amount: { value: 1 / 512 }, r: { value: 0.55 }, band: { value: 0.2 }, topK: { value: 1.4 } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: [
+        'uniform sampler2D tDiffuse; uniform float amount; uniform float r; uniform float band; uniform float topK; varying vec2 vUv;',
+        'void main() {',
+        '  float dy = vUv.y - r;',
+        '  float d = max(0.0, abs(dy) - band) / (1.0 - band);',
+        '  d *= dy > 0.0 ? topK : 1.0;',             // 画面の上（遠く）を強くぼかす
+        '  vec2 o = vec2(' + dir[0].toFixed(1) + ', ' + dir[1].toFixed(1) + ') * amount * d * d * 6.0;',
+        '  vec4 sum = texture2D(tDiffuse, vUv) * 0.2270;',
+        '  sum += (texture2D(tDiffuse, vUv + o) + texture2D(tDiffuse, vUv - o)) * 0.1945;',
+        '  sum += (texture2D(tDiffuse, vUv + o * 2.0) + texture2D(tDiffuse, vUv - o * 2.0)) * 0.1216;',
+        '  sum += (texture2D(tDiffuse, vUv + o * 3.0) + texture2D(tDiffuse, vUv - o * 3.0)) * 0.0540;',
+        '  sum += (texture2D(tDiffuse, vUv + o * 4.0) + texture2D(tDiffuse, vUv - o * 4.0)) * 0.0162;',
+        '  gl_FragColor = sum;',
+        '}'].join('\n'),
+    };
+  }
+
   /** 光はどちらの層にも当たるようにする */
   function lightAllLayers(scene) { scene.traverse(o => { if (o.isLight) o.layers.enableAll(); }); }
 
@@ -180,9 +218,9 @@
     canvas.className = 'w3d';
     container.appendChild(canvas);
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
-    renderer.setPixelRatio(Math.min(2, root.devicePixelRatio || 1));
+    renderer.setPixelRatio(Math.min(opts.pixelRatio || 2, root.devicePixelRatio || 1));
     renderer.shadowMap.enabled = opts.shadows !== false;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.type = opts.softShadows === false ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     if ('outputColorSpace' in renderer) renderer.outputColorSpace = THREE.SRGBColorSpace; else renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -201,13 +239,13 @@
     scene.add(hemi);
     const sun = new THREE.DirectionalLight(0xffe2b0, 1.0);
     sun.castShadow = opts.shadows !== false;
-    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.mapSize.set(opts.shadowRes || 1024, opts.shadowRes || 1024);
     const sc = opts.shadowSize || 26;
     Object.assign(sun.shadow.camera, { left: -sc, right: sc, top: sc, bottom: -sc, near: 1, far: 120 });
     sun.shadow.bias = -0.0008;
     scene.add(sun); scene.add(sun.target);
     // 後から加える効果（光のにじみ・ミニチュア風のぼかし・周辺の暗さ）
-    let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null;
+    let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null, grade = null;
     const pixel = opts.pixel !== false && THREE.Pass && THREE.FullScreenQuad && THREE.DepthTexture;
     if (!pixel) camera.layers.enableAll();          // ドットにしないときは、英雄の層も景色と一緒に描く
     if (opts.post !== false && THREE.EffectComposer) {
@@ -216,11 +254,17 @@
       else composer.addPass(new THREE.RenderPass(scene, camera));
       if (opts.bloom !== 0) { bloom = new THREE.UnrealBloomPass(new THREE.Vector2(256, 256), opts.bloom || 0.55, 0.45, 0.72); composer.addPass(bloom); }
       if (opts.tilt !== false && !pixel) {
-        hTilt = new THREE.ShaderPass(THREE.HorizontalTiltShiftShader);
-        vTilt = new THREE.ShaderPass(THREE.VerticalTiltShiftShader);
-        hTilt.uniforms.r.value = vTilt.uniforms.r.value = 0.5;
+        if (opts.tiltBand != null) {                                                 // 第36版: 帯つきのぼかし
+          hTilt = new THREE.ShaderPass(tiltBandShader([1, 0])); vTilt = new THREE.ShaderPass(tiltBandShader([0, 1]));
+          for (const p of [hTilt, vTilt]) { p.uniforms.r.value = opts.tiltCenter || 0.5; p.uniforms.band.value = opts.tiltBand; }
+        } else {
+          hTilt = new THREE.ShaderPass(THREE.HorizontalTiltShiftShader);
+          vTilt = new THREE.ShaderPass(THREE.VerticalTiltShiftShader);
+          hTilt.uniforms.r.value = vTilt.uniforms.r.value = opts.tiltCenter || 0.5;
+        }
         composer.addPass(hTilt); composer.addPass(vTilt);
       }
+      if (opts.grade) { grade = new THREE.ShaderPass(GradeShader); composer.addPass(grade); }
       const vig = new THREE.ShaderPass(THREE.VignetteShader);
       vig.uniforms.offset.value = 0.95; vig.uniforms.darkness.value = 0.75;
       composer.addPass(vig);
@@ -252,6 +296,10 @@
         return;
       }
       const r = cam.dist * (cam.aspectK || 1);
+      if (opts.shadowFollow) {                                                       // 第36版: 引くと影の範囲も広げる
+        const want = Math.max(sc, Math.round(r * 0.75));
+        if (want !== sun.shadow.camera.right) { Object.assign(sun.shadow.camera, { left: -want, right: want, top: want, bottom: -want }); sun.shadow.camera.updateProjectionMatrix(); }
+      }
       camera.position.set(cam.target.x + Math.sin(cam.az) * Math.sin(cam.pol) * r, cam.target.y + Math.cos(cam.pol) * r, cam.target.z + Math.cos(cam.az) * Math.sin(cam.pol) * r);
       camera.lookAt(cam.target);
       sun.target.position.copy(cam.target);
@@ -287,7 +335,7 @@
       // 縦長の画面では引いて、広く見えるようにする
       cam.aspectK = w / h < 1 ? Math.min(1.9, 1 / Math.max(0.45, w / h) * 0.95) : 1;
       camera.updateProjectionMatrix();
-      if (composer) { composer.setSize(w, h); if (hTilt) { hTilt.uniforms.h.value = 0.9 / w; vTilt.uniforms.v.value = 0.9 / h; } }
+      if (composer) { composer.setSize(w, h); if (hTilt) { const k = opts.tiltAmount || 0.9; if (hTilt.uniforms.amount) { hTilt.uniforms.amount.value = k / w; vTilt.uniforms.amount.value = k / h; } else { hTilt.uniforms.h.value = k / w; vTilt.uniforms.v.value = k / h; } } }
     }
 
     // 操作: ドラッグで移動・ピンチ/ホイールで拡大・2本指でひねって回転。動かさずに離したらタップ
@@ -407,6 +455,11 @@
       /** はじめの見え方に戻す */
       resetView() { cam.targetGoal = cam.home.target.clone(); cam.distGoal = cam.home.dist; cam.azGoal = cam.home.az; cam.pauseUntil = 0; },
       setDist(d) { cam.dist = cam.distGoal = d; },
+      /** 第36版: 太陽（月）の向き（低いほど影が長い） */
+      setSunDir(x, y, z) { sunDir.set(x, y, z).normalize(); },
+      /** 第36版: 色味 { saturation, contrast, tint: [r,g,b], lift: [r,g,b] } */
+      setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); },
+      setBloom(v) { if (bloom) bloom.strength = v; },
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
     function loop(now) {

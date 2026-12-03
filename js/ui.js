@@ -152,10 +152,10 @@
     syncSoundBtn();
     document.body.classList.add('view-2d');
   }
-  /** 第34版: 塔の中の見え方のボタン（押すと切り替わる先を表示） */
+  /** 第36版: 塔の中の画質のボタン（今の画質を表示） */
   function syncFieldViewBtn() {
     const b = $('.view-btn');
-    if (b) { const v = Field.view(); b.textContent = v === '2d' ? '3D' : '2D'; b.setAttribute('aria-label', v === '2d' ? '3D の見え方にする' : '2D 風の見え方にする'); }
+    if (b) { b.textContent = Field.qualityName(); b.setAttribute('aria-label', '画質: ' + Field.qualityName() + '（押すと切り替わる）'); }
   }
   function refreshHome() { renderWallet(); renderNotices(); Room.refresh(); checkWorldLost(); }
   /** 英雄が一人もおらず、もう誰も来ない → 世界は滅びた（はじめからやり直す） */
@@ -1331,7 +1331,7 @@
       }
       case 'region-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(0, null, null, el.dataset.key); break;
       // 第34版: 塔の中の見え方（2D風 ⇔ 3D）
-      case 'view': { const v = Field.setView(Field.view() === '2d' ? '3d' : '2d'); syncFieldViewBtn(); toast(v === '2d' ? '見え方: 2D風（斜め上から・ドット）' : '見え方: 3D（自由に回せる）'); break; }
+      case 'quality': { const order = ['low', 'mid', 'high']; const q = Field.setQuality(order[(order.indexOf(Field.quality()) + 1) % 3]); syncFieldViewBtn(); toast('画質: ' + Field.qualityName(q) + (q === 'low' ? '（軽い・ぼかしと光のにじみなし）' : q === 'high' ? '（きれい・重い）' : '')); break; }
       case 'building': buildingModal(el.dataset.key); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;

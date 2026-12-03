@@ -95,6 +95,7 @@
   function buildNecropolis() {
     const res = root.FieldNecro.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex });
     terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
+    setLook('necro');
     updateFog(true);
   }
 
@@ -260,6 +261,8 @@
     world.scene.fog = new THREE.Fog(haze, 26, 64);
     world.sun.color.set(0xfff0d0); world.sun.intensity = 1.25; world.hemi.intensity = 0.75;
     world.hemi.color.set(0xc8dcff); world.hemi.groundColor.set(0x4a5a30);
+    world.sun.color.set(0xffe2a8); world.sun.intensity = 1.55; world.hemi.intensity = 0.85;
+    setLook('meadow');
     updateFog(true);
   }
 
@@ -327,6 +330,7 @@
     world.scene.background = new THREE.Color(th.fog);
     world.scene.fog = new THREE.Fog(th.fog, 18, 52);
     world.sun.color.set(th.light); world.sun.intensity = 1.0; world.hemi.intensity = 0.6;
+    setLook('tower');
     updateFog(true);
   }
 
@@ -798,18 +802,28 @@
     opts.onTapGround && opts.onTapGround(tx, ty);
   }
 
-  // ---------- 第34版: 見え方（3D ⇔ 2D 風）。2D 風は真上寄りの斜めから・遠近なし・景色はドット・90° ずつ回す ----------
-  const VIEW_KEY = 'seikan-tower-view2';
-  let viewMode = (() => { try { return root.localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : '2d'; } catch (e) { return '2d'; } })();   // 第35版: 2D 風がふつう
+  // ---------- 第36版: 見え方は 3D（斜め上からの固定カメラ・90° ずつ回す・ミニチュア風のぼかし・色味）。画質は 低・中・高 ----------
+  const QUALITY_KEY = 'seikan-tower-quality';
+  const QUALITY = {
+    low:  { pixelRatio: 1,   shadowRes: 1024, softShadows: false, bloom: 0,    tilt: false },
+    mid:  { pixelRatio: 1.5, shadowRes: 1024, softShadows: true,  bloom: 0.4,  tilt: true, tiltAmount: 5 },
+    high: { pixelRatio: 2,   shadowRes: 2048, softShadows: true,  bloom: 0.45, tilt: true, tiltAmount: 6 },
+  };
+  const QUALITY_NAME = { low: '低', mid: '中', high: '高' };
+  let quality = (() => { try { const q = root.localStorage.getItem(QUALITY_KEY); return QUALITY[q] ? q : 'mid'; } catch (e) { return 'mid'; } })();
   let running = false;
-  const homeDist = () => (viewMode === '2d' ? 16 : 13);
+  const homeDist = () => 14;
   function makeWorld() {
-    const common = { bounds: 30, bloom: 0.35, tilt: false, keepFollow: true, followResume: 3000, onTap };
-    world = viewMode === '2d'
-      ? W3.createWorld(container, Object.assign({ ortho: { pol: 0.86, rotate: true }, az: 0, dist: 16, minDist: 8, maxDist: 44, shadowSize: 20, pixel: true, dots: 210 }, common))
-      : W3.createWorld(container, Object.assign({ dist: 13, az: 0.5, pol: 0.78, fov: 34, minDist: 6, maxDist: 34, shadowSize: 16, pixel: false, autoPitch: [0.98, 0.62] }, common));
+    world = W3.createWorld(container, Object.assign({ dist: 14, az: Math.PI / 4, pol: 0.8, fov: 30, minDist: 7, maxDist: 30, shadowSize: 14, shadowFollow: true,
+      pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.22, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
     world.onFrame = (dt) => update(dt);
     if (layer) container.appendChild(layer);          // 数字の層をいちばん上に
+  }
+  /** 区域ごとの光と色味（太陽は低めにして影を長く） */
+  function setLook(kind) {
+    if (kind === 'meadow') { world.setSunDir(-0.62, 0.52, 0.5); world.setGrade({ saturation: 1.1, contrast: 1.06, tint: [1.05, 1.0, 0.9], lift: [0.03, 0.02, 0.0] }); }
+    else if (kind === 'necro') { world.setSunDir(0.5, 0.62, -0.45); world.setGrade({ saturation: 0.95, contrast: 1.1, tint: [0.94, 0.97, 1.08], lift: [0.01, 0.0, 0.035] }); }
+    else { world.setSunDir(-0.55, 0.6, 0.45); world.setGrade({ saturation: 1.04, contrast: 1.05, tint: [1.02, 1.0, 0.96], lift: [0.015, 0.01, 0.01] }); }
   }
   /** 2D 風のときは、カメラが遠く（300）にあるので、霧の距離をそれに合わせる */
   function fitFog() {
@@ -829,12 +843,13 @@
       el.appendChild(layer);
       makeWorld();
     },
-    view() { return viewMode; },
-    /** 見え方を変える（作り直して、今の階を描き直す） */
-    setView(v) {
-      viewMode = v === '2d' ? '2d' : '3d';
-      try { root.localStorage.setItem(VIEW_KEY, viewMode); } catch (e) { /* 保存できなくても続ける */ }
-      if (!world) return viewMode;
+    quality() { return quality; },
+    qualityName(q) { return QUALITY_NAME[q || quality]; },
+    /** 画質を変える（作り直して、今の階を描き直す） */
+    setQuality(q) {
+      quality = QUALITY[q] ? q : 'mid';
+      try { root.localStorage.setItem(QUALITY_KEY, quality); } catch (e) { /* 保存できなくても続ける */ }
+      if (!world) return quality;
       const cur = ex, wasRunning = running;
       if (cur) clear();
       world.dispose();
@@ -842,7 +857,7 @@
       if (cur) { ex = null; Field.load(cur); }
       world.resize();
       if (wasRunning) world.start();
-      return viewMode;
+      return quality;
     },
     load(expedition) {
       clear();
@@ -884,7 +899,7 @@
       world.scene.add(movePreview);
       setTimeout(() => { if (movePreview) { world.scene.remove(movePreview); movePreview = null; } }, 1600);
     },
-    rotate(d) { if (world) world.rotate(world.ortho ? Math.sign(d) * Math.PI / 2 : d); },
+    rotate(d) { if (world) world.rotate(Math.sign(d) * Math.PI / 2); },          // 第36版: 90° ずつ
     /** 視点の状態（テスト用） */
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
