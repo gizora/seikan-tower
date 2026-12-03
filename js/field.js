@@ -652,6 +652,7 @@
     if (Math.floor(t * 2) !== update.fogT) { update.fogT = Math.floor(t * 2); updateFog(false); }
     const az = world.cam.az;
     fitFog();
+    if (SC.WIND) SC.WIND.value = t;                 // 第38版: 草・花・木の葉が風で揺れる
     for (const a of ambient) a.update(dt, t, az, world);
     const all = ex.heroes.concat(ex.enemies);
     for (const u of all) {

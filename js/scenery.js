@@ -170,6 +170,29 @@
     return mesh;
   }
 
+  // ---------- 第38版: 風で揺れる（草・花・木の葉）。WIND.value に時間（秒）を入れる ----------
+  const WIND = { value: 0 };
+  /** 材質に「風で揺れる」を足す。base より上ほど大きく揺れる（amp は揺れ幅） */
+  function windify(mat, amp, base) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = WIND;
+      sh.vertexShader = 'uniform float uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', [
+        '#include <begin_vertex>',
+        '#ifdef USE_INSTANCING',
+        '  vec3 wp = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);',
+        '#else',
+        '  vec3 wp = vec3(modelMatrix[3][0], modelMatrix[3][1], modelMatrix[3][2]);',
+        '#endif',
+        '  float wk = max(0.0, position.y - ' + (base || 0).toFixed(2) + ');',
+        '  float sw = sin(uWind * 1.7 + wp.x * 0.55 + wp.z * 0.8) * 0.7 + sin(uWind * 3.3 + wp.x * 1.4 - wp.z * 0.6) * 0.3;',
+        '  transformed.x += sw * ' + amp.toFixed(3) + ' * wk;',
+        '  transformed.z += sw * ' + (amp * 0.6).toFixed(3) + ' * wk;',
+      ].join('\n'));
+    };
+    mat.customProgramCacheKey = () => 'wind' + amp + '_' + (base || 0);
+    return mat;
+  }
+
   // ---------- 草（交差した板。法線は上向きにして地面と同じ明るさに） ----------
   const tuftTex = {};
   function tuftTexture(kind) {
@@ -179,7 +202,7 @@
     c.width = W; c.height = H;
     const g = c.getContext('2d');
     const r = rng(kind.length * 97 + 5);
-    const pal = kind === 'tall' ? ['#a89a5e', '#9a8a52', '#b4a66a', '#8a7c48'] : kind === 'dark' ? ['#2e5224', '#345a28', '#3c6a2e'] : ['#4e8236', '#5a9240', '#467830', '#68a048'];
+    const pal = kind === 'tall' ? ['#a89a5e', '#9a8a52', '#b4a66a', '#8a7c48'] : kind === 'dark' ? ['#2e5224', '#345a28', '#3c6a2e'] : kind === 'ghost' ? ['#3e5a52', '#4a665a', '#56705e', '#5e6a50'] : ['#4e8236', '#5a9240', '#467830', '#68a048'];
     const blades = kind === 'tall' ? 9 : 11;
     for (let i = 0; i < blades; i++) {
       let x = 2 + r() * (W - 4), y = H - 1;
@@ -188,6 +211,10 @@
       const col = pal[Math.floor(r() * pal.length)];
       for (let k = 0; k < len; k++) { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), 1, 1); y -= 1; x += lean; }
       if (kind === 'tall') { g.fillStyle = '#c8bc88'; g.fillRect(Math.round(x), Math.round(y), 1, 2); }
+    }
+    if (kind === 'ghost') {                        // 第38版: 骨の帝国の青白い花
+      const fl = ['#c8d4f8', '#e0dcf8', '#9cb4ec', '#b8a8e8'];
+      for (let i = 0; i < 5; i++) { const fx = 2 + Math.floor(r() * 12), fy = 3 + Math.floor(r() * 7); g.fillStyle = fl[Math.floor(r() * fl.length)]; g.fillRect(fx, fy, 2, 2); g.fillStyle = '#f4f0ff'; g.fillRect(fx, fy, 1, 1); }
     }
     if (kind === 'flower') {
       const fl = ['#f0e070', '#f4f0f8', '#e88ab0', '#a8b8f0'];
@@ -221,7 +248,7 @@
       gg.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
       tuftGeo[kind] = gg;
     }
-    const mat = new THREE.MeshLambertMaterial({ map: tuftTexture(kind), alphaTest: 0.5 });
+    const mat = windify(new THREE.MeshLambertMaterial({ map: tuftTexture(kind), alphaTest: 0.5 }), tall ? 0.14 : 0.2, 0);
     const mesh = scatter('bush', items, { material: mat, shadow: false });
     mesh.geometry = tuftGeo[kind];
     mesh.receiveShadow = true;
@@ -282,5 +309,5 @@
     return (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : d[(y * W + x) * 4 + 3] / 255;
   }
 
-  root.Scenery = { rng, noise2, merge, geo, scatter, tuft, paintGround, maskFrom, pick, PAL, hex };
+  root.Scenery = { rng, noise2, merge, geo, scatter, tuft, paintGround, maskFrom, pick, PAL, hex, WIND, windify };
 })(window);

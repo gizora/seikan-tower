@@ -8,7 +8,7 @@
   'use strict';
   const K = () => root.KENNEY_GRAVE;
   const geoCache = {};
-  let kMat = null, flameTex = null, auraTex = null, glowTex = null;
+  let kMat = null, flameTex = null, auraTex = null, glowTex = null, smokeTex = null, leafTex = null, barkTex = null, aoTex = null;
 
   // ---------- Kenney の部品 ----------
   function dec(b64, Ctor) {
@@ -47,7 +47,10 @@
     'gravestone-round': 0x8e8c94, 'gravestone-bevel': 0x8e8c94, 'gravestone-broken': 0x8e8c94, 'gravestone-cross': 0x8e8c94, 'gravestone-decorative': 0x8e8c94, 'gravestone-wide': 0x8e8c94, 'gravestone-cross-large': 0x8e8c94, 'cross-column': 0x8e8c94, 'pillar-obelisk': 0x8e8c94, 'debris': 0x8a8890, 'urn-round': 0x8a8890,
   };
   const mutedMats = {};
+  // 第38版: 色見本の赤が強い部品は、絵の色を使わず土の色だけにする（形は残す）
+  const PLAIN = { 'grave': 0x3a332e, 'grave-border': 0x45403a, 'coffin-old': 0x3c3438 };
   function matFor(name) {
+    if (PLAIN[name]) { if (!mutedMats[name]) mutedMats[name] = new THREE.MeshLambertMaterial({ color: PLAIN[name] }); return mutedMats[name]; }
     if (!MUTE[name]) return material();
     if (!mutedMats[name]) { mutedMats[name] = material().clone(); mutedMats[name].color.set(MUTE[name]); }
     return mutedMats[name];
@@ -71,6 +74,91 @@
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.castShadow = true; mesh.receiveShadow = true;
     return mesh;
+  }
+
+  // ---------- 第38版: ドットの葉の木（幹 + 葉のかたまり 3 つ。葉は風で揺れる） ----------
+  function canvasTex(w, h, paint) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); paint(g, w, h);
+    const t = new THREE.CanvasTexture(c);
+    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding;
+    return t;
+  }
+  function leafTexture() {
+    if (leafTex) return leafTex;
+    let sd = 97; const rr = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; };
+    const pal = ['#2a4438', '#30503f', '#385a46', '#42644a', '#4e6a48', '#5c6c44', '#6a6a40'];
+    leafTex = canvasTex(32, 32, (g, w, h) => {
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const ex = Math.min(x, w - 1 - x, y, h - 1 - y);                  // ふちからの距離
+        const hole = rr() < (ex < 2 ? 0.55 : ex < 4 ? 0.18 : 0.05);       // ふちはまばら（ギザギザ）
+        if (hole) continue;
+        const k = Math.min(pal.length - 1, Math.floor(rr() * 3 + (h - y) / h * 4));   // 上ほど明るい
+        g.fillStyle = pal[k]; g.fillRect(x, y, 1, 1);
+      }
+    });
+    return leafTex;
+  }
+  function barkTexture() {
+    if (barkTex) return barkTex;
+    let sd = 31; const rr = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; };
+    const pal = ['#3a2c24', '#44342a', '#4e3c30', '#33261f'];
+    barkTex = canvasTex(8, 16, (g, w, h) => { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = pal[(x % 3 === 0 ? 3 : Math.floor(rr() * 3))]; g.fillRect(x, y, 1, 1); } });
+    return barkTex;
+  }
+  /** いくつかの形を 1 つにまとめる（位置・法線・UV だけ） */
+  function concatGeo(parts) {
+    const pos = [], nor = [], uv = [];
+    for (const g0 of parts) {
+      const g = g0.index ? g0.toNonIndexed() : g0;
+      pos.push(...g.attributes.position.array); nor.push(...g.attributes.normal.array); uv.push(...g.attributes.uv.array);
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    return out;
+  }
+  let treeGeo = null;
+  function pixelTrees(items) {
+    if (!treeGeo) {
+      const trunk = new THREE.BoxGeometry(0.2, 1.5, 0.2); trunk.translate(0, 0.75, 0);
+      const br = new THREE.BoxGeometry(0.12, 0.6, 0.12); br.rotateZ(0.7); br.translate(0.22, 1.05, 0);
+      const c1 = new THREE.BoxGeometry(1.15, 0.85, 1.15); c1.translate(0, 1.7, 0);
+      const c2 = new THREE.BoxGeometry(0.85, 0.65, 0.85); c2.translate(0.12, 2.3, -0.1);
+      const c3 = new THREE.BoxGeometry(0.75, 0.55, 0.75); c3.translate(-0.38, 1.45, 0.32);
+      treeGeo = { trunk: concatGeo([trunk, br]), crown: concatGeo([c1, c2, c3]) };
+    }
+    const leaf = SC_().windify(new THREE.MeshLambertMaterial({ map: leafTexture(), alphaTest: 0.5, side: THREE.DoubleSide }), 0.05, 1.2);
+    const bark = new THREE.MeshLambertMaterial({ map: barkTexture() });
+    const mk = (geo, mat) => {
+      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, items.length));
+      m.count = items.length;
+      const d = new THREE.Object3D(), c = new THREE.Color();
+      items.forEach((it, i) => {
+        d.position.set(it.x, it.y || 0, it.z); d.rotation.set(0, it.ry || 0, 0);
+        const sc = (it.s || 1) * 0.8; d.scale.set(sc, sc, sc); d.updateMatrix();
+        m.setMatrixAt(i, d.matrix); const k = it.tint == null ? 1 : it.tint; m.setColorAt(i, c.setRGB(k, k, k));
+      });
+      m.castShadow = true; m.receiveShadow = true;
+      return m;
+    };
+    const crown = mk(treeGeo.crown, leaf);
+    crown.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: leafTexture(), alphaTest: 0.5 });   // 影も葉の形に
+    return [mk(treeGeo.trunk, bark), crown];
+  }
+  const SC_ = () => root.Scenery;
+  /** 根もとのやわらかい影（丸い黒のぼかし） */
+  function aoDecals(items) {
+    if (!aoTex) aoTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(0,0,0,0.62)'); gr.addColorStop(0.55, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
+    const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
+    const m = new THREE.InstancedMesh(g, new THREE.MeshBasicMaterial({ map: aoTex, transparent: true, depthWrite: false, color: 0x000000 }), Math.max(1, items.length));
+    m.count = items.length;
+    const d = new THREE.Object3D();
+    items.forEach((it, i) => { d.position.set(it.x, it.y, it.z); d.rotation.set(0, 0, 0); d.scale.set(it.s * 1.6, 1, it.s * 1.6); d.updateMatrix(); m.setMatrixAt(i, d.matrix); m.setColorAt(i, new THREE.Color(1, 1, 1)); });
+    m.renderOrder = 1;
+    return m;
   }
 
   // ---------- KanaWorks の炎・瘴気（連番の絵を板に貼って、くり返し再生） ----------
@@ -265,7 +353,16 @@
     // ---------- 置くもの ----------
     const tileIndex = new Array(W * Hh);
     const lists = {};
-    const put = (key, tx, ty, it) => { if (big) key += '|' + Math.floor((tx + M) / CH) + '_' + Math.floor((ty + M) / CH); (lists[key] = lists[key] || []).push(Object.assign(it, { tile: (tx >= 0 && ty >= 0 && tx < W && ty < Hh) ? ty * W + tx : -1 })); };
+    const AO_R = { '__tree': 1.0, 'crypt-small': 1.25, 'crypt-a': 1.25, 'rocks-tall': 0.75, 'rocks': 0.6, 'gravestone-cross-large': 0.6, 'cross-column': 0.6, 'pillar-obelisk': 0.55, 'coffin-old': 0.7, 'grave': 0.75, 'grave-border': 0.75, 'trunk': 0.55, 'fire-basket': 0.6, 'lightpost-single': 0.45 };
+    const put = (key, tx, ty, it) => {
+      const base = key;
+      if (big) key += '|' + Math.floor((tx + M) / CH) + '_' + Math.floor((ty + M) / CH);
+      const tile = (tx >= 0 && ty >= 0 && tx < W && ty < Hh) ? ty * W + tx : -1;
+      (lists[key] = lists[key] || []).push(Object.assign(it, { tile }));
+      // 第38版: 根もとの影（草・柵・影そのものには付けない）
+      const ar = AO_R[base] || (base.startsWith('gravestone') || base === 'urn-round' || base === 'debris' || base.startsWith('candle') || base.startsWith('lantern') ? 0.45 : 0);
+      if (ar) { const ak = '__ao' + key.slice(base.length); (lists[ak] = lists[ak] || []).push({ x: it.x, z: it.z, y: (it.y || 0) + 0.015, s: ar * (it.s ? Math.min(1.4, 0.6 + it.s * 0.35) : 1), tile }); }
+    };
     const pickW = (pairs) => { let k = r(), s = 0; for (const [name, w] of pairs) { s += w; if (k < s) return name; } return pairs[pairs.length - 1][0]; };
     const SIDE = [[0, 1, Math.PI], [0, -1, 0], [1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2]];   // 隣（dx, dy）と、壁の板をそちらへ向ける回転
     const lights = [];
@@ -281,12 +378,12 @@
         if (open.length) {
           // 通路に面した崖のふち: ときどき鉄の柵、ときどき墓石や枯れ木
           for (const [, , ry] of open) if (r() < 0.22) put(r() < 0.6 ? 'iron-fence' : 'iron-fence-damaged', tx, ty, { x: p.x, z: p.z, y: wy, ry, s: 1, sy: 1.25, tint: 0.85 + r() * 0.2 });
-          if (r() < 0.3) put(pickW([['gravestone-cross-large', 0.35], ['pine-crooked', 0.35], ['rocks', 0.3]]), tx, ty, { x: p.x - open[0][0] * 0.15 + jx * 0.3, z: p.z - open[0][1] * 0.15 + jz * 0.3, y: wy, ry: r() * 6.3, s: 1.2 + r() * 0.3, tint: 0.8 + r() * 0.2 });
+          if (r() < 0.3) put(pickW([['gravestone-cross-large', 0.35], ['__tree', 0.35], ['rocks', 0.3]]), tx, ty, { x: p.x - open[0][0] * 0.15 + jx * 0.3, z: p.z - open[0][1] * 0.15 + jz * 0.3, y: wy, ry: r() * 6.3, s: 1.2 + r() * 0.3, tint: 0.8 + r() * 0.2 });
         } else {
           // 崖の奥（高い段）は、木と岩をまばらに（大地図は描く数を減らす）
-          if (dep > 3) { if (r() < (big ? 0.07 : 0.14)) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.7 + r() * 0.2 }); continue; }
+          if (dep > 3) { if (r() < (big ? 0.07 : 0.14)) put('__tree', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.7 + r() * 0.2 }); continue; }
           const k = r();
-          if (k < 0.22) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.25 + r() * 0.4, tint: 0.75 + r() * 0.25 });
+          if (k < 0.22) put('__tree', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.25 + r() * 0.4, tint: 0.75 + r() * 0.25 });
           else if (k < 0.3) put('rocks-tall', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.2 + r() * 0.4, tint: 0.8 + r() * 0.2 });
           else if (k < 0.4) put(pickW([['gravestone-cross-large', 0.4], ['cross-column', 0.3], ['pillar-obelisk', 0.3]]), tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: (Math.floor(r() * 4)) * Math.PI / 2 + (r() - 0.5) * 0.3, s: 1.3 + r() * 0.3, tint: 0.8 + r() * 0.2 });
           else if (k < 0.44 && tx % 3 === 0 && ty % 3 === 0) put(r() < 0.6 ? 'crypt-small' : 'crypt-a', tx, ty, { x: p.x, z: p.z, y: wy, ry: (Math.floor(r() * 4)) * Math.PI / 2, s: 1.4, tint: 0.85 + r() * 0.15 });
@@ -318,7 +415,7 @@
       else if (k < 0.13) put(r() < 0.6 ? 'grave' : 'grave-border', tx, ty, { x: p.x, z: p.z, y, ry: (Math.floor(r() * 2)) * Math.PI / 2, s: 1.0, tint: 0.85 + r() * 0.15 });
       else if (k < 0.145) put('coffin-old', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.4, tint: 0.85 });
       else if (k < 0.175) put('debris', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.3 + r() * 0.3, tint: 0.65 });
-      else if (k < 0.19 && nW >= 1) put(r() < 0.5 ? 'candle-multiple' : 'lantern-candle', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.6, tint: 1 });
+      else if (k < 0.19 && nW >= 1) { const lan = r() < 0.5; put(lan ? 'lantern-candle' : 'candle-multiple', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.6, tint: 1 }); lights.push({ tx: -99, ty: -99, x: p.x + jx, z: p.z + jz, y: y + (lan ? 0.42 : 0.3), small: true, tile: ty * W + tx }); }
       else if (k < 0.2) put('urn-round', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.6, tint: 0.9 });
       else if (k < 0.215 && nW >= 1) put('trunk', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.4, tint: 0.8 });
       // 枯れ草（少し）
@@ -346,8 +443,10 @@
     for (const [fullKey, list] of Object.entries(lists)) {
       const [key, ck] = fullKey.split('|');
       let mesh;
-      if (key === '__grass') mesh = SC.tuft('grass', list);
+      if (key === '__grass') mesh = SC.tuft(r() < 0.5 ? 'grass' : 'ghost', list);   // 第38版: 青白い花もまぜる
       else if (key === '__tall') mesh = SC.tuft('tall', list);
+      else if (key === '__tree') { const [trunk, crown] = pixelTrees(list); trunk.instanceMatrix.needsUpdate = true; register(trunk, list, ck); mesh = crown; }
+      else if (key === '__ao') mesh = aoDecals(list);
       else if (key === '__water_unused') {
         if (!waterTex) { waterTex = api.W3.TEX.water().clone(); waterTex.needsUpdate = true; }
         const wm = new THREE.MeshLambertMaterial({ map: waterTex, color: 0x4a6a5a, emissive: 0x08140f, transparent: true, opacity: 0.88 });
@@ -385,11 +484,11 @@
     const viewR = () => (world.ortho ? world.cam.dist * 1.1 + 6 : 30);
     const flames = lights.map((l, i) => {
       // かがり火は KanaWorks の炎の輪（根もとを かごに合わせる）、街灯は灯りのにじみだけ
-      const fb = l.post ? null : loopBillboard(flameTex, 2.1, { phase: r(), add: true, opacity: 1 });
+      const fb = (l.post || l.small) ? null : loopBillboard(flameTex, 2.1, { phase: r(), add: true, opacity: 1 });
       if (fb) { fb.mesh.position.set(l.x, l.y - 0.12, l.z); world.scene.add(fb.mesh); }
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }));
-      const gs = l.post ? 0.8 : 1.0;
-      glow.scale.set(gs, gs, 1); glow.position.set(l.x, l.y + (l.post ? -0.12 : 0.22), l.z); glow.renderOrder = 5;
+      const gs = l.small ? 0.5 : l.post ? 0.8 : 1.0;
+      glow.scale.set(gs, gs, 1); glow.position.set(l.x, l.y + (l.small ? 0 : l.post ? -0.12 : 0.22), l.z); glow.renderOrder = 5;
       world.scene.add(glow);
       return { l, i, fb, glow, gs, on: false };
     });
@@ -417,6 +516,41 @@
         pls.forEach((pl, k) => { const f = assigned[k]; pl.intensity = f ? 2.0 * (1 + Math.sin(tt * 9 + f.i) * 0.1) : 0; });
       },
       dispose() { for (const f of flames) { if (f.fb) { world.scene.remove(f.fb.mesh); f.fb.dispose(); } world.scene.remove(f.glow); f.glow.material.dispose(); } for (const pl of pls) world.scene.remove(pl); },
+    });
+    // 第38版: かがり火の煙
+    if (!smokeTex) {
+      const c = document.createElement('canvas'); c.width = c.height = 32;
+      const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+      gr.addColorStop(0, 'rgba(170,170,185,0.9)'); gr.addColorStop(0.6, 'rgba(120,120,140,0.35)'); gr.addColorStop(1, 'rgba(90,90,110,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+      smokeTex = new THREE.CanvasTexture(c);
+    }
+    const puffs = [];
+    for (let k = 0; k < 18; k++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0 }));
+      sp.visible = false; sp.renderOrder = 3; world.scene.add(sp);
+      puffs.push({ sp, life: 0, age: 1, vx: 0 });
+    }
+    let smokeT = 0;
+    ambient.push({
+      update(dt) {
+        const fires = flames.filter(f => f.on && f.fb);
+        smokeT -= dt;
+        if (smokeT <= 0 && fires.length) {
+          smokeT = 0.28;
+          const p = puffs.find(q => q.age >= q.life);
+          if (p) { const f = fires[Math.floor(Math.random() * fires.length)]; p.sp.position.set(f.l.x + (Math.random() - 0.5) * 0.2, f.l.y + 0.6, f.l.z + (Math.random() - 0.5) * 0.2); p.life = 2.6 + Math.random() * 1.2; p.age = 0; p.vx = (Math.random() - 0.5) * 0.15; p.sp.visible = true; }
+        }
+        for (const p of puffs) {
+          if (p.age >= p.life) { p.sp.visible = false; continue; }
+          p.age += dt;
+          const k = p.age / p.life;
+          p.sp.position.y += dt * 0.55; p.sp.position.x += dt * (p.vx + 0.08);
+          const sc = 0.35 + k * 0.9; p.sp.scale.set(sc, sc, 1);
+          p.sp.material.opacity = Math.min(1, k * 5) * (1 - k) * 0.32;
+        }
+      },
+      dispose() { for (const p of puffs) { world.scene.remove(p.sp); p.sp.material.dispose(); } },
     });
     // かたまりごとに、カメラの近くだけ描く
     if (big) {
