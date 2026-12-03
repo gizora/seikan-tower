@@ -1033,6 +1033,8 @@
     return { ok: true, accepted: true, kind: p.kind };
   };
   P.retreat = function () { if (this.state === 'running') this.finish(false, 'retreat'); };
+  /** 第42版: 大地図から帰る（負けではない。見つけた物・潰した巣はそのまま持ち帰る） */
+  P.returnHome = function () { if (this.state === 'running' && this.region) { this.note('英雄たちは待機室へ帰った', 'mission'); this.finish(true, 'return'); } };
 
   // ---------- 任務 ----------
   /** 手掛かりを調べ終えた */
@@ -1146,7 +1148,7 @@
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
     } else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
-    else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'warn'); this.finish(false, 'retreat'); }   // 進めなくなったときの安全装置（ふつうは届かない）
+    else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'warn'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;

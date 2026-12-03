@@ -607,7 +607,7 @@
       const fi = R.zone * D.FLOORS_PER_ZONE + 4;
       return { ok: true, opts: {
         region: { key, zone: R.zone, seed: st.seed, explored: unpackBits(st.explored), cleared: st.cleared.slice(), taken: st.taken.slice(), builds: JSON.parse(JSON.stringify(st.builds)), startAt: st.startAt },
-        timeLimit: R.time, mission: 'region', caches: R.caches, floorIndex: fi,
+        mission: 'region', caches: R.caches, floorIndex: fi,
         floor: { name: z.name, lv: D.FLOORS[fi].lv, waves: [z.pool.slice(0, 1)], zone: R.zone }, label: z.name + '（大地図）', seed: st.seed } };
     },
     /** 大地図の進み具合を保存する（全滅・撤退でも、見た場所と潰した巣は残る） */

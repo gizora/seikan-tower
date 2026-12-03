@@ -405,7 +405,7 @@
     }).join('');
     openModal(`
       <h2 id="modal-title">🗺 ${esc(z.name)} <span class="muted">大地図</span></h2>
-      <p>英雄たちが霧の中を進み、魔物の巣を潰し、物資の箱を集める。潰した巣にはかがり火を灯して<b>拠点</b>にする。<b>${Math.round(R.time / 60)}分</b>たつと待機室へ戻る。</p>
+      <p>英雄たちが霧の中を進み、魔物の巣を潰し、物資の箱を集める。潰した巣にはかがり火を灯して<b>拠点</b>にする。時間の制限はなく、右上の<b>「帰還」</b>でいつでも待機室へ戻れる。</p>
       <p class="muted">遠征の途中で、魔物の群れが拠点を襲いに来る。英雄たちは守りに向かう。かがり火が消えると拠点を奪われる。</p>
       <p class="rewards">探索 ${st.pct}%　拠点 ${st.cleared.length}/12　物資の箱 ${st.taken.length}/${R.caches}　出かけた回数 ${st.runs}</p>
       ${msg ? `<p class="note gold">${esc(msg)}</p>` : ''}
@@ -931,6 +931,7 @@
       $('#expedition').hidden = false;
       document.body.classList.add('in-tower');
       $('#x-floor').textContent = this.ex.label;
+      $('#x-retreat').textContent = this.ex.region ? '帰還' : '撤退';    // 第42版
       $('#x-log').innerHTML = '';
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
@@ -1027,7 +1028,7 @@
       $('#x-mission').classList.toggle('known', m.revealed || m.exitOpen);
       Field.drawMap($('#x-map'));
       const left = x.timeLimit ? Math.max(0, Math.ceil(x.timeLimit - x.time)) : Math.floor(x.time);   // 第40版: 時間制限のない階は、かかった時間を出す
-      $('#x-time').textContent = `${x.region ? 'のこり' : '経過'} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+      $('#x-time').textContent = `${x.timeLimit ? 'のこり' : '経過'} ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
       const g = $('#x-gauge');
       const ready = x.canCommand();
       g.classList.toggle('ready', ready);
@@ -1236,6 +1237,11 @@
       if (!this.ex || this.ending) return;
       this.closeCmd();
       this.paused = true;
+      if (this.ex.region) {                    // 第42版: 大地図は「帰還」（負けではない・持ち帰れる）
+        openModal(`<h2 id="modal-title">待機室へ帰る？</h2><p class="muted">見つけた物資・潰した巣・見た場所は、そのまま持ち帰る。</p>
+          <div class="modal-actions"><button type="button" class="btn" data-action="close">続ける</button><button type="button" class="btn btn-gold" data-action="return-yes">帰還</button></div>`, { onClose: () => { this.paused = false; this.last = performance.now(); } });
+        return;
+      }
       openModal(`<h2 id="modal-title">撤退する？</h2><p class="muted">報酬はなし。生きている英雄は帰れる。</p>
         <div class="modal-actions"><button type="button" class="btn" data-action="close">続ける</button><button type="button" class="btn btn-gold" data-action="retreat-yes">撤退</button></div>`, { onClose: () => { this.paused = false; this.last = performance.now(); } });
     },
@@ -1477,6 +1483,7 @@
       case 'hero-target': Game.setHeroTarget(id, el.dataset.value || null); $('#hero-targets').innerHTML = heroTargetsHTML(); break;
       case 'reset': if (confirm('保存データをすべて消して、最初からやり直しますか？（元に戻せません）')) { Game.reset(); window.location.reload(); } break;
       case 'result-home': closeModal(); break;
+      case 'return-yes': modalOnClose = null; closeModal(); EX.paused = false; if (EX.ex) { EX.ex.returnHome(); EX.handle(EX.ex.step(0)); } break;
       case 'retreat-yes': modalOnClose = null; closeModal(); EX.paused = false; if (EX.ex) { EX.ex.retreat(); EX.handle(EX.ex.step(0)); } break;
       case 'x-unit': EX.tapUnit(el.dataset.uid); break;
       case 'x-order': EX.chooseOrder(el.dataset.type); break;
