@@ -1273,7 +1273,7 @@
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="reset">最初からやり直す</button></div>
       <details class="credits muted"><summary>クレジット</summary>
         <p>VFX: KanaWorks_AI (@KanaWorks_AI)<br>— 骨の帝国の炎・瘴気（KanaWorks SAKUGA VFX）<br><a href="https://github.com/kanaworksai-hue/kanaworks-sakuga-vfx" target="_blank" rel="noopener">github.com/kanaworksai-hue/kanaworks-sakuga-vfx</a></p>
-        <p>骨の帝国の墓地の部品: Graveyard Kit by Kenney（kenney.nl・CC0）<br>敵のモデル: Quaternius（CC0）<br>斬撃・魔法のエフェクト: vfx.lab で作成<br>three.js・pixelfx（MIT）</p>
+        <p>骨の帝国の墓地の部品: Graveyard Kit by Kenney（kenney.nl・CC0）<br>骨の帝国の地形の質感: 使用ツール: トーン・マテリアルガチャ（MIYADAIKU）／ 一部 Gemini で作成<br>敵のモデル: Quaternius（CC0）<br>斬撃・魔法のエフェクト: vfx.lab で作成<br>three.js・pixelfx（MIT）</p>
       </details>`,
     { onClose: () => {
       if (S().seenIntro) return;

@@ -362,7 +362,10 @@
     }
     for (const m of touched) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     // 草原の地面: タイルの角ごとに、まわりの4タイルのどれかを見ていれば明るく
-    if (terrainMesh) {
+    if (terrainMesh && terrainMesh.userData.fog) {           // 第37版: 段差のある地形（マスごとの面）
+      const seenTile = (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < Hh && seenCache[ty * W + tx];
+      terrainMesh.userData.fog((tx, ty) => seenTile(tx, ty) || seenTile(tx + 1, ty) || seenTile(tx - 1, ty) || seenTile(tx, ty + 1) || seenTile(tx, ty - 1), dark);
+    } else if (terrainMesh) {
       const { TW, TH, M } = terrainMesh.userData.cols;
       const seenTile = (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < Hh && seenCache[ty * W + tx];
       for (let iy = 0; iy <= TH; iy++) for (let ix = 0; ix <= TW; ix++) {
@@ -822,7 +825,7 @@
   /** 区域ごとの光と色味（太陽は低めにして影を長く） */
   function setLook(kind) {
     if (kind === 'meadow') { world.setSunDir(-0.62, 0.52, 0.5); world.setGrade({ saturation: 1.1, contrast: 1.06, tint: [1.05, 1.0, 0.9], lift: [0.03, 0.02, 0.0] }); }
-    else if (kind === 'necro') { world.setSunDir(0.5, 0.62, -0.45); world.setGrade({ saturation: 0.95, contrast: 1.1, tint: [0.94, 0.97, 1.08], lift: [0.01, 0.0, 0.035] }); }
+    else if (kind === 'necro') { world.setSunDir(0.5, 0.62, -0.45); world.setGrade({ saturation: 0.95, contrast: 1.06, tint: [0.97, 0.98, 1.06], lift: [0.035, 0.03, 0.06] }); }
     else { world.setSunDir(-0.55, 0.6, 0.45); world.setGrade({ saturation: 1.04, contrast: 1.05, tint: [1.02, 1.0, 0.96], lift: [0.015, 0.01, 0.01] }); }
   }
   /** 2D 風のときは、カメラが遠く（300）にあるので、霧の距離をそれに合わせる */

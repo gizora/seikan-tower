@@ -42,7 +42,9 @@
   // 色見本のままだと明るすぎる部品は、くすんだ色をかけて夜の墓地になじませる
   const MUTE = {
     'pine-crooked': 0x56626a, 'pine-fall-crooked': 0x5e4a56, 'brick-wall': 0x8a7c84,
-    'grave': 0x5a4a44, 'grave-border': 0x5e504c, 'coffin-old': 0x6a5a5a, 'trunk': 0x7a6a66,
+    'grave': 0x3e3836, 'grave-border': 0x48403e, 'coffin-old': 0x4a4246, 'trunk': 0x6a5e5a,
+    // 第37版: 墓石は明るい紫に浮くので、灰色に寄せる
+    'gravestone-round': 0x8e8c94, 'gravestone-bevel': 0x8e8c94, 'gravestone-broken': 0x8e8c94, 'gravestone-cross': 0x8e8c94, 'gravestone-decorative': 0x8e8c94, 'gravestone-wide': 0x8e8c94, 'gravestone-cross-large': 0x8e8c94, 'cross-column': 0x8e8c94, 'pillar-obelisk': 0x8e8c94, 'debris': 0x8a8890, 'urn-round': 0x8a8890,
   };
   const mutedMats = {};
   function matFor(name) {
@@ -117,6 +119,104 @@
     bone: hex('#cfc6ae'),
   };
 
+  // ---------- 第37版: 段差のあるブロックの地形（質感はトーン・マテリアルガチャ / Gemini の絵を 1 枚にまとめた atlas） ----------
+  // 1 つの素材は 128 ドット = 4×4 マス。並びは tests/build_necro_tex.py の ORDER と同じ
+  const CELLS = { grass: 0, bones: 1, cobble: 2, dirt: 3, mossy: 4, cliff: 5, wall: 6, water: 7 };
+  let atlasTex = null, atlasN = null;
+  function atlasMaterial() {
+    if (!atlasTex) {
+      const L = new THREE.TextureLoader();
+      const prep = (t, srgb) => { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; if (srgb) { if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding; } return t; };
+      atlasTex = prep(L.load('img/necro/atlas.png'), true);
+      atlasN = prep(L.load('img/necro/atlas_n.png'), false);
+    }
+    // 光をドットごとに計算する（凹凸が光で浮き出る・かがり火が地面を照らす）
+    return new THREE.MeshPhongMaterial({ map: atlasTex, normalMap: atlasN, normalScale: new THREE.Vector2(0.9, 0.9), vertexColors: true, shininess: 8, specular: 0x0c0c10 });
+  }
+  function buildBlocks(o) {
+    const { W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, toWorld, r } = o;
+    const pos = [], nor = [], uv = [], col = [], idx = [];
+    const tileVerts = new Map();          // マス → [頂点の番号]（まだ見ていない場所を暗くする）
+    const base = [];                      // 頂点のもとの明るさ（壁ぎわを少し暗く = かげり）
+    const E = 0.5 / 128;                  // となりの絵がにじまないよう、半ドット内側
+    const cellUV = (cell, fu, fv) => { const q = cell % 3, rr = Math.floor(cell / 3); fu = E + fu * (1 - 2 * E); fv = E + fv * (1 - 2 * E); return [(q + fu) / 3, 1 - (rr + 1) / 3 + fv / 3]; };
+    const m4 = (v) => ((v % 4) + 4) % 4;
+    const quad = (key, cell, P, N, UVs, shades) => {
+      const v0 = pos.length / 3;
+      for (let k = 0; k < 4; k++) { pos.push(P[k][0], P[k][1], P[k][2]); nor.push(N[0], N[1], N[2]); const t = cellUV(cell, UVs[k][0], UVs[k][1]); uv.push(t[0], t[1]); const sh = shades ? shades[k] : 1; col.push(sh, sh, sh); base.push(sh); }
+      idx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
+      let list = tileVerts.get(key); if (!list) tileVerts.set(key, list = []);
+      list.push(v0, v0 + 1, v0 + 2, v0 + 3);
+    };
+    const isWallLike = (tx, ty) => tileAt(tx, ty) === T.WALL;
+    for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
+      const t = tileAt(tx, ty), h = heightOf(tx, ty);
+      const c = toWorld(tx, ty, o.map);
+      const x0 = c.x - 0.5, x1 = c.x + 0.5, z0 = c.z - 0.5, z1 = c.z + 0.5;
+      const key = (ty + M) * TW + tx + M;
+      const u0 = m4(tx) / 4, u1 = u0 + 0.25, v0 = 1 - (m4(ty) + 1) / 4, v1 = v0 + 0.25;
+      // 上の面
+      let cell;
+      if (t === T.WALL) cell = depthAt(tx, ty) <= 1 ? CELLS.mossy : ((tx * 5 + ty * 3) % 7 === 0 ? CELLS.dirt : CELLS.mossy);
+      else if (t === T.WATER) cell = CELLS.water;
+      else if (t === T.HIGH) cell = CELLS.mossy;
+      else if (isPath(tx, ty)) cell = CELLS.cobble;
+      else {
+        const nearW = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => isWallLike(tx + dx, ty + dy));
+        const k = r();
+        cell = nearW && k < 0.35 ? CELLS.dirt : k < 0.09 ? CELLS.bones : CELLS.grass;
+      }
+      // 床の角は、隣が高いほど少し暗く（壁ぎわのかげり）
+      const shadeAt = (cx, cz) => {
+        if (t === T.WALL) return 1;
+        let s = 1;
+        for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= 0.13;
+        return Math.max(0.6, s);
+      };
+      quad(key, cell, [[x0, h, z0], [x1, h, z0], [x0, h, z1], [x1, h, z1]], [0, 1, 0],
+        [[u0, v1], [u1, v1], [u0, v0], [u1, v0]], [shadeAt(-1, -1), shadeAt(1, -1), shadeAt(-1, 1), shadeAt(1, 1)]);
+      // 横の面（隣が低いところだけ）
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nh = heightOf(tx + dx, ty + dy);
+        if (nh >= h - 0.01) continue;
+        const nt = tileAt(tx + dx, ty + dy);
+        const side = t === T.WALL ? ((isPath(tx + dx, ty + dy) || depthAt(tx, ty) >= 2 || nt === T.HIGH) ? (depthAt(tx, ty) >= 2 ? CELLS.cliff : CELLS.wall) : CELLS.cliff)
+          : t === T.HIGH ? CELLS.wall : CELLS.dirt;
+        let P;
+        if (dx > 0) P = [[x1, h, z1], [x1, h, z0], [x1, nh, z1], [x1, nh, z0]];
+        else if (dx < 0) P = [[x0, h, z0], [x0, h, z1], [x0, nh, z0], [x0, nh, z1]];
+        else if (dy > 0) P = [[x0, h, z1], [x1, h, z1], [x0, nh, z1], [x1, nh, z1]];
+        else P = [[x1, h, z0], [x0, h, z0], [x1, nh, z0], [x0, nh, z0]];
+        // 横は辺に沿った位置（4 マスでくり返す）、縦は高さに合わせる
+        const fv = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
+        const a0 = (dx !== 0 ? m4(ty) : m4(tx)) / 4, a1 = a0 + 0.25;
+        const U = [[a0, fv(h)], [a1, fv(h)], [a0, fv(nh)], [a1, fv(nh)]];
+        // 下の方を少し暗く（地面に近いほど影）
+        quad(key, side, P, [dx, 0, dy], U, [0.95, 0.95, 0.62, 0.62]);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    const cols = new Float32Array(col);
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    geo.setIndex(idx);
+    geo.computeBoundingSphere();
+    const mesh = new THREE.Mesh(geo, atlasMaterial());
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    // まだ見ていない場所を暗くする（field.js の updateFog から呼ぶ）。seen(tx, ty) → 見たか
+    mesh.userData.fog = (seen, dark) => {
+      for (const [key, list] of tileVerts) {
+        const tx = (key % TW) - M, ty = Math.floor(key / TW) - M;
+        const lit = seen(tx, ty);
+        for (const v of list) { const b = base[v]; cols[v * 3] = lit ? b : dark.r * b; cols[v * 3 + 1] = lit ? b : dark.g * b; cols[v * 3 + 2] = lit ? b : dark.b * b; }
+      }
+      geo.attributes.color.needsUpdate = true;
+    };
+    return { mesh, cols };
+  }
+
   function build(api) {
     const { world, map, T, toWorld, SC, trailPaths } = api;
     const W = map.w, Hh = map.h;
@@ -130,49 +230,36 @@
     const seed = map.tiles.reduce((a, v, i) => (a + v * (i % 97)) % 100000, 11);
     const r = SC.rng(seed);
     const nz = SC.noise2(7 + W), nz2 = SC.noise2(31 + Hh);
-    // 道（スタートから出口・巣へ）
+    // 道（スタートから出口・巣・拠点へ）: 道のマスと、ときどきその隣
     const trails = trailPaths(map);
-    const pathMask = SC.maskFrom(TW * PPT, TH * PPT, (g) => {
-      g.lineWidth = PPT * 1.3;
-      for (const tr of trails) {
-        g.beginPath();
-        tr.forEach((p, i) => { const x = (p.x + M + 0.5) * PPT, y = (p.y + M + 0.5) * PPT; if (i === 0) g.moveTo(x, y); else g.lineTo(x, y); });
-        g.stroke();
+    const onPathSet = new Set();
+    for (const tr of trails) for (const p of tr) {
+      onPathSet.add(p.y * W + p.x);
+      for (const [dx, dy] of [[1, 0], [0, 1]]) { const nx = p.x + dx, ny = p.y + dy; if (nx < W && ny < Hh && passable(tileAt(nx, ny)) && ((nx * 7 + ny * 13) % 3 === 0)) onPathSet.add(ny * W + nx); }
+    }
+    const isPath = (tx, ty) => tx >= 0 && ty >= 0 && tx < W && ty < Hh && onPathSet.has(ty * W + tx);
+    // 壁の深さ（通れる場所からの距離）→ 段々の崖の高さ
+    const depth = new Uint8Array(TW * TH).fill(255);
+    {
+      const q = [];
+      for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) if (passable(tileAt(tx, ty)) || tileAt(tx, ty) === T.WATER) { const i = (ty + M) * TW + tx + M; depth[i] = 0; q.push(i); }
+      for (let k = 0; k < q.length; k++) {
+        const i = q[k], x = i % TW, y = (i / TW) | 0;
+        if (depth[i] >= 6) continue;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const j = ny * TW + nx; if (depth[j] === 255) { depth[j] = depth[i] + 1; q.push(j); } }
       }
-    });
-    const nearWall = (tx, ty) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL);
-    const tex = SC.paintGround(TW * PPT, TH * PPT, (px, py) => {
-      const tx = Math.floor(px / PPT) - M, ty = Math.floor(py / PPT) - M;
-      const wx = px / PPT, wy = py / PPT;
-      const n = nz(wx * 0.2, wy * 0.2), n2 = nz2(wx * 0.9, wy * 0.9);
+    }
+    const depthAt = (tx, ty) => (tx < -M || ty < -M || tx >= W + M || ty >= Hh + M) ? 9 : depth[(ty + M) * TW + tx + M];
+    const H_WALL = [0, 0.9, 1.5, 2.1];
+    const heightOf = (tx, ty) => {
       const t = tileAt(tx, ty);
-      const speck = ((px * 73856093) ^ (py * 19349663)) >>> 0;
-      if (t === T.WALL) {
-        if (n2 > 0.78) return SC.pick(P.moss, n, px, py);
-        return SC.pick(P.dark, n * 0.6 + n2 * 0.4, px, py);
-      }
-      if (t === T.WATER) return SC.pick(P.water, n2 * 0.6 + (Math.sin((wx + wy) * 3) * 0.5 + 0.5) * 0.4, px, py);
-      const pm = pathMask(px, py);
-      if (pm > 0.45) {
-        // 古い石畳: 4×3 ドットの石を、段ごとにずらして並べる。すき間は暗い
-        const row = Math.floor(py / 3), col = Math.floor((px + (row % 2) * 2) / 4);
-        if (py % 3 === 0 || (px + (row % 2) * 2) % 4 === 0) return P.mortar;
-        const v = ((row * 31 + col * 17) % 7) / 7;
-        return SC.pick(P.flag, v * 0.7 + n2 * 0.3, px, py);
-      }
-      if (pm > 0.12) return SC.pick(P.worn, n2, px, py);
-      if (speck % 263 === 0) return P.bone;                              // 骨のかけら
-      if (nearWall(tx, ty) && ((px % PPT) < 2 || (px % PPT) > PPT - 3 || (py % PPT) < 2 || (py % PPT) > PPT - 3)) return SC.pick(P.soil, n2, px, py);
-      return n > 0.55 ? SC.pick(P.dead, n2 * 0.7 + n * 0.3, px, py) : SC.pick(P.soil, n2, px, py);
-    });
-    const geo = new THREE.PlaneGeometry(TW, TH, TW, TH);
-    geo.rotateX(-Math.PI / 2);
-    geo.translate(-W / 2 - 0.5 + TW / 2 - M, 0, -Hh / 2 - 0.5 + TH / 2 - M);
-    const terrainCols = new Float32Array(geo.attributes.position.count * 3).fill(1);
-    geo.setAttribute('color', new THREE.BufferAttribute(terrainCols, 3));
-    const terrainMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, vertexColors: true }));
-    terrainMesh.receiveShadow = true;
-    terrainMesh.userData.cols = { TW, TH, M };
+      if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))];
+      if (t === T.HIGH) return 0.5;
+      if (t === T.WATER) return -0.2;
+      return 0;
+    };
+    const blocks = buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r });
+    const terrainMesh = blocks.mesh, terrainCols = blocks.cols;
     world.scene.add(terrainMesh);
 
     // ---------- 置くもの ----------
@@ -183,49 +270,33 @@
     const SIDE = [[0, 1, Math.PI], [0, -1, 0], [1, 0, -Math.PI / 2], [-1, 0, Math.PI / 2]];   // 隣（dx, dy）と、壁の板をそちらへ向ける回転
     const lights = [];
     let startLit = false;
-    const depth = new Uint8Array(TW * TH).fill(255);
-    if (big) {
-      const q = [];
-      for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) if (passable(tileAt(tx, ty))) { const i = (ty + M) * TW + tx + M; depth[i] = 0; q.push(i); }
-      for (let k = 0; k < q.length; k++) {
-        const i = q[k], x = i % TW, y = (i / TW) | 0;
-        if (depth[i] >= 5) continue;
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= TW || ny >= TH) continue; const j = ny * TW + nx; if (depth[j] === 255) { depth[j] = depth[i] + 1; q.push(j); } }
-      }
-    }
     const LMAX = big ? 40 : 12, LGAP = big ? 7 : 5;
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty);
       const p = toWorld(tx, ty, map);
       const jx = (r() - 0.5) * 0.4, jz = (r() - 0.5) * 0.4;
       if (t === T.WALL) {
+        const wy = heightOf(tx, ty), dep = depthAt(tx, ty);
         const open = SIDE.filter(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));
         if (open.length) {
-          // 通路に面した側に、石壁・鉄の柵（境目に沿って）
-          for (const [, , ry] of open) {
-            const name = pickW([['stone-wall', 0.42], ['stone-wall-damaged', 0.22], ['iron-fence', 0.16], ['brick-wall', 0.12], ['iron-fence-damaged', 0.08]]);
-            const tall = name.startsWith('iron') ? 1.7 : 1.9;
-            put(name, tx, ty, { x: p.x, z: p.z, ry, s: 1, sx: 1, sy: tall, sz: 1, tint: 0.85 + r() * 0.2 });
-          }
-          if (open.length >= 2 || r() < 0.18) put(r() < 0.5 ? 'pillar-square' : 'pillar-large', tx, ty, { x: p.x + open[0][0] * 0.4, z: p.z + open[0][1] * 0.4, s: 1.35, tint: 0.9 + r() * 0.15 });
-          // 壁の奥にも少し（向こうが墓地だとわかるように）
-          if (r() < 0.35) put(pickW([['gravestone-cross-large', 0.4], ['pine-crooked', 0.35], ['rocks-tall', 0.25]]), tx, ty, { x: p.x - open[0][0] * 0.15 + jx * 0.3, z: p.z - open[0][1] * 0.15 + jz * 0.3, ry: r() * 6.3, s: 1.3 + r() * 0.3, tint: 0.8 + r() * 0.2 });
+          // 通路に面した崖のふち: ときどき鉄の柵、ときどき墓石や枯れ木
+          for (const [, , ry] of open) if (r() < 0.22) put(r() < 0.6 ? 'iron-fence' : 'iron-fence-damaged', tx, ty, { x: p.x, z: p.z, y: wy, ry, s: 1, sy: 1.25, tint: 0.85 + r() * 0.2 });
+          if (r() < 0.3) put(pickW([['gravestone-cross-large', 0.35], ['pine-crooked', 0.35], ['rocks', 0.3]]), tx, ty, { x: p.x - open[0][0] * 0.15 + jx * 0.3, z: p.z - open[0][1] * 0.15 + jz * 0.3, y: wy, ry: r() * 6.3, s: 1.2 + r() * 0.3, tint: 0.8 + r() * 0.2 });
         } else {
-          // 大地図の壁の奥深く（通路から 4 マス以上）は、ときどき木を立てるだけ（描く数を減らす）
-          if (big && depth[(ty + M) * TW + tx + M] > 3) { if (r() < 0.07) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.7 + r() * 0.2 }); continue; }
+          // 崖の奥（高い段）は、木と岩をまばらに（大地図は描く数を減らす）
+          if (dep > 3) { if (r() < (big ? 0.07 : 0.14)) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.7 + r() * 0.2 }); continue; }
           const k = r();
-          if (k < 0.28) put(r() < 0.75 ? 'pine-crooked' : 'pine-fall-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.25 + r() * 0.4, tint: 0.75 + r() * 0.25 });
-          else if (k < 0.42) put('rocks-tall', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.4 + r() * 0.5, tint: 0.8 + r() * 0.2 });
-          else if (k < 0.56) put(pickW([['gravestone-cross-large', 0.4], ['cross-column', 0.3], ['pillar-obelisk', 0.3]]), tx, ty, { x: p.x + jx, z: p.z + jz, ry: (Math.floor(r() * 4)) * Math.PI / 2 + (r() - 0.5) * 0.3, s: 1.4 + r() * 0.3, tint: 0.8 + r() * 0.2 });
-          else if (k < 0.6 && tx % 3 === 0 && ty % 3 === 0) put(r() < 0.6 ? 'crypt-small' : 'crypt-a', tx, ty, { x: p.x, z: p.z, ry: (Math.floor(r() * 4)) * Math.PI / 2, s: 1.45, tint: 0.85 + r() * 0.15 });
-          else if (k < 0.7) put('rocks', tx, ty, { x: p.x + jx, z: p.z + jz, ry: r() * 6.3, s: 1.3 + r() * 0.4, tint: 0.75 + r() * 0.2 });
+          if (k < 0.22) put('pine-crooked', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.25 + r() * 0.4, tint: 0.75 + r() * 0.25 });
+          else if (k < 0.3) put('rocks-tall', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: r() * 6.3, s: 1.2 + r() * 0.4, tint: 0.8 + r() * 0.2 });
+          else if (k < 0.4) put(pickW([['gravestone-cross-large', 0.4], ['cross-column', 0.3], ['pillar-obelisk', 0.3]]), tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, ry: (Math.floor(r() * 4)) * Math.PI / 2 + (r() - 0.5) * 0.3, s: 1.3 + r() * 0.3, tint: 0.8 + r() * 0.2 });
+          else if (k < 0.44 && tx % 3 === 0 && ty % 3 === 0) put(r() < 0.6 ? 'crypt-small' : 'crypt-a', tx, ty, { x: p.x, z: p.z, y: wy, ry: (Math.floor(r() * 4)) * Math.PI / 2, s: 1.4, tint: 0.85 + r() * 0.15 });
+          else if (k < 0.5) put('__grass', tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, s: 0.8 + r() * 0.4, ry: r() * 6.3, tint: 0.4 + r() * 0.12 });
         }
         continue;
       }
-      if (t === T.WATER) { put('__water', tx, ty, { x: p.x, z: p.z }); continue; }
-      if (t === T.HIGH) put('__high', tx, ty, { x: p.x, z: p.z });
+      if (t === T.WATER) continue;
       const y = t === T.HIGH ? 0.5 : 0;
-      const onPath = pathMask((tx + M + 0.5) * PPT, (ty + M + 0.5) * PPT) > 0.12;
+      const onPath = isPath(tx, ty);
       if (t === T.BUSH) {
         for (let i = 0; i < 3; i++) put('__tall', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.35, ry: r() * 6.3, tint: 0.3 + r() * 0.1 });
         continue;
@@ -242,7 +313,7 @@
         continue;
       }
       const k = r();
-      if (k < 0.1) put(pickW([['gravestone-round', 0.22], ['gravestone-bevel', 0.18], ['gravestone-broken', 0.18], ['gravestone-cross', 0.14], ['gravestone-decorative', 0.14], ['gravestone-wide', 0.14]]), tx, ty,
+      if (k < 0.065) put(pickW([['gravestone-round', 0.22], ['gravestone-bevel', 0.18], ['gravestone-broken', 0.18], ['gravestone-cross', 0.14], ['gravestone-decorative', 0.14], ['gravestone-wide', 0.14]]), tx, ty,
         { x: p.x + jx, z: p.z + jz * 0.5, y, ry: (Math.floor(r() * 4)) * Math.PI / 2 + (r() - 0.5) * 0.35, s: 1.45 + r() * 0.2, tint: 0.66 + r() * 0.14 });
       else if (k < 0.13) put(r() < 0.6 ? 'grave' : 'grave-border', tx, ty, { x: p.x, z: p.z, y, ry: (Math.floor(r() * 2)) * Math.PI / 2, s: 1.0, tint: 0.85 + r() * 0.15 });
       else if (k < 0.145) put('coffin-old', tx, ty, { x: p.x + jx, z: p.z + jz, y, ry: r() * 6.3, s: 1.4, tint: 0.85 });
@@ -277,14 +348,14 @@
       let mesh;
       if (key === '__grass') mesh = SC.tuft('grass', list);
       else if (key === '__tall') mesh = SC.tuft('tall', list);
-      else if (key === '__water') {
+      else if (key === '__water_unused') {
         if (!waterTex) { waterTex = api.W3.TEX.water().clone(); waterTex.needsUpdate = true; }
         const wm = new THREE.MeshLambertMaterial({ map: waterTex, color: 0x4a6a5a, emissive: 0x08140f, transparent: true, opacity: 0.88 });
         const g = new THREE.PlaneGeometry(1, 1); g.rotateX(-Math.PI / 2);
         mesh = new THREE.InstancedMesh(g, wm, list.length);
         const d = new THREE.Object3D();
         list.forEach((it, i) => { d.position.set(it.x, 0.04, it.z); d.updateMatrix(); mesh.setMatrixAt(i, d.matrix); mesh.setColorAt(i, new THREE.Color(1, 1, 1)); });
-      } else if (key === '__high') {
+      } else if (key === '__high_unused') {
         const side = api.W3.mat(api.W3.TEX.rock(['#4e4a56', '#46424e', '#56525e']));
         const top = api.W3.mat(api.W3.TEX.floor(['#6a6672', '#625e6a', '#72707c', '#5a5662']));
         mesh = new THREE.InstancedMesh(api.W3.boxGeo(1, 0.6, 1, 1), [side, side, top, side, side, side], list.length);
@@ -409,8 +480,8 @@
     const fog = new THREE.Color(0x221f33);
     world.scene.background = fog;
     world.scene.fog = new THREE.Fog(fog, 20, 58);
-    world.sun.color.set(0xb4bcff); world.sun.intensity = 1.15;
-    world.hemi.color.set(0xa4a4e0); world.hemi.groundColor.set(0x2e2a26); world.hemi.intensity = 0.9;
+    world.sun.color.set(0xbcc4ff); world.sun.intensity = 1.6;
+    world.hemi.color.set(0xa4a4e0); world.hemi.groundColor.set(0x2e2a26); world.hemi.intensity = 1.35;
     return { terrainMesh, terrainCols, tileIndex, ambient };
   }
 
