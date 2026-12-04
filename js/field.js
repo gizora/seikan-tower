@@ -111,10 +111,7 @@
   let terrainMesh = null, terrainCols = null, meadowWater = null;
   let ambient = [];              // 区域ごとの動く飾り（炎・瘴気・光の粒）
   function isMeadow(map) { return map.zone === 0; }
-  function isNecro(map) { return map.zone === 1 && !!root.FieldNecro && !!root.KENNEY_GRAVE; }
   let selfLit = 0;               // 第45版: 暗いステージで英雄・魔物の板を少し光らせる強さ
-  function isFrost(map) { return map.zone === 2 && !!root.FieldFrost && !!root.FieldNecro; }
-  // 氷の国フロスベル（第45版）: js/field_frost.js
   // 第46版: どの区域も FieldStage（js/field_stage.js）で描く。区域ごとの違いは THEMES
   let stageTheme = null;
   function stageKey(map) { return root.FieldStage && root.FieldNecro ? root.FieldStage.themeFor(map.zone) : null; }
@@ -124,21 +121,6 @@
     stageTheme = res.theme;
     selfLit = stageTheme.selfLit;
     world.setSunDir(...stageTheme.light.sunDir); world.setGrade(stageTheme.grade);
-    updateFog(true);
-  }
-  function buildFrost() {
-    selfLit = 0.32;
-    const res = root.FieldFrost.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex, center: () => center() });
-    terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
-    setLook('frost');
-    updateFog(true);
-  }
-  // 骨の帝国ネクロア（第33版）: js/field_necro.js
-  function buildNecropolis() {
-    selfLit = 0.16;
-    const res = root.FieldNecro.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex });
-    terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
-    setLook('necro');
     updateFog(true);
   }
 
@@ -315,8 +297,6 @@
     const sk = stageKey(map);
     if (sk) { buildStage(sk); return; }
     if (isMeadow(map)) { buildMeadow(); return; }
-    if (isNecro(map)) { buildNecropolis(); return; }
-    if (isFrost(map)) { buildFrost(); return; }
     const th = THEMES[map.zone] || THEMES[0];
     const fTex = W3.TEX.floor(th.floor), rTex = W3.TEX.rock(th.rock);
     const counts = { floor: 0, wall: 0, water: 0, bush: 0, high: 0 };
@@ -1034,10 +1014,10 @@
       if (cv.width !== VW * K || cv.height !== VH * K) { cv.width = VW * K; cv.height = VH * K; }
       const g = cv.getContext('2d');
       g.clearRect(0, 0, cv.width, cv.height);
-      const meadow = isMeadow(map), necro = isNecro(map), frost = isFrost(map);
+      const meadow = isMeadow(map);
       const st = stageTheme && stageTheme.atlas;
       const pc = (o) => o.pal ? o.pal[1] || o.pal[0] : o.base;
-      const col = st ? { [T.FLOOR]: pc(st.floor), [T.BUSH]: pc(st.floor2), [T.HIGH]: pc(st.slab), [T.WATER]: st.liquid.base, [T.WALL]: '#' + new THREE.Color(stageTheme.light.bg).multiplyScalar(0.7).getHexString() } : frost ? { [T.FLOOR]: '#3a4660', [T.BUSH]: '#4a6688', [T.HIGH]: '#46668a', [T.WATER]: '#1d4a62', [T.WALL]: '#121826' } : necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
+      const col = st ? { [T.FLOOR]: pc(st.floor), [T.BUSH]: pc(st.floor2), [T.HIGH]: pc(st.slab), [T.WATER]: st.liquid.base, [T.WALL]: '#' + new THREE.Color(stageTheme.light.bg).multiplyScalar(0.7).getHexString() } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
       for (let y = oy; y < oy + VH; y++) for (let x = ox; x < ox + VW; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;
