@@ -933,6 +933,7 @@
       $('#x-floor').textContent = this.ex.label;
       $('#x-retreat').textContent = this.ex.region ? '帰還' : '撤退';    // 第42版
       $('#x-log').innerHTML = '';
+      { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
       Field.load(this.ex);

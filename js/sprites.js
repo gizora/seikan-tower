@@ -474,7 +474,10 @@
     g.imageSmoothingEnabled = false;
     g.drawImage(I.sheet, i * F, 0, F, F, 0, 0, F, F);
     const name = A.poses[i];
-    if (w && ART && ART.big && !NO_WEAPON_POSES.has(name)) drawWeapon(c, A.grips[name], w, name, ART.big, bigImg);
+    let gp = A.grips[name];
+    // 第44版: 正面・後ろ・斜め後ろの絵では、腕の向きが画面で読みにくいので、武器は下げて持つ形にそろえる
+    if (gp && /^(f|b|bd)(walk|idle)/.test(name)) gp = Object.assign({}, gp, { a: 86, ba: 94, staffA: -84 });
+    if (w && ART && ART.big && !NO_WEAPON_POSES.has(name)) drawWeapon(c, gp, w, name, ART.big, bigImg);
     return c;
   }
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
@@ -773,6 +776,8 @@
     faceImg(id, cls) { return `<img class="px facei ${cls || ''}" src="${this.faceUrl(id)}" data-face="${id}" alt="" width="40" height="40">`; },
     /** 第24版: 立体のモデルから書き出した絵がある敵か（ゴブリン・骸骨の姿） */
     hasEnemyArt(key) { return !!art3(key); },
+    /** 第44版: 敵の絵にそのポーズがあるか（向きの歩きの絵がある敵だけ向きを変える） */
+    enemyHasPose(key, pose) { const A = art3(key); return !!(A && A.poses.indexOf(pose) >= 0); },
     /** その敵の pose の絵（絵がまだなら null）。絵の大きさ（塔の中の単位）は enemyArtWorld */
     enemyArtCanvas,
     enemyArtWorld(key) { const A = art3(key); return A ? A.world : 0; },

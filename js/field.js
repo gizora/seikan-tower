@@ -654,6 +654,33 @@
     numbers.push({ el, id: rec.u.id, t: 0, dx: 0, up: 1.1 });
   }
 
+  // ---------- 第44版: 向きの絵 ----------
+  // 画面の上での向き: '' = いつもの斜め前（横） / f = 正面（こちらへ） / bd = 斜め後ろ / b = 後ろ（奥へ）。flip = 左向き
+  function facing(u, rec, az, dt) {
+    if (rec.px == null) { rec.px = u.x; rec.py = u.y; return null; }
+    const mx = u.x - rec.px, my = u.y - rec.py;
+    rec.px = u.x; rec.py = u.y;
+    const d2 = mx * mx + my * my;
+    if (rec.atkT > 0) { rec.fx = u.face || 1; rec.fy = 0; }            // 戦っている間は相手のほう（横）を向く
+    else if (d2 > 1e-6 && d2 < 4) {
+      const l = Math.sqrt(d2), k = Math.min(1, dt * 8);
+      rec.fx = (rec.fx == null ? mx / l : rec.fx * (1 - k) + mx / l * k);
+      rec.fy = (rec.fy == null ? my / l : rec.fy * (1 - k) + my / l * k);
+    }
+    if (rec.fx == null) return null;
+    const ca = Math.cos(az), sa = Math.sin(az);
+    const sx = rec.fx * ca - rec.fy * sa;          // 画面の右
+    const sz = rec.fx * sa + rec.fy * ca;          // こちら（カメラ）へ
+    const th = Math.atan2(sz, Math.abs(sx)) * 180 / Math.PI;
+    const dir = th > 55 ? 'f' : th >= -12 ? '' : th >= -58 ? 'bd' : 'b';
+    if (Math.abs(sx) > 0.15 || rec.flipD == null) rec.flipD = sx < 0;
+    return { dir, flip: rec.flipD };
+  }
+  function hasPose(u, pose) {
+    if (u.side === 'hero') return S.isArt(u.heroId) && S.artPoses(u.heroId).indexOf(pose) >= 0;
+    return !!(S.enemyHasPose && S.enemyHasPose(u.key, pose));
+  }
+
   // ---------- 毎フレーム ----------
   function update(dt) {
     if (!ex) return;
@@ -684,7 +711,14 @@
       else if (u.action === 'slack') pose = 'idle1';
       if (isArt(u) && rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; if (u.alive && !(rec.hitT > 0.1)) pose = rec.gesture.pose; }
       if ((isArt(u) || isArtEnemy(u)) && !u.alive) pose = 'fallen';
-      const flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
+      let flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
+      // 第44版: 歩く向き（画面の上で）に合わせて、正面・後ろ・斜め後ろの絵にする
+      const dv = facing(u, rec, az, dt);
+      if (dv && u.alive && !(rec.hitT > 0.1) && !(rec.atkT > -1.2) && !(rec.castT > 0) && !(rec.gesture && rec.gesture.t > 0) && /^(walk|idle)/.test(pose)) {
+        const np = dv.dir ? (/^walk/.test(pose) ? dv.dir + pose : dv.dir + 'idle') : pose;
+        if (!dv.dir || hasPose(u, np)) { pose = np; flip = dv.flip; }
+      }
+      rec.pose = pose; rec.flipNow = flip;
       W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (u.alive) {
         rec.mesh.position.set(p.x, y + (rec.hitT > 0 ? 0.04 : 0), p.z);
@@ -915,6 +949,7 @@
     },
     rotate(d) { if (world) world.rotate(Math.sign(d) * Math.PI / 2); },          // 第36版: 90° ずつ
     /** 視点の状態（テスト用） */
+    poses() { return Object.values(units).map(r => ({ id: r.u.id, side: r.u.side, pose: r.pose, flip: r.flipNow })); },   // 第44版: 確認用
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     /** 小さな地図（見た場所・英雄・見えている敵・出口・巣・手掛かり） */

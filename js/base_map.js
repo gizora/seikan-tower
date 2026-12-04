@@ -451,7 +451,7 @@
       const dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
       const speed = 80;
       if (d < 2) { h.route.shift(); if (!h.route.length) arrive(h, info); }
-      else { const s = Math.min(d, speed * dt); h.x += dx / d * s; h.y += dy / d * s; h.moving = true; h.arrived = null; if (Math.abs(dx) > 0.5) h.face = dx >= 0 ? 1 : -1; }
+      else { const s = Math.min(d, speed * dt); h.x += dx / d * s; h.y += dy / d * s; h.moving = true; h.arrived = null; if (Math.abs(dx) > 0.5) h.face = dx >= 0 ? 1 : -1; const th = Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI; h.dir = th > 55 ? 'f' : th >= -12 ? '' : th >= -58 ? 'bd' : 'b'; }   // 第44版: 歩く向き
     }
     if (info.quarrel && heroes[info.quarrel]) h.face = heroes[info.quarrel].x >= h.x ? 1 : -1;
     // 生産のポップアップ・訓練の斬撃
@@ -472,7 +472,7 @@
     const ap = (name, fallback) => (art ? name : fallback);
     const ph = h.phase;
     let pose = 'idle' + (Math.floor(t * 1.6 + ph) % 2);
-    if (h.moving) pose = 'walk' + (Math.floor(t * 8 + ph) % 4);
+    if (h.moving) { pose = 'walk' + (Math.floor(t * 8 + ph) % 4); if (art && h.dir && SP.artPoses(defId(h.id)).indexOf(h.dir + pose) >= 0) pose = h.dir + pose; }
     else if (h.gesture && h.gesture.t > 0) pose = h.gesture.kind === 'wave' ? ap('wave' + (Math.floor(t * 4) % 2), 'cast') : ap('cheer', 'cast');
     else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
     else if (h.arrived === 'train') pose = Math.floor(t * 2.5 + ph) % 2 ? 'atk1' : 'atk0';
