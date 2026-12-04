@@ -824,12 +824,20 @@
       if (this.rng() < p) this.inflict(h, 'fear');
     }
   };
-  P.usePotion = function (u, key) {
+  /** 薬を使う（giver があれば、その英雄が u に渡して飲ませる） */
+  P.usePotion = function (u, key, giver) {
     if (this.potions[key] <= 0) return false;
     this.potions[key]--; this.potionsUsed[key]++;
-    this.note(`${u.name}が${D.POTIONS[key].name}を使った`, 'potion', u);
-    this.emit({ type: 'potion', id: u.id, potion: key });
+    if (giver && giver !== u) this.note(`${giver.name}が${u.name}に${D.POTIONS[key].name}を渡した`, 'potion', giver);
+    else this.note(`${u.name}が${D.POTIONS[key].name}を使った`, 'potion', u);
+    this.emit({ type: 'potion', id: u.id, potion: key, from: giver && giver !== u ? giver.id : null });
     return true;
+  };
+
+  P.potionHeal = function (u, giver) {
+    const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.4));
+    u.hp += a;
+    this.emit({ type: 'hit', from: giver.id, to: u.id, amount: a, heal: true, kind: 'potion' });
   };
 
   // ---------- ダメージ ----------
@@ -915,7 +923,7 @@
       this.emit({ type: 'skillAwaken', unit: by.id, name: D.ARTS[by.art].name });
     }
     if (t.side === 'hero') this.lastHeroDeath = this.time;
-    this.emit({ type: 'death', id: t.id, side: t.side });
+    this.emit({ type: 'death', id: t.id, side: t.side, by: by ? by.id : null });
     if (t.side === 'hero') {
       this.summary.deaths++;
       this.note(`${t.name}が倒れた`, 'down', t);
@@ -1177,7 +1185,14 @@
   P.heroStatus = function (u, dt) {
     if (u.bleed > 0 && this.potions.styptic > 0 && this.usePotion(u, 'styptic')) u.bleed = 0;
     if (u.fear > 0 && this.potions.calm > 0 && this.usePotion(u, 'calm')) u.fear = 0;
-    if (u.hp / u.maxHp < 0.3 && this.potions.heal > 0 && this.usePotion(u, 'heal')) { const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.4)); u.hp += a; this.emit({ type: 'hit', from: u.id, to: u.id, amount: a, heal: true, kind: 'potion' }); }
+    // 第48版: 回復薬を飲む早さは性格しだい（慎重は 40%・勇敢は 22%・ほかは 30% を切ったら）
+    const healAt = u.pers === 'careful' ? 0.4 : u.pers === 'brave' ? 0.22 : 0.3;
+    if (u.hp / u.maxHp < healAt && this.potions.heal > 0 && this.usePotion(u, 'heal')) this.potionHeal(u, u);
+    // 第48版: 仲間思いの英雄は、近くで倒れそうな仲間（HP 25% 未満）に回復薬を渡す
+    if (u.pers === 'caring' && this.potions.heal > 0 && !u.fear) {
+      const ally = this.aliveHeroes().find(h => h !== u && h.hp / h.maxHp < 0.25 && this.dist(h, u) < 3.5);
+      if (ally && this.usePotion(ally, 'heal', u)) this.potionHeal(ally, u);
+    }
     if (u.bleed > 0) {
       u.bleedT -= dt;
       if (u.bleedT <= 0) {

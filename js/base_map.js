@@ -30,13 +30,15 @@
   const PLAZA = { x: 1495, y: 1004 };
   const BENCHES = [{ x: 1446, y: 897 }, { x: 1591, y: 897 }, { x: 1308, y: 983 }, { x: 1698, y: 1100 }];
   const MEMORIAL = { x: 1346, y: 1140 };
-  // 道の分かれ目（英雄はここをつないで歩く）
+  // 道の分かれ目（英雄はここをつないで歩く）。第48版: 建物の土台と、絵の後ろに体が隠れる所を通らないように引き直した
+  //  （錬金場と武器屋のすき間の小道 C2-GP-GS、武器屋の右を回る道 K1〜K4、召喚所の前のふち G-G2）
   const N = {
-    R: [1479, 360], C1: [1378, 449], C2: [1215, 640], C3: [1080, 735], DM: [1100, 612], F: [1560, 668], A: [1345, 845], P: [1495, 1060],
-    AL: [1060, 925], WG: [876, 748], FA: [555, 860], L: [726, 720], G: [1690, 960], ME: [1975, 900], MI: [2050, 760], M: [1346, 1160],
-    TR: [1282, 1228], S: [1581, 1228], DK: [1640, 1330],
+    R: [1452, 372], C1: [1378, 449], K1: [1395, 535], K2: [1440, 615], K3: [1482, 700], K4: [1468, 790], F: [1560, 668], A: [1345, 845],
+    C2: [1185, 598], DM: [1135, 588], W1: [960, 668], GP: [1190, 720], GS: [1212, 830], AL: [1196, 938], P: [1495, 1060],
+    WG: [876, 748], FA: [555, 860], L: [726, 720], G: [1690, 960], G2: [1890, 992], ME: [1975, 900], MI: [2050, 760], M: [1346, 1160],
+    TR: [1282, 1228], S: [1581, 1228], DK: [1590, 1290],
   };
-  const EDGES = [['R', 'C1'], ['C1', 'C2'], ['C2', 'DM'], ['C2', 'C3'], ['C2', 'F'], ['C2', 'A'], ['C3', 'AL'], ['C3', 'WG'], ['WG', 'FA'], ['WG', 'L'], ['A', 'P'], ['AL', 'P'], ['P', 'G'], ['G', 'ME'], ['ME', 'MI'], ['P', 'M'], ['M', 'TR'], ['P', 'S'], ['S', 'DK']];
+  const EDGES = [['R', 'C1'], ['C1', 'K1'], ['K1', 'C2'], ['K1', 'K2'], ['K2', 'K3'], ['K3', 'F'], ['K3', 'K4'], ['K4', 'A'], ['C2', 'DM'], ['DM', 'W1'], ['W1', 'WG'], ['C2', 'GP'], ['GP', 'GS'], ['GS', 'A'], ['GS', 'AL'], ['WG', 'FA'], ['WG', 'L'], ['A', 'P'], ['P', 'G'], ['G', 'G2'], ['G2', 'ME'], ['ME', 'MI'], ['P', 'M'], ['M', 'TR'], ['P', 'S'], ['S', 'DK']];
   const ADJ = {};
   for (const [a, b] of EDGES) { (ADJ[a] = ADJ[a] || []).push(b); (ADJ[b] = ADJ[b] || []).push(a); }
   const NODE_OF = { fusion: 'F', mine: 'MI', alchemy: 'AL', lumber: 'L', dorm: 'DM', armory: 'A', farm: 'FA', gate: 'G', training: 'TR', dock: 'DK', plaza: 'P', rift: 'R', memorial: 'M' };
@@ -187,7 +189,7 @@
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
       const p = PLOTS[key];
-      const front = FAC[key] ? FAC[key][4][1] - FAC[key][4][2] : 0;          // 土台の円の前のふち（ここより手前の英雄が建物の前に出る）
+      const front = FAC[key] ? Math.min(FAC[key][4][1] - FAC[key][4][2], FAC[key][4][0] * 0.25) : 0;   // 土台の円の前のふち（ここより手前の英雄が建物の前に出る。第48版: 絵の一番下ではなく円のふち）
       const e = mk('g', { class: 'bm-plot bm-obj', 'data-key': key, transform: `translate(${p.x},${p.y})`, 'data-y': FLAT[key] ? p.y - 400 : p.y + front }, layers.objs);
       plotEls[key] = e;
     }
@@ -251,7 +253,7 @@
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
     e.innerHTML = `<ellipse class="ch-shadow" cx="0" cy="0" rx="13" ry="4.5" fill="rgba(0,0,0,.3)"/><g class="ch-flip"><image class="ch-img" preserveAspectRatio="none"/></g><g class="ch-icon"></g><rect class="ch-hit" x="-16" y="${-HERO_H + 6}" width="32" height="${HERO_H - 6}" fill="transparent"/>`;
     const n = N.P;
-    const h = { id, el: e, x: n[0] + rnd(-60, 60), y: n[1] + rnd(-30, 30), route: [], act: 'wander', dest: null, wait: rnd(0, 2), face: 1, moving: false, arrived: null, iconKey: '', popT: rnd(3, 6), phase: Math.random() * 4 };
+    const h = { id, el: e, x: n[0] + rnd(-60, 60), y: n[1] + rnd(-30, 30), node: 'P', route: [], act: 'wander', dest: null, wait: rnd(0, 2), face: 1, moving: false, arrived: null, iconKey: '', popT: rnd(3, 6), phase: Math.random() * 4 };
     return h;
   }
   function nearestNode(x, y) { let best = 'P', bd = 1e9; for (const [k, v] of Object.entries(N)) { const d = Math.hypot(v[0] - x, v[1] - y); if (d < bd) { bd = d; best = k; } } return best; }
@@ -304,9 +306,9 @@
     return { x: nd[0] + rnd(-36, 36), y: nd[1] + rnd(-4, 8), act: 'visit-' + key, node: NODE_OF[key] };
   }
   function planRoute(h, sp) {
-    const from = nearestNode(h.x, h.y);
+    const from = h.node && N[h.node] ? h.node : nearestNode(h.x, h.y);     // 第48版: 最後に通った点から歩き出す
     const nodes = routeTo(from, sp.node || nearestNode(sp.x, sp.y));
-    h.route = nodes.map(k => ({ x: N[k][0] + rnd(-6, 6), y: N[k][1] + rnd(-4, 4) }));
+    h.route = nodes.map(k => ({ x: N[k][0] + rnd(-6, 6), y: N[k][1] + rnd(-4, 4), k }));
     if (h.route.length && Math.hypot(h.route[0].x - h.x, h.route[0].y - h.y) < 30) h.route.shift();
     h.route.push({ x: sp.x, y: sp.y });
     h.dest = sp.act; h.tx = sp.x; h.ty = sp.y;
@@ -393,7 +395,7 @@
     for (const info of list) {
       if (!heroes[info.id]) {
         heroes[info.id] = makeHero(info.id);
-        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = N.G[0]; h.y = N.G[1]; h.el.classList.add('bm-arrive'); h.wait = 1.2; }   // 召喚所に現れる
+        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = N.G[0]; h.y = N.G[1]; h.node = 'G'; h.el.classList.add('bm-arrive'); h.wait = 1.2; }   // 召喚所に現れる
       }
       const h = heroes[info.id];
       h.info = info;
@@ -450,7 +452,7 @@
       const p = h.route[0];
       const dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
       const speed = 80;
-      if (d < 2) { h.route.shift(); if (!h.route.length) arrive(h, info); }
+      if (d < 2) { const done = h.route.shift(); if (done.k) h.node = done.k; if (!h.route.length) arrive(h, info); }
       else { const s = Math.min(d, speed * dt); h.x += dx / d * s; h.y += dy / d * s; h.moving = true; h.arrived = null; if (Math.abs(dx) > 0.5) h.face = dx >= 0 ? 1 : -1; const th = Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI; h.dir = th > 55 ? 'f' : th >= -12 ? '' : th >= -58 ? 'bd' : 'b'; }   // 第44版: 歩く向き
     }
     if (info.quarrel && heroes[info.quarrel]) h.face = heroes[info.quarrel].x >= h.x ? 1 : -1;
@@ -544,7 +546,7 @@
     welcomeBack(partyIds, win) {
       Object.values(heroes).forEach((h, i) => {
         if (partyIds.includes(h.id)) {
-          h.x = N.R[0] + (i % 3 - 1) * 30; h.y = N.R[1] + 20 + Math.floor(i / 3) * 18; h.route = []; h.tx = null; h.arrived = null; h.wait = 3;
+          h.x = N.R[0] + (i % 3 - 1) * 30; h.y = N.R[1] + 20 + Math.floor(i / 3) * 18; h.node = 'R'; h.route = []; h.tx = null; h.arrived = null; h.wait = 3;
           h.gesture = win ? { kind: 'cheer', t: 2.5 } : null;
           setTimeout(() => say(h.id, win ? 'victory' : 'defeat', true), 400 + i * 500);
         } else { h.gesture = { kind: 'wave', t: 2.5 }; }

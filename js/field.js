@@ -656,17 +656,18 @@
       case 'dodge': fxAtUnit('spawn/poof', e.id, 0.1, 1 / 40); break;
       case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); number(e.id, 'かばう', 'heal'); break;
       case 'charge': number(e.id, '突撃！', 'crit'); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 34); break;
-      case 'rush': number(e.id, '突進！', 'crit'); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 30); break;
+      case 'rush': number(e.id, '突進！', 'crit'); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 30); if (units[e.id]) units[e.id].rushT = 1.2; break;
       case 'knock': fxAtUnit('impacts/blunt-hit', e.id, null, 1 / 26); if (units[e.id]) units[e.id].hitT = 0.5; break;
       case 'rally': fxAtUnit('holy/blessing', e.id, null, 1 / 24); number(e.id, '鼓舞', 'heal'); break;
-      case 'howl': fxAtUnit('status/rage', e.id, null, 1 / 30); number(e.id, '遠吠え', 'crit'); break;
+      case 'howl': fxAtUnit('status/rage', e.id, null, 1 / 30); number(e.id, '遠吠え', 'crit'); enemyGesture(e.id, 'howl', 1.3); break;
       case 'enemyFlee': number(e.id, '逃走', 'miss'); break;
-      case 'ambush': fxAtUnit('ui/exclamation', e.id, null, 1 / 30); number(e.id, '奇襲！', 'crit'); break;
+      case 'ambush': fxAtUnit('ui/exclamation', e.id, null, 1 / 30); number(e.id, '奇襲！', 'crit'); enemyGesture(e.id, 'leap', 0.8); break;
       case 'outpost': { const o = (ex.outposts || []).find(x => x.id === e.id); if (o) addOutpostObj(o); break; }
       case 'death': {
         const rec = units[e.id];
         if (rec) rec.downT = 0.01;
         if (e.side === 'hero') { const mate = ex.aliveHeroes().find(h => h.id !== e.id); if (mate) setTimeout(() => say(mate.id, 'allyDown', true), 500); }
+        if (e.side === 'hero' && e.by) enemyGesture(e.by, 'taunt', 1.6);          // 第48版: 英雄を倒した魔物は勝ち誇る
         fxAtUnit(e.side === 'hero' ? 'spawn/soul-rise' : 'spawn/poof', e.id, 0.6, 1 / 26);
         break;
       }
@@ -683,7 +684,17 @@
         break;
       }
       case 'clue': { if (e.unit && units[e.unit]) { units[e.unit].gesture = { pose: 'point', t: 1.6 }; say(e.unit, 'clue', true); } const p = toWorld(e.x, e.y, ex.map); addFx('ui/exclamation', p.x, 1.8, p.z, 1 / 28); addFx('pickups/collect-burst', p.x, 0.5, p.z, 1 / 26); break; }
-      case 'potion': groundFx('heal', e.id, 'nature/healing-bloom', 0.4, 1 / 30); break;
+      case 'potion': {
+        // 第48版: 薬を飲む姿（手作りの英雄は食べるポーズ）と、頭の上に薬の名前。渡したときは渡した英雄が手を差し出す
+        groundFx('heal', e.id, 'nature/healing-bloom', 0.4, 1 / 30);
+        const P = D.POTIONS[e.potion];
+        if (P) number(e.id, P.icon + P.name, 'heal');
+        const r = units[e.id];
+        if (r) r.gesture = { pose: 'eat1', t: 0.9 };
+        const g = e.from && units[e.from];
+        if (g) { g.gesture = { pose: 'point', t: 0.9 }; number(e.from, '薬を渡す', 'heal'); }
+        break;
+      }
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
     }
@@ -719,6 +730,22 @@
     if (Math.abs(sx) > 0.15 || rec.flipD == null) rec.flipD = sx < 0;
     return { dir, flip: rec.flipD };
   }
+  /** 第48版: 魔物の動きの絵（Gemini の絵にあるものだけ）。技・逃げる・突進・威嚇・飛びかかる・勝ち誇る・見回す */
+  function enemyGesture(id, pose, t) { const r = units[id]; if (r && r.u.side === 'enemy' && r.u.alive && hasPose(r.u, pose)) r.gesture = { pose, t }; }
+  function enemyPose(u, rec, pose, dt) {
+    if (rec.hitT > 0.1) return pose;
+    if (!rec.aggro && u.target) { rec.aggro = true; if (!rec.gesture) enemyGesture(u.id, 'howl', 1.0); }         // 英雄を見つけた最初に威嚇
+    if (u.boss && !rec.roared && u.hp < u.maxHp * 0.5) { rec.roared = true; enemyGesture(u.id, 'howl', 1.6); }    // ボスは HP が半分を切ると吠える
+    if (rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; return rec.gesture.pose; }
+    if (rec.castT > 0 && hasPose(u, 'cast')) return 'cast';
+    if (u.moving && u.fleeT2 > 0 && hasPose(u, 'flee')) return 'flee';
+    if (u.moving && rec.rushT > 0 && hasPose(u, 'rush')) return 'rush';
+    if (!u.moving && !u.target && /^idle/.test(pose) && hasPose(u, 'idleB')) {                        // ときどき見回す
+      rec.lookT = (rec.lookT == null ? 4 + Math.random() * 8 : rec.lookT) - dt;
+      if (rec.lookT < 0) { if (rec.lookT < -1.2) rec.lookT = 7 + Math.random() * 8; else return 'idleB'; }
+    }
+    return pose;
+  }
   function hasPose(u, pose) {
     if (u.side === 'hero') return S.isArt(u.heroId) && S.artPoses(u.heroId).indexOf(pose) >= 0;
     return !!(S.enemyHasPose && S.enemyHasPose(u.key, pose));
@@ -744,7 +771,7 @@
       const y = heightAt(u.x, u.y);
       const visible = u.side === 'hero' || (!u.hidden && ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1);   // 第40版: 待ち伏せ中は見えない
       rec.mesh.visible = rec.shadow.visible = visible || !u.alive;
-      rec.hitT -= dt; rec.atkT -= dt; rec.castT = (rec.castT || 0) - dt;
+      rec.hitT -= dt; rec.atkT -= dt; rec.castT = (rec.castT || 0) - dt; rec.rushT = (rec.rushT || 0) - dt;
       // ポーズ
       let pose = 'idle' + (Math.floor(t * 1.6 + (u.uid % 3)) % 2);
       if (!u.alive) pose = 'hurt';
@@ -754,6 +781,7 @@
       else if (u.moving) pose = 'walk' + (Math.floor(t * 9 + u.uid) % 4);
       else if (u.action === 'slack') pose = 'idle1';
       if (isArt(u) && rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; if (u.alive && !(rec.hitT > 0.1)) pose = rec.gesture.pose; }
+      if (isArtEnemy(u) && u.alive) pose = enemyPose(u, rec, pose, dt);
       if ((isArt(u) || isArtEnemy(u)) && !u.alive) pose = 'fallen';
       let flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
       // 第44版: 歩く向き（画面の上で）に合わせて、正面・後ろ・斜め後ろの絵にする
@@ -1036,6 +1064,8 @@
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },
     tileScreenPos(tx, ty) { if (!ex || !world) return null; return world.toScreen(toWorld(tx, ty, ex.map)); },
     get world() { return world; },
+    /** テスト用: 今のポーズ */
+    unitPoses() { return Object.values(units).map(r => ({ id: r.u.id, key: r.u.key, side: r.u.side, pose: r.pose })); },
   };
   root.Field = Field;
 })(window);

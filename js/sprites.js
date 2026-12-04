@@ -614,11 +614,14 @@
     g.putImageData(im, 0, 0);
     return c;
   }
-  function art3(key) { const tpl = D.ENEMIES[key]; return tpl && EART[tpl.sprite] ? EART[tpl.sprite] : null; }
+  // 第48版: 自分の絵（tpl.art）があればそれを使い、色は変えない。なければ元の絵（tpl.sprite）を色違い（tpl.tint）で使う
+  function artKeyOf(tpl) { return tpl.art && EART[tpl.art] ? tpl.art : tpl.sprite; }
+  function art3(key) { const tpl = D.ENEMIES[key]; return tpl && EART[artKeyOf(tpl)] ? EART[artKeyOf(tpl)] : null; }
   /** 1 枚（frame×frame）。絵がまだ読めていなければ null */
   function enemyArtCanvas(key, pose) {
     const A = art3(key), tpl = D.ENEMIES[key];
-    if (!A || !artReady || !enemyImg3[tpl.sprite]) return null;
+    const ak = A && artKeyOf(tpl);
+    if (!A || !artReady || !enemyImg3[ak]) return null;
     const ck = 'e3:' + key + ':' + pose;
     if (cache[ck]) return cache[ck];
     let i = A.poses.indexOf(pose);
@@ -628,8 +631,8 @@
     c.width = c.height = F;
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.drawImage(enemyImg3[tpl.sprite], i * F, 0, F, F, 0, 0, F, F);
-    cache[ck] = tint3(c, tpl.tint);
+    g.drawImage(enemyImg3[ak], i * F, 0, F, F, 0, 0, F, F);
+    cache[ck] = ak === tpl.sprite ? tint3(c, tpl.tint) : c;
     return cache[ck];
   }
   /** 一覧のアイコン用: 待機の姿を、絵のある範囲だけに切り抜いたもの */
