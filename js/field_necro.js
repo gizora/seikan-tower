@@ -243,9 +243,10 @@
       const x0 = c.x - 0.5, x1 = c.x + 0.5, z0 = c.z - 0.5, z1 = c.z + 0.5;
       const key = (ty + M) * TW + tx + M;
       const u0 = m4(tx) / 4, u1 = u0 + 0.25, v0 = 1 - (m4(ty) + 1) / 4, v1 = v0 + 0.25;
-      // 上の面
-      let cell;
-      if (t === T.WALL) cell = depthAt(tx, ty) <= 1 ? CELLS.mossy : ((tx * 5 + ty * 3) % 7 === 0 ? CELLS.dirt : CELLS.mossy);
+      // 上の面（第45版: o.topCell があればそれで選ぶ。氷の国 field_frost.js が使う）
+      let cell = o.topCell ? o.topCell(tx, ty, t) : null;
+      if (cell != null) { /* 渡された選び方 */ }
+      else if (t === T.WALL) cell = depthAt(tx, ty) <= 1 ? CELLS.mossy : ((tx * 5 + ty * 3) % 7 === 0 ? CELLS.dirt : CELLS.mossy);
       else if (t === T.WATER) cell = CELLS.water;
       else if (t === T.HIGH) cell = CELLS.mossy;
       else if (isPath(tx, ty)) cell = CELLS.cobble;
@@ -268,7 +269,7 @@
         const nh = heightOf(tx + dx, ty + dy);
         if (nh >= h - 0.01) continue;
         const nt = tileAt(tx + dx, ty + dy);
-        const side = t === T.WALL ? ((isPath(tx + dx, ty + dy) || depthAt(tx, ty) >= 2 || nt === T.HIGH) ? (depthAt(tx, ty) >= 2 ? CELLS.cliff : CELLS.wall) : CELLS.cliff)
+        const side = o.sideCell ? o.sideCell(tx, ty, t, dx, dy, nt) : t === T.WALL ? ((isPath(tx + dx, ty + dy) || depthAt(tx, ty) >= 2 || nt === T.HIGH) ? (depthAt(tx, ty) >= 2 ? CELLS.cliff : CELLS.wall) : CELLS.cliff)
           : t === T.HIGH ? CELLS.wall : CELLS.dirt;
         let P;
         if (dx > 0) P = [[x1, h, z1], [x1, h, z0], [x1, nh, z1], [x1, nh, z0]];
@@ -291,7 +292,7 @@
     geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     geo.setIndex(idx);
     geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, atlasMaterial());
+    const mesh = new THREE.Mesh(geo, o.material || atlasMaterial());
     mesh.castShadow = true; mesh.receiveShadow = true;
     // まだ見ていない場所を暗くする（field.js の updateFog から呼ぶ）。seen(tx, ty) → 見たか
     mesh.userData.fog = (seen, dark) => {
@@ -513,7 +514,7 @@
           const fl = Math.sin(tt * 9 + f.i) * 0.1 + Math.sin(tt * 23 + f.i * 3) * 0.05;
           const k = f.gs * (1 + fl * 0.6); f.glow.scale.set(k, k, 1);
         }
-        pls.forEach((pl, k) => { const f = assigned[k]; pl.intensity = f ? 2.0 * (1 + Math.sin(tt * 9 + f.i) * 0.1) : 0; });
+        pls.forEach((pl, k) => { const f = assigned[k]; pl.intensity = f ? 2.6 * (1 + Math.sin(tt * 9 + f.i) * 0.1) : 0; });
       },
       dispose() { for (const f of flames) { if (f.fb) { world.scene.remove(f.fb.mesh); f.fb.dispose(); } world.scene.remove(f.glow); f.glow.material.dispose(); } for (const pl of pls) world.scene.remove(pl); },
     });
@@ -614,8 +615,8 @@
     const fog = new THREE.Color(0x221f33);
     world.scene.background = fog;
     world.scene.fog = new THREE.Fog(fog, 20, 58);
-    world.sun.color.set(0xbcc4ff); world.sun.intensity = 1.6;
-    world.hemi.color.set(0xa4a4e0); world.hemi.groundColor.set(0x2e2a26); world.hemi.intensity = 1.35;
+    world.sun.color.set(0xbcc4ff); world.sun.intensity = 1.4;   // 第45版: 少し暗くして、明かりのまわりを引き立てる（1.6 / 1.35 → 1.4 / 1.05）
+    world.hemi.color.set(0xa4a4e0); world.hemi.groundColor.set(0x2e2a26); world.hemi.intensity = 1.05;
     return { terrainMesh, terrainCols, tileIndex, ambient };
   }
 
@@ -708,5 +709,5 @@
     };
   }
 
-  root.FieldNecro = { build, outpost };
+  root.FieldNecro = { build, outpost, buildBlocks, canvasTex, aoDecals, concatGeo };   // 第45版: 段差の地形などを氷の国でも使う
 })(window);

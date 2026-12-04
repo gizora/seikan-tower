@@ -81,7 +81,28 @@
     for (const o of world.scene.children.slice()) if (!keep.has(o)) world.scene.remove(o);
     units = {};
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
+    flashes = [];
     npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = [];
+  }
+
+  // ---------- 第45版: 技・会心が当たった瞬間に、まわりの地面や壁を照らす光（一瞬強く広がって消える） ----------
+  let flashes = [];
+  function makeFlashes() {      // 点光源の数は階に入ったときに決めておく（あとで増やすと描き方の作り直しで止まる）
+    for (let k = 0; k < 2; k++) { const pl = new THREE.PointLight(0xffffff, 0, 7, 2); world.scene.add(pl); flashes.push({ pl, t: 1, life: 1, power: 0 }); }
+  }
+  function flash(x, y, z, color, power, life, dist) {
+    if (!flashes.length) return;
+    const f = flashes.reduce((a, b) => (a.t / a.life >= b.t / b.life ? a : b));
+    f.pl.color.set(color); f.pl.position.set(x, y, z); f.pl.distance = dist || 7;
+    f.t = 0; f.life = life; f.power = power * (selfLit ? 1 : 0.6);    // 明るい階では控えめに
+  }
+  function updateFlashes(dt) {
+    for (const f of flashes) {
+      if (f.t >= f.life) { f.pl.intensity = 0; continue; }
+      f.t += dt;
+      const k = Math.min(1, f.t / f.life);
+      f.pl.intensity = f.power * (k < 0.1 ? k / 0.1 : (1 - k) * (1 - k));
+    }
   }
 
   // ---------- 地形 ----------
@@ -91,8 +112,19 @@
   let ambient = [];              // 区域ごとの動く飾り（炎・瘴気・光の粒）
   function isMeadow(map) { return map.zone === 0; }
   function isNecro(map) { return map.zone === 1 && !!root.FieldNecro && !!root.KENNEY_GRAVE; }
+  let selfLit = 0;               // 第45版: 暗いステージで英雄・魔物の板を少し光らせる強さ
+  function isFrost(map) { return map.zone === 2 && !!root.FieldFrost && !!root.FieldNecro; }
+  // 氷の国フロスベル（第45版）: js/field_frost.js
+  function buildFrost() {
+    selfLit = 0.32;
+    const res = root.FieldFrost.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex, center: () => center() });
+    terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
+    setLook('frost');
+    updateFog(true);
+  }
   // 骨の帝国ネクロア（第33版）: js/field_necro.js
   function buildNecropolis() {
+    selfLit = 0.16;
     const res = root.FieldNecro.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex });
     terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
     setLook('necro');
@@ -268,8 +300,10 @@
 
   function buildTerrain() {
     const map = ex.map;
+    selfLit = 0;
     if (isMeadow(map)) { buildMeadow(); return; }
     if (isNecro(map)) { buildNecropolis(); return; }
+    if (isFrost(map)) { buildFrost(); return; }
     const th = THEMES[map.zone] || THEMES[0];
     const fTex = W3.TEX.floor(th.floor), rTex = W3.TEX.rock(th.rock);
     const counts = { floor: 0, wall: 0, water: 0, bush: 0, high: 0 };
@@ -482,6 +516,7 @@
     const [w, h] = unitSize(u);
     const mesh = W3.makeBillboard(unitCanvas(u, 'idle0'), w, h);
     mesh.userData.uid = u.id;
+    if (selfLit) { mesh.material.emissive.set(0xffffff); mesh.material.emissiveIntensity = selfLit; mesh.material.emissiveMap = mesh.material.map; }   // 第45版: 暗いステージでも姿が見えるよう、少し自分で光る
     const shadow = W3.blobShadow((u.side === 'hero' ? 1 : w) * 0.42);
     const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120a10, depthTest: false }));
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: u.side === 'hero' ? 0x4cd486 : 0xe0603a, depthTest: false }));
@@ -572,6 +607,7 @@
         const from = units[e.from];
         if (from && e.from !== e.to) from.atkT = 0.4;
         number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : '');
+        if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
         if (e.kind === 'attack' || e.kind === 'counter') {
           const blade = from && from.u.side === 'hero' && BLADES[from.u.weapon];
           if (e.crit) slashFx('slash_crit', e.to, 'impacts/crit-hit', 1 / 30, e.from);
@@ -606,6 +642,11 @@
         if (!(sheet && sheetAt(sheet, p.x, onGround ? y + 0.02 : y + 0.9, p.z + 0.1, onGround ? false : flip)))
           addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
         if (from && from.u.side === 'hero') showSkillName(from, e.name);
+        // 技の光が周りを照らす（範囲の技は大きく長く）
+        if (e.enemy) flash(p.x, y + 1, p.z, 0xb070ff, 2.6, 0.45);
+        else if (e.skill === 'aoe') flash(p.x, y + 1.2, p.z, 0xffb070, 8, 0.75, 11);
+        else if (e.skill === 'heal_all') flash(p.x, y + 1.2, p.z, 0x9cffb8, 3.5, 0.8, 9);
+        else flash(p.x, y + 1, p.z, 0xe4f2ff, 3.4, 0.4);
         break;
       }
       case 'status': fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
@@ -691,6 +732,7 @@
     fitFog();
     if (SC.WIND) SC.WIND.value = t;                 // 第38版: 草・花・木の葉が風で揺れる
     for (const a of ambient) a.update(dt, t, az, world);
+    updateFlashes(dt);
     const all = ex.heroes.concat(ex.enemies);
     for (const u of all) {
       let rec = units[u.id];
@@ -854,24 +896,25 @@
   const QUALITY_KEY = 'seikan-tower-quality';
   const QUALITY = {
     low:  { pixelRatio: 1,   shadowRes: 1024, softShadows: false, bloom: 0,    tilt: false },
-    mid:  { pixelRatio: 1.5, shadowRes: 1024, softShadows: true,  bloom: 0.4,  tilt: true, tiltAmount: 5 },
-    high: { pixelRatio: 2,   shadowRes: 2048, softShadows: true,  bloom: 0.45, tilt: true, tiltAmount: 6 },
+    mid:  { pixelRatio: 1.5, shadowRes: 1024, softShadows: true,  bloom: 0.45, tilt: true, tiltAmount: 3 },   // 第45版: ぼかしは弱く（くっきり見せる）
+    high: { pixelRatio: 2,   shadowRes: 2048, softShadows: true,  bloom: 0.5,  tilt: true, tiltAmount: 3.5 },
   };
   const QUALITY_NAME = { low: '低', mid: '中', high: '高' };
   let quality = (() => { try { const q = root.localStorage.getItem(QUALITY_KEY); return QUALITY[q] ? q : 'mid'; } catch (e) { return 'mid'; } })();
   let running = false;
-  const homeDist = () => 14;
+  const homeDist = () => 17;          // 第45版: 少し引いて上から見下ろす（14 → 17・角度 0.8 → 0.68）
   function makeWorld() {
-    world = W3.createWorld(container, Object.assign({ dist: 14, az: Math.PI / 4, pol: 0.8, fov: 30, minDist: 7, maxDist: 30, shadowSize: 14, shadowFollow: true,
-      pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.22, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
+    world = W3.createWorld(container, Object.assign({ dist: 17, az: Math.PI / 4, pol: 0.68, fov: 30, minDist: 7, maxDist: 30, shadowSize: 16, shadowFollow: true,
+      pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.3, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
     world.onFrame = (dt) => update(dt);
     if (layer) container.appendChild(layer);          // 数字の層をいちばん上に
   }
   /** 区域ごとの光と色味（太陽は低めにして影を長く） */
   function setLook(kind) {
-    if (kind === 'meadow') { world.setSunDir(-0.62, 0.52, 0.5); world.setGrade({ saturation: 1.1, contrast: 1.06, tint: [1.05, 1.0, 0.9], lift: [0.03, 0.02, 0.0] }); }
-    else if (kind === 'necro') { world.setSunDir(0.5, 0.62, -0.45); world.setGrade({ saturation: 0.95, contrast: 1.06, tint: [0.97, 0.98, 1.06], lift: [0.035, 0.03, 0.06] }); }
-    else { world.setSunDir(-0.55, 0.6, 0.45); world.setGrade({ saturation: 1.04, contrast: 1.05, tint: [1.02, 1.0, 0.96], lift: [0.015, 0.01, 0.01] }); }
+    if (kind === 'meadow') { world.setSunDir(-0.62, 0.52, 0.5); world.setGrade({ saturation: 1.1, contrast: 1.06, tint: [1.05, 1.0, 0.9], lift: [0.03, 0.02, 0.0], vignette: 0.32 }); }
+    else if (kind === 'frost') { world.setSunDir(0.45, 0.7, -0.4); world.setGrade({ saturation: 1.08, contrast: 1.1, tint: [0.98, 1.0, 1.04], lift: [0.01, 0.014, 0.028], vignette: 0.55 }); }
+    else if (kind === 'necro') { world.setSunDir(0.5, 0.62, -0.45); world.setGrade({ saturation: 0.95, contrast: 1.08, tint: [0.97, 0.98, 1.06], lift: [0.03, 0.026, 0.055], vignette: 0.48 }); }
+    else { world.setSunDir(-0.55, 0.6, 0.45); world.setGrade({ saturation: 1.04, contrast: 1.05, tint: [1.02, 1.0, 0.96], lift: [0.015, 0.01, 0.01], vignette: 0.4 }); }
   }
   /** 2D 風のときは、カメラが遠く（300）にあるので、霧の距離をそれに合わせる */
   function fitFog() {
@@ -913,6 +956,7 @@
       followAll = true; picked = null; targeting = false;
       lastExplored = -1;
       buildTerrain();
+      makeFlashes();
       buildProps();
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
@@ -967,8 +1011,8 @@
       if (cv.width !== VW * K || cv.height !== VH * K) { cv.width = VW * K; cv.height = VH * K; }
       const g = cv.getContext('2d');
       g.clearRect(0, 0, cv.width, cv.height);
-      const meadow = isMeadow(map), necro = isNecro(map);
-      const col = necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
+      const meadow = isMeadow(map), necro = isNecro(map), frost = isFrost(map);
+      const col = frost ? { [T.FLOOR]: '#3a4660', [T.BUSH]: '#4a6688', [T.HIGH]: '#46668a', [T.WATER]: '#1d4a62', [T.WALL]: '#121826' } : necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
       for (let y = oy; y < oy + VH; y++) for (let x = ox; x < ox + VW; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;

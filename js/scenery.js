@@ -202,7 +202,7 @@
     c.width = W; c.height = H;
     const g = c.getContext('2d');
     const r = rng(kind.length * 97 + 5);
-    const pal = kind === 'tall' ? ['#a89a5e', '#9a8a52', '#b4a66a', '#8a7c48'] : kind === 'dark' ? ['#2e5224', '#345a28', '#3c6a2e'] : kind === 'ghost' ? ['#3e5a52', '#4a665a', '#56705e', '#5e6a50'] : ['#4e8236', '#5a9240', '#467830', '#68a048'];
+    const pal = kind === 'tall' ? ['#a89a5e', '#9a8a52', '#b4a66a', '#8a7c48'] : kind === 'dark' ? ['#2e5224', '#345a28', '#3c6a2e'] : kind === 'ghost' ? ['#3e5a52', '#4a665a', '#56705e', '#5e6a50'] : kind === 'frost' ? ['#3e5878', '#4a6688', '#587498', '#34486a'] : ['#4e8236', '#5a9240', '#467830', '#68a048'];
     const blades = kind === 'tall' ? 9 : 11;
     for (let i = 0; i < blades; i++) {
       let x = 2 + r() * (W - 4), y = H - 1;
@@ -211,6 +211,7 @@
       const col = pal[Math.floor(r() * pal.length)];
       for (let k = 0; k < len; k++) { g.fillStyle = col; g.fillRect(Math.round(x), Math.round(y), 1, 1); y -= 1; x += lean; }
       if (kind === 'tall') { g.fillStyle = '#c8bc88'; g.fillRect(Math.round(x), Math.round(y), 1, 2); }
+      if (kind === 'frost') { g.fillStyle = '#cfe8ff'; g.fillRect(Math.round(x), Math.round(y) + 1, 1, 1); }   // 第45版: 氷の国の凍った草（先に霜）
     }
     if (kind === 'ghost') {                        // 第38版: 骨の帝国の青白い花
       const fl = ['#c8d4f8', '#e0dcf8', '#9cb4ec', '#b8a8e8'];

@@ -83,7 +83,7 @@
   }
   function setBillboardCanvas(mesh, canvas, flip) {
     const t = canvasTexture(canvas);
-    if (mesh.material.map !== t) { mesh.material.map = t; mesh.material.needsUpdate = true; mesh.customDepthMaterial.map = t; mesh.customDepthMaterial.needsUpdate = true; }
+    if (mesh.material.map !== t) { mesh.material.map = t; if (mesh.material.emissiveMap) mesh.material.emissiveMap = t; mesh.material.needsUpdate = true; mesh.customDepthMaterial.map = t; mesh.customDepthMaterial.needsUpdate = true; }
     // 第31版: 板を左右反転（scale.x をマイナス）すると、光の向き（法線）まで裏返って暗く写るので、絵の UV だけを反転する
     mesh.scale.x = Math.abs(mesh.scale.x);
     const f = !!flip;
@@ -168,16 +168,18 @@
   }
   // ---------- 第36版: 色味の調整（彩度・明暗の差・色かぶり・暗部の持ち上げ） ----------
   const GradeShader = {
-    uniforms: { tDiffuse: { value: null }, saturation: { value: 1.0 }, contrast: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3(0, 0, 0) } },
+    uniforms: { tDiffuse: { value: null }, saturation: { value: 1.0 }, contrast: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3(0, 0, 0) }, vignette: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
-      'uniform sampler2D tDiffuse; uniform float saturation; uniform float contrast; uniform vec3 tint; uniform vec3 lift; varying vec2 vUv;',
+      'uniform sampler2D tDiffuse; uniform float saturation; uniform float contrast; uniform vec3 tint; uniform vec3 lift; uniform float vignette; varying vec2 vUv;',
       'void main() {',
       '  vec4 c = texture2D(tDiffuse, vUv);',
       '  float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));',
       '  vec3 col = mix(vec3(l), c.rgb, saturation);',
       '  col = (col - 0.5) * contrast + 0.5;',
       '  col = col * tint + lift * (1.0 - col);',
+      '  float vd = length((vUv - 0.5) * vec2(1.0, 1.2));',             // 第45版: 周りを暗く（真ん中の動きに目が行く）
+      '  col *= 1.0 - vignette * smoothstep(0.3, 0.85, vd);',
       '  gl_FragColor = vec4(clamp(col, 0.0, 1.0), c.a);',
       '}'].join('\n'),
   };
@@ -458,7 +460,7 @@
       /** 第36版: 太陽（月）の向き（低いほど影が長い） */
       setSunDir(x, y, z) { sunDir.set(x, y, z).normalize(); },
       /** 第36版: 色味 { saturation, contrast, tint: [r,g,b], lift: [r,g,b] } */
-      setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); },
+      setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); if (g.vignette != null) u.vignette.value = g.vignette; },
       setBloom(v) { if (bloom) bloom.strength = v; },
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
