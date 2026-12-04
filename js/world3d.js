@@ -168,12 +168,16 @@
   }
   // ---------- 第36版: 色味の調整（彩度・明暗の差・色かぶり・暗部の持ち上げ） ----------
   const GradeShader = {
-    uniforms: { tDiffuse: { value: null }, saturation: { value: 1.0 }, contrast: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3(0, 0, 0) }, vignette: { value: 0 } },
+    uniforms: { tDiffuse: { value: null }, saturation: { value: 1.0 }, contrast: { value: 1.0 }, tint: { value: new THREE.Vector3(1, 1, 1) }, lift: { value: new THREE.Vector3(0, 0, 0) }, vignette: { value: 0 }, filmic: { value: 0 }, shadowTint: { value: new THREE.Vector3(1, 1, 1) }, highTint: { value: new THREE.Vector3(1, 1, 1) } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: [
-      'uniform sampler2D tDiffuse; uniform float saturation; uniform float contrast; uniform vec3 tint; uniform vec3 lift; uniform float vignette; varying vec2 vUv;',
+      'uniform sampler2D tDiffuse; uniform float saturation; uniform float contrast; uniform vec3 tint; uniform vec3 lift; uniform float vignette; uniform float filmic; uniform vec3 shadowTint; uniform vec3 highTint; varying vec2 vUv;',
       'void main() {',
       '  vec4 c = texture2D(tDiffuse, vUv);',
+      '  vec3 a = c.rgb * 1.12; vec3 fm = clamp((a * (2.51 * a + 0.03)) / (a * (2.43 * a + 0.59) + 0.14), 0.0, 1.0);',   // 第46版: トーンマッピング（明るい所が白く飛ばず、なめらかに収まる）
+      '  c.rgb = mix(c.rgb, fm, filmic);',
+      '  float tl = dot(c.rgb, vec3(0.299, 0.587, 0.114));',
+      '  c.rgb *= mix(shadowTint, highTint, smoothstep(0.15, 0.75, tl));',   // 暗い所と明るい所に別の色をのせる（LUT の代わり）
       '  float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));',
       '  vec3 col = mix(vec3(l), c.rgb, saturation);',
       '  col = (col - 0.5) * contrast + 0.5;',
@@ -460,7 +464,7 @@
       /** 第36版: 太陽（月）の向き（低いほど影が長い） */
       setSunDir(x, y, z) { sunDir.set(x, y, z).normalize(); },
       /** 第36版: 色味 { saturation, contrast, tint: [r,g,b], lift: [r,g,b] } */
-      setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); if (g.vignette != null) u.vignette.value = g.vignette; },
+      setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); if (g.vignette != null) u.vignette.value = g.vignette; if (g.filmic != null) u.filmic.value = g.filmic; if (g.shadowTint) u.shadowTint.value.set(...g.shadowTint); if (g.highTint) u.highTint.value.set(...g.highTint); },
       setBloom(v) { if (bloom) bloom.strength = v; },
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };

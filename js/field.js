@@ -115,6 +115,17 @@
   let selfLit = 0;               // 第45版: 暗いステージで英雄・魔物の板を少し光らせる強さ
   function isFrost(map) { return map.zone === 2 && !!root.FieldFrost && !!root.FieldNecro; }
   // 氷の国フロスベル（第45版）: js/field_frost.js
+  // 第46版: どの区域も FieldStage（js/field_stage.js）で描く。区域ごとの違いは THEMES
+  let stageTheme = null;
+  function stageKey(map) { return root.FieldStage && root.FieldNecro ? root.FieldStage.themeFor(map.zone) : null; }
+  function buildStage(key) {
+    const res = root.FieldStage.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex, center: () => center() }, key);
+    terrainMesh = res.terrainMesh; terrainCols = res.terrainCols; tileIndex = res.tileIndex; ambient = res.ambient;
+    stageTheme = res.theme;
+    selfLit = stageTheme.selfLit;
+    world.setSunDir(...stageTheme.light.sunDir); world.setGrade(stageTheme.grade);
+    updateFog(true);
+  }
   function buildFrost() {
     selfLit = 0.32;
     const res = root.FieldFrost.build({ world, map: ex.map, T, toWorld, SC, trailPaths, W3, ex, center: () => center() });
@@ -300,7 +311,9 @@
 
   function buildTerrain() {
     const map = ex.map;
-    selfLit = 0;
+    selfLit = 0; stageTheme = null;
+    const sk = stageKey(map);
+    if (sk) { buildStage(sk); return; }
     if (isMeadow(map)) { buildMeadow(); return; }
     if (isNecro(map)) { buildNecropolis(); return; }
     if (isFrost(map)) { buildFrost(); return; }
@@ -516,6 +529,15 @@
     const [w, h] = unitSize(u);
     const mesh = W3.makeBillboard(unitCanvas(u, 'idle0'), w, h);
     mesh.userData.uid = u.id;
+    if (stageTheme && stageTheme.rimColor) {
+      const halo = new THREE.Mesh(mesh.geometry, new THREE.ShaderMaterial({
+        uniforms: { map: { value: mesh.material.map }, color: { value: new THREE.Color(stageTheme.rimColor) }, opacity: { value: selfLit ? 0.55 : 0.35 } },
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: 'uniform sampler2D map; uniform vec3 color; uniform float opacity; varying vec2 vUv; void main() { if (texture2D(map, vUv).a < 0.5) discard; gl_FragColor = vec4(color * opacity, 1.0); }',
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      halo.scale.set(1.07, 1.035, 1); halo.position.z = -0.03; halo.layers.set(W3.CRISP); halo.renderOrder = -1;
+      mesh.add(halo); mesh.userData.halo = halo;
+    }
     if (selfLit) { mesh.material.emissive.set(0xffffff); mesh.material.emissiveIntensity = selfLit; mesh.material.emissiveMap = mesh.material.map; }   // 第45版: 暗いステージでも姿が見えるよう、少し自分で光る
     const shadow = W3.blobShadow((u.side === 'hero' ? 1 : w) * 0.42);
     const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120a10, depthTest: false }));
@@ -762,6 +784,7 @@
       }
       rec.pose = pose; rec.flipNow = flip;
       W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
+      if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
       if (u.alive) {
         rec.mesh.position.set(p.x, y + (rec.hitT > 0 ? 0.04 : 0), p.z);
         rec.mesh.rotation.set(0, az, 0);
@@ -1012,7 +1035,9 @@
       const g = cv.getContext('2d');
       g.clearRect(0, 0, cv.width, cv.height);
       const meadow = isMeadow(map), necro = isNecro(map), frost = isFrost(map);
-      const col = frost ? { [T.FLOOR]: '#3a4660', [T.BUSH]: '#4a6688', [T.HIGH]: '#46668a', [T.WATER]: '#1d4a62', [T.WALL]: '#121826' } : necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
+      const st = stageTheme && stageTheme.atlas;
+      const pc = (o) => o.pal ? o.pal[1] || o.pal[0] : o.base;
+      const col = st ? { [T.FLOOR]: pc(st.floor), [T.BUSH]: pc(st.floor2), [T.HIGH]: pc(st.slab), [T.WATER]: st.liquid.base, [T.WALL]: '#' + new THREE.Color(stageTheme.light.bg).multiplyScalar(0.7).getHexString() } : frost ? { [T.FLOOR]: '#3a4660', [T.BUSH]: '#4a6688', [T.HIGH]: '#46668a', [T.WATER]: '#1d4a62', [T.WALL]: '#121826' } : necro ? { [T.FLOOR]: '#5a5648', [T.BUSH]: '#3e4434', [T.HIGH]: '#7a7682', [T.WATER]: '#2e4a44', [T.WALL]: '#1e1c24' } : { [T.FLOOR]: meadow ? '#5d8f40' : '#7a7686', [T.BUSH]: meadow ? '#3c6c2c' : '#4a7a4a', [T.HIGH]: meadow ? '#9aa86a' : '#9a96a6', [T.WATER]: '#3a7ab8', [T.WALL]: meadow ? '#1e3a1a' : '#2a2632' };
       for (let y = oy; y < oy + VH; y++) for (let x = ox; x < ox + VW; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;
