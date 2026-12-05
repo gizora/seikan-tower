@@ -779,11 +779,16 @@
   };
   const MISSIONS = {
     hunt:    { name: '討伐', desc: '魔物の巣をすべて潰せ' },
-    relic:   { name: '回収', desc: '散らばった遺物を3つ集めよ' },
-    escort:  { name: '護衛', desc: '取り残された生存者を出口まで連れて行け' },
+    relic:   { name: '回収', desc: '散らばった{item}を3つ集めよ' },
+    escort:  { name: '護衛', desc: '{who}を出口まで連れて行け' },
     explore: { name: '探索', desc: '隠された出口を見つけ出せ' },
     survive: { name: '生存', desc: '押し寄せる魔物から90秒耐え抜け' },
     boss:    { name: '主の討伐', desc: 'この階の主を倒せ' },
+    // 第49版: 新しい任務
+    rescue:  { name: '救出', desc: '捕まっている{who}を3人助け出せ' },
+    purify:  { name: '浄化', desc: '{what}を3つ清めよ（そばで祈る）' },
+    elite:   { name: '精鋭の討伐', desc: '「{name}」を倒せ' },
+    thief:   { name: '奪還', desc: '{item}を持って逃げる「{name}」を捕まえろ' },
     region:  { name: '大地図の探索', desc: '霧を晴らし、魔物の巣を潰し、物資を持ち帰れ（時間になったら帰る）' },
   };
   // 第6版: 任務の手掛かり。調べた手掛かりの点数が CLUE_NEED に届くと、任務が判明する
@@ -803,7 +808,20 @@
     explore: ['足跡が壁の前で消えている。隠された道がある', '「出口は隠されている。歩いて探せ」と書いてある', '地図の切れはしに、隠された出口の印がある'],
     survive: ['大群が通った跡がある。ここで迎え撃つしかない', '「魔物の波を耐えた者だけが進める」と書いてある', '魔物の大群に飲まれたらしい'],
     boss:    ['巨大な足跡がある。この階の主のものだ', '「主を倒せ。それが扉の鍵」と書いてある', '巨大な爪の跡が残っている'],
+    rescue:  ['縄の切れはしが落ちている。だれかが連れて行かれた', '「仲間が捕まった。助けて」と書いてある', '捕まった仲間を助けに来て、力尽きたらしい'],
+    purify:  ['黒いしみが床に広がっている。呪いの出どころがある', '「穢れを清めよ。祈れば消える」と書いてある', '呪いに当てられて倒れたらしい'],
+    elite:   ['ひときわ大きな足跡がある。手強いやつがいる', '「あいつにだけは近づくな」と書いてある', '一撃で倒されたらしい。強い魔物の仕業だ'],
+    thief:   ['小さな足跡が、あちこちへ走り回っている', '「大事なものを盗まれた。取り返して」と書いてある', '盗っ人を追いかけて倒れたらしい'],
   };
+  // 第49版: 任務の説明の {item} {who} {what} {name} を埋める（名前がないときのふつうの言い方）
+  const MISSION_NAMES = { item: '遺物', who: '取り残された生存者', what: '呪いの祭壇', name: '手強い魔物' };
+  function missionDesc(kind, names) {
+    const m = MISSIONS[kind];
+    if (!m) return '';
+    const n = Object.assign({}, MISSION_NAMES, names || {});
+    return m.desc.replace(/{(item|who|what|name)}/g, (_, k) => n[k]);
+  }
+  const STORY_API = (typeof module !== 'undefined' && module.exports) ? require('./story.js') : root.GameStory;
   const NPCS = [
     { name: '生き残りの兵士', kind: 'npc' }, { name: '迷子の子ども', kind: 'npc' }, { name: '旅の商人', kind: 'npc' },
     { name: '亡霊の騎士', kind: 'npc' }, { name: '年老いた巡礼者', kind: 'npc' }, { name: '石碑', kind: 'stele' },
@@ -836,6 +854,7 @@
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
+    MISSION_NAMES, missionDesc, STORY: STORY_API.STORY, floorStory: STORY_API.floorStory, clueNeedAt: STORY_API.clueNeedAt,
     heroById: Object.fromEntries(HEROES.concat(ROSTER).map(h => [h.id, h])),
   };
 

@@ -515,9 +515,13 @@
     this.areaName = null;
     // 任務
     const boss = this.floor.waves.some(wv => wv.some(k => D.ENEMIES[k].boss));
+    // 第49版: 塔の階の任務は物語で決まっている（昇級の試練・曜日のダンジョン・大地図は今までどおり）
+    this.story = (!opts.floor && !opts.trial && !this.region && !opts.mission && D.floorStory) ? D.floorStory(opts.floorIndex) : null;
     const kinds = ['hunt', 'relic', 'escort', 'explore', 'survive'];
-    const kind = opts.mission || (boss ? 'boss' : kinds[Math.floor(map.rng() * kinds.length)]);
-    this.mission = { kind, revealed: false, clues: 0, done: false, progress: 0, goal: kind === 'relic' ? 3 : 1, exitOpen: false, exitFound: kind !== 'explore', surviveLeft: 90, surviveStarted: false };
+    let kind = opts.mission || (this.story ? this.story.kind : null) || (boss ? 'boss' : kinds[Math.floor(map.rng() * kinds.length)]);
+    if (this.story && (kind === 'boss') !== boss) kind = boss ? 'boss' : 'hunt';
+    this.mission = { kind, revealed: false, clues: 0, done: false, progress: 0, goal: (kind === 'relic' || kind === 'rescue' || kind === 'purify') ? 3 : 1, exitOpen: false, exitFound: kind !== 'explore', surviveLeft: 90, surviveStarted: false,
+      names: Object.assign({}, this.story ? this.story.names : {}) };
     // 英雄
     this.heroes = opts.party.map((p, i) => {
       const st = heroStats(p.def, p.owned);
@@ -561,7 +565,7 @@
     const npcSpot = placeAt(map, 0.3, 0.6, placed, 5) || placeAt(map, 0.1, 1, placed, 3) || map.start;
     placed.push(npcSpot);
     const npcDef = D.NPCS[Math.floor(map.rng() * D.NPCS.length)];
-    this.npc = { name: kind === 'escort' ? '取り残された生存者' : npcDef.name, kind: kind === 'escort' ? 'npc' : npcDef.kind, x: npcSpot.x, y: npcSpot.y, met: false, following: false, spd: 90 };
+    this.npc = { name: kind === 'escort' ? (this.mission.names.who || D.MISSION_NAMES.who) : npcDef.name, kind: kind === 'escort' ? 'npc' : npcDef.kind, x: npcSpot.x, y: npcSpot.y, met: false, following: false, spd: 90 };
     if (this.daily) this.npc.hidden = true;
     // 手掛かり（NPC・石碑のほかに、足跡・書き置き・亡骸・壁画が散らばっている）
     this.clues = [];
@@ -578,6 +582,25 @@
     }
     this.relics = [];
     if (kind === 'relic') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.relics.push({ x: sp.x, y: sp.y, taken: false }); } }
+    // 第49版: 救出（捕まっている人）・浄化（呪いの祭壇）
+    this.spots = [];
+    if (kind === 'rescue' || kind === 'purify') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.spots.push({ id: r, kind: kind === 'rescue' ? 'captive' : 'altar', x: sp.x, y: sp.y, done: false, prog: 0, spawnT: 5 + r * 2, woke: false }); } }
+    // 第49版: 精鋭（とても強い 1 体）・盗っ人（宝を持って逃げ回る）
+    this.target = null;
+    if (kind === 'elite' || kind === 'thief') {
+      const nm = this.mission.names;
+      const pool = (D.ZONES[map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
+      const key = nm.key && D.ENEMIES[nm.key] ? nm.key : pool[Math.floor(map.rng() * pool.length)];
+      const sp = placeAt(map, kind === 'elite' ? 0.5 : 0.3, 0.95, placed, 6) || placeAt(map, 0.2, 1, placed, 3) || map.exit;
+      placed.push(sp);
+      const e = this.spawnEnemy(key, sp.x, sp.y, null);
+      e.name = nm.name || (kind === 'elite' ? '手強い' : 'すばしこい') + e.name;
+      if (kind === 'elite') { e.elite = true; e.maxHp = e.hp = Math.round(e.maxHp * 3.2); e.atk = Math.round(e.atk * 1.35); e.def = Math.round(e.def * 1.15); }
+      else { e.thief = true; e.maxHp = e.hp = Math.round(e.maxHp * 1.8); e.atk = Math.round(e.atk * 0.6); e.spd = Math.round(e.spd * 1.2); e.fleeLeft = 4.5; e.restT = 0; }
+      e.hidden = false;
+      nm.name = e.name;
+      this.target = e;
+    }
     // 曜日のダンジョン: 物資の箱
     this.caches = [];
     for (let r = 0; r < (opts.caches || 0); r++) { const sp = placeAt(map, 0.15, 1, placed, 5) || placeAt(map, 0.1, 1, placed, 3); if (sp) { placed.push(sp); this.caches.push({ id: r, x: sp.x, y: sp.y, taken: false }); } }
@@ -594,10 +617,15 @@
     if (this.scout >= 3) for (const c of this.clues) { c.seen = true; this.reveal(c.x, c.y, 1.5); }
     if (this.scout >= 5) for (const c of this.camps) this.reveal(c.x, c.y, 1.5);
     this.lastCombat = -99;
-    if (this.daily) {
+    // 第49版: 判明に要る手掛かりの点数（下の階ほど少なく、1〜10階ははじめからわかる）。置いた手掛かりの点数より多くはしない
+    const cluePts = this.clues.reduce((a, c) => a + D.CLUES[c.kind].pts, 0);
+    this.clueNeed = (this.daily || this.region) ? 0 : opts.trial || !D.clueNeedAt ? D.CLUE_NEED : Math.min(D.clueNeedAt(opts.floorIndex), Math.max(1, cluePts));
+    if (this.daily || !this.clueNeed) {
       this.mission.revealed = true;
+      this.mission.clues = this.clueNeed;
       const m = D.MISSIONS[kind];
-      this.note(`${this.label}に入った。任務「${m.name}: ${m.desc}」`, 'mission');
+      this.note(`${this.label}に入った。任務「${m.name}: ${D.missionDesc(kind, this.mission.names)}」`, 'mission');
+      if (this.story) this.note('📖 ' + this.story.brief, 'story');
     } else {
       this.note(`${this.label}に入った。任務はまだわからない。手掛かりを探そう`, 'sys');
       if (this.scout >= 3 && this.clues.length) this.note(`見張り塔の偵察で、手掛かりの場所が${this.clues.length}つわかっている`, 'sys');
@@ -1052,8 +1080,9 @@
     if (c.npc) this.npc.met = true;
     const def = D.CLUES[c.kind];
     const hints = D.CLUE_HINTS[this.mission.kind];
-    const hint = def.hint >= 3 ? D.MISSIONS[this.mission.kind].desc : hints[def.hint];
-    this.mission.clues = Math.min(D.CLUE_NEED, this.mission.clues + def.pts);
+    const hint = def.hint >= 3 ? D.missionDesc(this.mission.kind, this.mission.names) : hints[def.hint];
+    const need = this.clueNeed || D.CLUE_NEED;
+    this.mission.clues = Math.min(need, this.mission.clues + def.pts);
     const verb = def.verb.replace('{npc}', this.npc.name);
     this.emit({ type: 'clue', id: c.id, kind: c.kind, x: c.x, y: c.y, unit: u.id });
     if (c.kind === 'corpse' && this.rng() < D.LOOT.corpse) {
@@ -1063,15 +1092,16 @@
       this.emit({ type: 'loot', item: it, x: c.x, y: c.y, unit: u.id });
     }
     if (this.mission.revealed) { this.note(`${u.name}が${verb}。${hint}`, 'clue', u); return; }
-    if (this.mission.clues < D.CLUE_NEED) this.note(`${u.name}が${verb}。${hint}（手掛かり ${this.mission.clues}/${D.CLUE_NEED}）`, 'clue', u);
+    if (this.mission.clues < need) this.note(`${u.name}が${verb}。${hint}（手掛かり ${this.mission.clues}/${need}）`, 'clue', u);
     else this.revealMission(u, `${verb}。${hint}`);
   };
   P.revealMission = function (by, how) {
     if (this.mission.revealed) return;
     this.mission.revealed = true;
-    this.mission.clues = D.CLUE_NEED;
+    this.mission.clues = this.clueNeed || D.CLUE_NEED;
     const m = D.MISSIONS[this.mission.kind];
-    this.note(`${by.name}が${how || '手掛かりをつなぎ合わせた'} —— 任務「${m.name}: ${m.desc}」が判明`, 'mission', by);
+    this.note(`${by.name}が${how || '手掛かりをつなぎ合わせた'} —— 任務「${m.name}: ${D.missionDesc(this.mission.kind, this.mission.names)}」が判明`, 'mission', by);
+    if (this.story) this.note('📖 ' + this.story.brief, 'story');
     this.emit({ type: 'mission', mission: this.mission });
     if (this.mission.kind === 'escort' && this.npc.met) this.npc.following = true;
     if (this.mission.kind === 'survive') { this.mission.surviveStarted = true; this.surviveSpawnT = 4; }
@@ -1085,7 +1115,15 @@
     else if (m.kind === 'relic') done = this.relics.filter(r => r.taken).length >= 3;
     else if (m.kind === 'escort') done = this.npc.following && this.dist(this.npc, this.map.exit) < 2.5;
     else if (m.kind === 'explore') done = m.exitFound;
-    else if (m.kind === 'survive' && !m.surviveStarted && this.time > 150) { m.surviveStarted = true; this.surviveSpawnT = 4; this.note('魔物の大群が近づいてくる……', 'warn'); }
+    else if (m.kind === 'rescue') done = this.spots.length > 0 && this.spots.every(sp => sp.done);
+    else if (m.kind === 'purify') { this.updateAltars(dt); done = this.spots.length > 0 && this.spots.every(sp => sp.done); }
+    else if (m.kind === 'elite' || m.kind === 'thief') {
+      done = !this.target || !this.target.alive;
+      if (done && this.target && m.kind === 'thief') this.note(`${this.target.name}を捕まえ、${m.names.item || '盗まれた物'}を取り返した`, 'mission');
+      if (done && this.target && m.kind === 'elite') this.note(`「${this.target.name}」を倒した`, 'mission');
+    }
+    else if (m.kind === 'survive' && !m.surviveStarted && this.time > (m.revealed && !this.daily ? 25 : 150)) {   // 第49版: はじめから任務がわかる階は、少し進んだら大群が来る
+      m.surviveStarted = true; this.surviveSpawnT = 4; this.note('魔物の大群が近づいてくる……', 'warn'); }
     else if (m.kind === 'survive' && m.surviveStarted) {
       m.surviveLeft -= dt;
       this.surviveSpawnT -= dt;
@@ -1107,11 +1145,50 @@
       }
       done = m.surviveLeft <= 0;
     }
-    m.progress = m.kind === 'hunt' ? this.camps.filter(c => c.cleared).length : m.kind === 'relic' ? this.relics.filter(r => r.taken).length : m.progress;
+    m.progress = m.kind === 'hunt' ? this.camps.filter(c => c.cleared).length : m.kind === 'relic' ? this.relics.filter(r => r.taken).length : (m.kind === 'rescue' || m.kind === 'purify') ? this.spots.filter(sp => sp.done).length : m.progress;
     if (done) {
-      m.done = true; m.exitOpen = true; m.exitFound = true;
+      m.done = true; m.exitOpen = true; m.exitFound = true; m.exitAt = this.time;
       this.note(m.revealed ? '任務を果たした。出口が開いた' : '出口が開いた（気づかないうちに任務を果たしていた）', 'mission');
       this.emit({ type: 'exit' });
+    }
+  };
+
+  /** 第49版: 呪いの祭壇。英雄が近づくと魔物を呼ぶ。そばに英雄がいて、近くに魔物がいなければ、祈りが進む（5 秒で清まる） */
+  const PURIFY_TIME = 5;
+  P.updateAltars = function (dt) {
+    const pool = (D.ZONES[this.map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
+    for (const sp of this.spots) {
+      if (sp.done || sp.kind !== 'altar') continue;
+      const heroes = this.aliveHeroes();
+      const near = heroes.filter(h => this.dist(h, sp) < 1.9);
+      if (!sp.woke && heroes.some(h => this.dist(h, sp) < 7)) { sp.woke = true; sp.spawnT = 1.5; this.note(`${this.mission.names.what || D.MISSION_NAMES.what}が魔物を呼び寄せている`, 'warn'); }
+      if (sp.woke) {
+        sp.spawnT -= dt;
+        if (sp.spawnT <= 0) {
+          sp.spawnT = this.abyss ? 16 : 13;
+          const ids = [];
+          const n = this.abyss ? 1 : 1 + (this.floorIndex >= 30 ? 1 : 0);
+          for (let i = 0; i < n; i++) {
+            const pos = this.freeNear(Math.round(sp.x + (this.rng() < 0.5 ? -2 : 2)), Math.round(sp.y + (this.rng() < 0.5 ? -2 : 2)));
+            const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], pos.x, pos.y, null);
+            const tgt = near[0] || heroes.reduce((a, h) => (!a || this.dist(h, sp) < this.dist(a, sp) ? h : a), null);
+            if (tgt) e.target = tgt;
+            ids.push(e.id);
+          }
+          this.emit({ type: 'spawn', ids });
+        }
+      }
+      const blocked = this.aliveEnemies().some(e => !e.hidden && this.dist(e, sp) < 3.5);
+      if (near.length && !blocked) {
+        sp.prog += dt * Math.min(1.6, 0.8 + near.length * 0.2);
+        if (Math.floor(sp.prog) !== sp.lastShown) { sp.lastShown = Math.floor(sp.prog); this.emit({ type: 'altar', id: sp.id, p: Math.min(1, sp.prog / PURIFY_TIME) }); }
+        if (sp.prog >= PURIFY_TIME) {
+          sp.done = true;
+          this.emit({ type: 'spot', id: sp.id, kind: 'altar', x: sp.x, y: sp.y });
+          this.note(`${near[0].name}たちの祈りで、${this.mission.names.what || D.MISSION_NAMES.what}が清まった（${this.spots.filter(q => q.done).length}/${this.spots.length}）`, 'mission', near[0]);
+          if (!this.mission.revealed) this.revealMission(near[0], '呪いを清めて気づいた');
+        }
+      }
     }
   };
 
@@ -1155,7 +1232,7 @@
     else if (this.mission.exitOpen && alive.some(h => this.dist(h, this.map.exit) < 1.6)) {
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
-    } else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
+    } else if (this.mission.exitOpen && this.time - (this.mission.exitAt || this.time) > 60) { this.note('英雄たちは別の道を見つけ、出口から外へ出た', 'mission'); this.finish(true); }   // 第49版: 出口にたどり着けないときの安全装置 else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
     else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'warn'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
     const ev = this.events; this.events = [];
@@ -1477,12 +1554,19 @@
     for (const r of this.relics) if (!r.taken && this.dist(u, r) < 1.2) {
       r.taken = true;
       this.emit({ type: 'relic', x: r.x, y: r.y });
-      this.note(`${u.name}が遺物を拾った（${this.relics.filter(rr => rr.taken).length}/3）`, 'mission', u);
+      this.note(`${u.name}が${m.names.item || '遺物'}を拾った（${this.relics.filter(rr => rr.taken).length}/3）`, 'mission', u);
     }
     for (const r of this.caches) if (!r.taken && this.dist(u, r) < 1.2) {
       r.taken = true;
       this.emit({ type: 'relic', x: r.x, y: r.y, cache: true });
       this.note(`${u.name}が物資の箱を見つけた（${this.caches.filter(rr => rr.taken).length}/${this.caches.length}）`, 'mission', u);
+    }
+    for (const sp of this.spots) if (!sp.done && sp.kind === 'captive' && this.dist(u, sp) < 1.4) {
+      sp.done = true;
+      const who = m.names.who || D.MISSION_NAMES.who;
+      this.emit({ type: 'spot', id: sp.id, kind: 'captive', x: sp.x, y: sp.y, unit: u.id });
+      this.note(`${u.name}が${who}を助け出した（${this.spots.filter(q => q.done).length}/${this.spots.length}）`, 'mission', u);
+      if (!m.revealed) this.revealMission(u, `捕まっていた${who}から話を聞いた`);
     }
     if (m.kind === 'escort' && !this.npc.met && this.dist(u, this.npc) < 1.6) {
       this.npc.met = true; this.npc.following = true;
@@ -1533,6 +1617,11 @@
     else if (m.kind === 'hunt' || m.kind === 'boss') goal = nearest(this.camps.filter(cc => !cc.cleared && (m.kind === 'hunt' || cc.boss) && known(cc)));
     else if (m.kind === 'relic') goal = nearest(this.relics.filter(rr => !rr.taken && known(rr)));
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
+    else if (m.kind === 'rescue') goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
+    else if (m.kind === 'purify') {
+      goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
+      if (goal && this.dist(u, goal) < 1.3) { u.action = 'investigate'; u.face = goal.x < u.x ? -1 : 1; return; }     // そばで祈る
+    } else if ((m.kind === 'elite' || m.kind === 'thief') && this.target && this.target.alive && known(this.target)) { goal = this.target; if (m.kind === 'thief') { u.action = 'explore'; u.pace = 1.05; this.moveToward(u, goal.x, goal.y, dt, 0.8); return; } }
     if (this.region && this.raid && !this.raid.o.lost) { const o = this.raid.o; if (this.dist(u, o) > 2.2) goal = o; else { u.action = 'guard'; return; } }
     if (!goal && !m.exitOpen) goal = nearest(this.caches.filter(r => !r.taken && known(r) && (!this.region || this.dist(r, u) < 20)));
     if (!goal && m.kind === 'region') goal = nearest(this.camps.filter(cc => !cc.cleared && known(cc) && this.dist(cc, u) < 16));
@@ -1631,6 +1720,26 @@
       this.note(`${u.name}が遠吠えで仲間を呼んだ`, 'warn');
     }
     u.target = t;
+    // 第49版: 盗っ人は、英雄が近づくと逃げる。4.5 秒走ると 3.5 秒息切れして止まる（そのあいだに捕まえる）
+    if (u.thief) {
+      if (u.restT > 0) u.restT -= dt;
+      else {
+        const near = this.aliveHeroes().filter(h => this.dist(h, u) < 6.5);
+        if (near.length) {
+          u.fleeLeft -= dt;
+          if (u.fleeLeft <= 0) { u.restT = 3.5; u.fleeLeft = 4.5; u.fleeing = false; this.note(`${u.name}が息を切らして立ち止まった`, 'mission'); }
+          else {
+            if (!u.fleeing) { u.fleeing = true; this.emit({ type: 'enemyFlee', id: u.id }); }
+            const h = near.reduce((a, b) => (this.dist(b, u) < this.dist(a, u) ? b : a));
+            const dx = u.x - h.x, dy = u.y - h.y, L = Math.hypot(dx, dy) || 1;
+            const p = this.freeNear(Math.round(u.x + dx / L * 3), Math.round(u.y + dy / L * 3));
+            u.fleeT2 = 0.3; u.action = 'move'; u.pace = 1.15; this.moveToward(u, p.x, p.y, dt, 0.3); u.pace = 1;
+            u.home = { x: Math.round(u.x), y: Math.round(u.y) };
+            return;
+          }
+        } else u.fleeing = false;
+      }
+    }
     // 第40版: 逃走（臆病な魔物は、弱ると巣のほうへ逃げる）
     if (t && tpl.coward && !u.boss && !u.fled && u.hp / u.maxHp < 0.22) { u.fled = true; u.fleeT2 = 4; this.emit({ type: 'enemyFlee', id: u.id }); }
     if ((u.fleeT2 || 0) > 0 && t) {
@@ -1745,7 +1854,8 @@
       heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats, techUse: Object.assign({}, h.techUse) })),
       awakenings: this.awakenings.slice(),
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
-      mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done }, caches: this.caches.filter(c => c.taken).length,
+      mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done, names: this.mission.names },
+      story: this.story ? { title: this.story.chapter.title, brief: this.story.brief, done: this.story.done, zone: this.story.zone, k: this.story.k } : null, caches: this.caches.filter(c => c.taken).length,
       clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(), learned: this.learned.slice(), trial: this.trial,
     };
     if (this.region) {

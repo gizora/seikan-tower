@@ -396,7 +396,7 @@
       if (ticks <= 0) return null;
       const capped = ticks > D.OFFLINE_MAX_TICKS;
       ticks = Math.min(ticks, D.OFFLINE_MAX_TICKS);
-      const sum = { ticks, gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {}, hungry: false };
+      const sum = { ticks, gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {}, hungry: false, acts: {} };
       for (let i = 0; i < ticks; i++) this.tick(sum, online);
       s.clock.last = capped ? now : s.clock.last + ticks * D.TICK_MS;
       s.clock.ticks += ticks;
@@ -409,7 +409,8 @@
     /** 待機室の時間を1つ（1分）進める */
     tick(sum, online) {
       const s = this.state;
-      for (const [k, v] of Object.entries({ gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {} })) if (sum[k] == null) sum[k] = v;
+      for (const [k, v] of Object.entries({ gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {}, acts: {} })) if (sum[k] == null) sum[k] = v;
+      const actN = (id, k) => { const A = sum.acts[id] = sum.acts[id] || {}; A[k] = (A[k] || 0) + 1; };   // 第49版: 英雄ごとに、何をして過ごしたか（分）
       const ids = Object.keys(s.heroes);
       const trainLv = this.buildingLv('training');
       const places = {};
@@ -418,7 +419,7 @@
       for (const id of ids) {
         const h = s.heroes[id];
         const def = D.heroById[id];
-        if (h.injured > 0) { h.injured--; h.activity = 'rest'; if (h.injured === 0) sum.healed.push(id); continue; }
+        if (h.injured > 0) { h.injured--; h.activity = 'rest'; actN(id, 'injured'); if (h.injured === 0) sum.healed.push(id); continue; }
         // 何をするかは性格で決まる（勝手に訓練して強くなる・物資づくりを手伝う）
         const w = { brave: [5, 2, 1, 2, 2], careful: [4, 2, 3, 1, 3], loyal: [4, 3, 2, 1, 4], whimsical: [2, 3, 2, 3, 1], caring: [3, 4, 2, 1, 4] }[def.pers].slice();
         const keys = ['train', 'social', 'rest', 'wander', 'work'];
@@ -429,6 +430,7 @@
         h.activity = act;
         h.work = act === 'work' ? prodBuilt[Math.floor(this.rng() * prodBuilt.length)] : null;
         if (h.work) workers[h.work] = (workers[h.work] || 0) + 1;
+        actN(id, act === 'work' ? 'work:' + h.work : act === 'train' && s.hungry ? 'hungry' : act);
         const place = act === 'train' ? 'training' : act === 'social' ? 'plaza' : act === 'rest' ? 'dorm' : act === 'work' ? h.work : 'yard';
         (places[place] = places[place] || []).push(id);
         if (act === 'train') {
@@ -1602,7 +1604,7 @@
         const up = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), (st.hits || 0) * 3 + (win ? 20 : 6));
         if (up) artUps.push(Object.assign({ id }, up));
         // 第39版: 使った技のレベル
-        for (const [t, n] of Object.entries(st.techUse || {})) { const tu = this.addTechUse(id, t, n); if (tu) techUps.push(Object.assign({ id }, tu)); }
+        for (const [t, n] of Object.entries(st.techUse || {})) { const tu = this.addTechUse(id, t, n); if (tu) techUps.push(Object.assign({}, tu, { id, tech: tu.id })); }   // 第49版: 技の id で英雄の id を上書きしていた（結果の画面が出ず、塔から出られなかった）
       }
       // 第39版: 極限の戦いで覚醒したスキル（生きて帰った英雄だけ）
       for (const a of extra.awakenings || []) {

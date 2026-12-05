@@ -167,6 +167,8 @@ body.in-tower .cam-tools:not(.x-cam) { display: none; }   /* 塔の中では待�
 .ups b { display: block; color: var(--hp); font-size: 12px; }
 .ups small { display: block; color: var(--hp); font-size: 11px; }
 .ups.lost b { color: var(--hp-crit); }
+.away-list li { width: 100%; }
+.ups small.away-do { color: var(--muted, #b8b0c8); }
 .grow { font-size: 11px; }
 .rewards { font-size: 14px; font-weight: 700; margin: 8px 0; font-family: var(--mono); }
 .rewards.sup { color: #c8f4ff; }
@@ -872,3 +874,15 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .skill-list .sk-note { grid-column: 1 / -1; font-size: 11px; color: #b8c4d8; }
 .skill-list .sk-r { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-weight: 900; font-size: 13px; background: #3a4458; color: #fff; }
 .skill-list .sk-r.rC { background: #3a7a5a; } .skill-list .sk-r.rB { background: #3a6ab8; } .skill-list .sk-r.rA { background: #8a4ad0; } .skill-list .sk-r.rS { background: linear-gradient(135deg, #ffd36a, #ff8a3a); color: #3a2000; }
+/* 第49版: 塔の物語 */
+.x-log .n-story { color: #ffe9c4; font-style: italic; }
+.story-box { background: linear-gradient(180deg, rgba(255, 220, 160, .08), rgba(255, 220, 160, .02)); border: 1px solid rgba(255, 210, 140, .25); border-radius: 10px; padding: 8px 10px; margin: 6px 0 8px; }
+.story-box p { margin: 4px 0; font-size: 13px; line-height: 1.6; }
+.story-ch { font-weight: 800; color: var(--gold); }
+.story-ch.muted { font-weight: 600; font-size: 12px; }
+.story-intro { color: #f2e6d2; }
+.story-brief { color: #fff3dc; }
+.story-mission { color: var(--cyan); font-weight: 700; }
+.story-done { color: #ffe9c4; font-style: italic; }
+.result-story { text-align: center; margin: 6px 4px; font-size: 13px; line-height: 1.6; }
+.tz small.tz-ch { display: block; font-size: 10px; color: var(--gold); opacity: .85; font-weight: 600; }

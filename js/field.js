@@ -31,7 +31,7 @@
   let lastExplored = 0;
   let fxList = [];
   let numbers = [];
-  let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [], outpostObjs = [];
+  let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [], outpostObjs = [], spotObjs = [];
   /** 第35版: 大地図の拠点（かがり火・柵・見張り台・罠） */
   function addOutpostObj(o) {
     if (!root.FieldNecro || !root.FieldNecro.outpost || outpostObjs.some(x => x.o === o)) return;
@@ -82,7 +82,7 @@
     units = {};
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     flashes = [];
-    npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = [];
+    npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
   }
 
   // ---------- 第45版: 技・会心が当たった瞬間に、まわりの地面や壁を照らす光（一瞬強く広がって消える） ----------
@@ -406,6 +406,7 @@
   }
 
   // ---------- 置くもの（NPC・遺物・出口・巣） ----------
+  const CAPTIVE_LOOK = { skin: '#e8c4a6', hair: '#8a6a4a', style: 'short', eye: '#2a2a2a', top: 'tunic', c1: '#8a7a62', c2: '#5a4a34', pants: '#5a4a34', boots: '#3a2a1e', weapon: '', gear: [], build: 'slim', h: 0 };
   const NPC_LOOK = { skin: '#e8c4a6', hair: '#6a5a4a', style: 'short', eye: '#2a2a2a', top: 'tunic', c1: '#7a6a5a', c2: '#4a3a2a', pants: '#4a3a2a', boots: '#3a2a1e', weapon: '', gear: ['scarf'], scarf: '#a87a4a', build: 'slim', h: 1 };
   function buildProps() {
     const map = ex.map;
@@ -467,6 +468,28 @@
       world.scene.add(m);
       relicObjs.push({ mesh: m, r });
     }
+    // 第49版: 捕まっている人（救出）・呪いの祭壇（浄化）
+    for (const sp of ex.spots || []) {
+      const g2 = new THREE.Group();
+      let rune = null, mesh = null;
+      if (sp.kind === 'captive') {
+        mesh = W3.makeBillboard(S.lookCanvas('npc', CAPTIVE_LOOK, 'idle0'), 1, 2);
+        g2.add(mesh);
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, 1.4, 0.1), new THREE.MeshLambertMaterial({ color: 0x4a3626 })); post.position.set(-0.45, 0.7, -0.1); post.castShadow = true; g2.add(post);
+        const rope = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.03, 4, 10), new THREE.MeshLambertMaterial({ color: 0xb89a6a })); rope.position.set(0, 0.85, 0.05); rope.rotation.x = Math.PI / 2; g2.add(rope);
+      } else {
+        const stone = new THREE.Mesh(W3.boxGeo(0.8, 1.1, 0.8, 2), W3.mat(W3.TEX.stone())); stone.position.y = 0.55; stone.castShadow = true; g2.add(stone);
+        rune = new THREE.Mesh(new THREE.OctahedronGeometry(0.28), new THREE.MeshBasicMaterial({ color: 0x9a3aff, transparent: true, opacity: 0.9 }));
+        rune.position.y = 1.45; g2.add(rune);
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(1.1, 18), new THREE.MeshBasicMaterial({ color: 0x5a1a8a, transparent: true, opacity: 0.35, depthWrite: false }));
+        pool.rotation.x = -Math.PI / 2; pool.position.y = 0.03; g2.add(pool);
+        g2.userData.pool = pool;
+      }
+      g2.position.copy(toWorld(sp.x, sp.y, map));
+      const icon = W3.iconSprite('!', sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 0.6);
+      world.scene.add(g2); world.scene.add(icon);
+      spotObjs.push({ sp, group: g2, rune, mesh, icon, fade: 1 });
+    }
     // 出口
     const g = new THREE.Group();
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.18, 6, 16), W3.mat(W3.TEX.stone()));
@@ -494,9 +517,10 @@
   function unitSize(u) {
     if (u.side === 'hero') return [2, 2];                 // 横 64 ドットの絵（武器がはみ出さない）
     const tpl = D.ENEMIES[u.key];
-    if (isArtEnemy(u)) { const w = S.enemyArtWorld(u.key) * (u.boss ? 1.55 : 1); return [w, w]; }
-    if (tpl.sprite === 'human') return u.boss ? [1.3, 2.6] : [1, 2];
-    return u.boss ? [2.8, 2.8] : [1.5, 1.5];
+    const big = u.elite ? 1.3 : 1;   // 第49版: 精鋭はひとまわり大きい
+    if (isArtEnemy(u)) { const w = S.enemyArtWorld(u.key) * (u.boss ? 1.55 : 1) * big; return [w, w]; }
+    if (tpl.sprite === 'human') return u.boss ? [1.3, 2.6] : [1 * big, 2 * big];
+    return u.boss ? [2.8, 2.8] : [1.5 * big, 1.5 * big];
   }
   function unitCanvas(u, pose) {
     if (u.side === 'hero') return S.heroCanvasWide(u.heroId, pose);
@@ -672,6 +696,8 @@
         break;
       }
       case 'spawn': for (const id of e.ids || []) { const u = ex.unitById(id); if (u && !units[id]) makeUnit(u); fxAtUnit('spawn/spawn-portal', id, 0.2, 1 / 28); } break;
+      case 'spot': { const p = toWorld(e.x, e.y, ex.map); addFx(e.kind === 'captive' ? 'pickups/collect-burst' : 'holy/heal-aoe', p.x, 0.6, p.z, 1 / 24); if (e.unit && units[e.unit] && isArt(units[e.unit].u)) units[e.unit].gesture = { pose: 'point', t: 0.9 }; break; }
+      case 'altar': { const o = spotObjs.find(q => q.sp.id === e.id); if (o) { const p = o.group.position; addFx('holy/blessing', p.x, 0.2, p.z, 1 / 30); } break; }
       case 'relic': { const p = toWorld(e.x, e.y, ex.map); addFx('pickups/collect-burst', p.x, 0.8, p.z, 1 / 24); break; }
       case 'mission': { if (npcObj && !ex.npc.hidden && ex.npc.met) addFx('ui/exclamation', npcObj.obj.position.x, 2.6, npcObj.obj.position.z, 1 / 26); break; }
       case 'plan': if (e.leader) say(e.leader, 'start', true); break;
@@ -799,7 +825,6 @@
         rec.mesh.material.color.setRGB(1, rec.hitT > 0.1 ? 0.55 : 1, rec.hitT > 0.1 ? 0.55 : 1);
       } else if (isArt(u) || isArtEnemy(u)) {
         // 手作りの英雄は、倒れた姿の絵で横たわる。第24版: 立体の敵も倒れた姿で横たわり、ゆっくり消える
-        if (isArtEnemy(u)) { rec.downT = Math.min(1, (rec.downT || 0) + dt * 0.5); rec.mesh.material.transparent = true; rec.mesh.material.opacity = Math.max(0, 1 - Math.max(0, rec.downT - 0.4) / 0.6); }
         rec.mesh.position.set(p.x, y, p.z);
         rec.mesh.rotation.set(0, az, 0);
         rec.mesh.material.color.setRGB(0.6, 0.6, 0.66);
@@ -809,20 +834,29 @@
         rec.mesh.position.set(p.x, y + 0.05, p.z);
         rec.mesh.rotation.set(-Math.PI / 2 * rec.downT, az, 0, 'YXZ');
         rec.mesh.material.color.setRGB(0.45, 0.45, 0.5);
-        if (u.side === 'enemy') { rec.mesh.material.opacity = Math.max(0, 1 - rec.downT * 0.8); rec.mesh.material.transparent = true; }
+      }
+      // 第49版: 倒れた魔物は、横たわってから 1 秒かけて消える（前は薄く残り、ふちの光も残っていた）
+      if (!u.alive && u.side === 'enemy') {
+        rec.goneT = (rec.goneT || 0) + dt;
+        const fade = Math.max(0, Math.min(1, 1 - (rec.goneT - 1.2) / 1.0));
+        rec.mesh.material.transparent = true; rec.mesh.material.opacity = fade;
+        const halo = rec.mesh.userData.halo;
+        if (halo) { if (halo.userData.op0 == null) halo.userData.op0 = halo.material.uniforms.opacity.value; halo.material.uniforms.opacity.value = halo.userData.op0 * fade; halo.visible = fade > 0.05; }
+        rec.shadow.material.opacity = (rec.shadow.userData.op0 == null ? (rec.shadow.userData.op0 = rec.shadow.material.opacity) : rec.shadow.userData.op0) * fade;
+        if (fade <= 0) rec.mesh.visible = rec.shadow.visible = false;
       }
       rec.shadow.position.set(p.x, y + 0.02, p.z);
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
-      const show = u.alive && visible && (u.side === 'hero' || u.hp < u.maxHp || u.boss);
+      const show = u.alive && visible && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief);
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
-        const bw = u.boss ? 1.6 : 0.9, hy = y + rec.h + 0.25;
+        const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;
         const off = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)).multiplyScalar(-bw / 2);
         rec.barBg.position.set(p.x + off.x, hy, p.z + off.z); rec.barBg.scale.set(bw, 0.1, 1);
         const r = Math.max(0, u.hp / u.maxHp);
         rec.bar.position.copy(rec.barBg.position); rec.bar.scale.set(bw * r, 0.07, 1);
-        rec.bar.material.color.set(u.side === 'hero' ? (r < 0.25 ? 0xf0575a : r < 0.5 ? 0xf0b13c : 0x4cd486) : (u.shield > 0 ? 0xb08aff : 0xe0603a));
+        rec.bar.material.color.set(u.side === 'hero' ? (r < 0.25 ? 0xf0575a : r < 0.5 ? 0xf0b13c : 0x4cd486) : (u.shield > 0 ? 0xb08aff : u.elite || u.thief ? 0xffb020 : 0xe0603a));
       }
       // 頭の上のアイコン
       const lead = ex.leader();
@@ -847,6 +881,22 @@
       r.mesh.visible = !r.r.taken && ex.explored[Math.round(r.r.y) * ex.map.w + Math.round(r.r.x)] === 1;
       if (r.cache) continue;
       r.mesh.rotation.y += dt * 2; r.mesh.position.y = 0.7 + Math.sin(t * 2) * 0.1;
+    }
+    for (const o of spotObjs) {
+      const sp = o.sp, p = toWorld(sp.x, sp.y, ex.map);
+      const seen = ex.explored[sp.y * ex.map.w + sp.x] === 1;
+      if (sp.done) o.fade = Math.max(0, o.fade - dt * (sp.kind === 'captive' ? 1.2 : 0.6));
+      o.group.visible = seen && (sp.kind === 'altar' || o.fade > 0);
+      o.icon.visible = seen && !sp.done;
+      o.icon.position.set(p.x, (sp.kind === 'captive' ? 2.4 : 2.1) + Math.sin(t * 3 + sp.id) * 0.08, p.z);
+      if (o.mesh) { o.mesh.rotation.y = az; o.mesh.material.transparent = true; o.mesh.material.opacity = o.fade; }
+      if (o.rune) {
+        const k = sp.done ? 1 : Math.min(1, sp.prog / 5);
+        o.rune.material.color.setRGB(0.6 + 0.4 * k, 0.23 + 0.7 * k, 1);
+        o.rune.rotation.y += dt * (1.5 + k * 3); o.rune.position.y = 1.45 + Math.sin(t * 2 + sp.id) * 0.08;
+        o.group.userData.pool.material.color.setRGB(0.35 + 0.5 * k, 0.1 + 0.75 * k, 0.55 + 0.4 * k);
+        o.group.userData.pool.material.opacity = sp.done ? 0.2 : 0.35;
+      }
     }
     for (const o of clueObjs) {
       const c = o.c;
@@ -1057,8 +1107,10 @@
       for (const c of ex.camps) if (!c.cleared && seen(c.x, c.y)) dot(c.x, c.y, '#e04a4a', 5);
       if (ex.region) for (const r of ex.caches) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffd36a', 4);
       for (const c of ex.clues) if (!c.found && (c.seen || seen(c.x, c.y))) dot(c.x, c.y, '#8ad8ff', 4);
+      for (const sp of ex.spots || []) if (!sp.done && seen(sp.x, sp.y)) dot(sp.x, sp.y, sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 5);
+      if (!ex.region) for (const r of ex.relics) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffe27a', 4);
       if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
-      for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, '#ff7a5a', 3);
+      for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, u.elite || u.thief ? '#ffb020' : '#ff7a5a', u.elite || u.thief ? 5 : 3);
       for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
     },
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },
@@ -1066,6 +1118,8 @@
     get world() { return world; },
     /** テスト用: 今のポーズ */
     unitPoses() { return Object.values(units).map(r => ({ id: r.u.id, key: r.u.key, side: r.u.side, pose: r.pose })); },
+    /** テスト用: 体と、ふちの光が見えているか（第49版: 倒れた魔物が消えるかの確認） */
+    unitVisible(id) { const r = units[id]; if (!r) return null; const h = r.mesh.userData.halo; return { mesh: r.mesh.visible, opacity: r.mesh.material.opacity, halo: h ? h.visible && h.material.uniforms.opacity.value > 0.01 : false, shadow: r.shadow.visible }; },
   };
   root.Field = Field;
 })(window);

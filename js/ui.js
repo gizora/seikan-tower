@@ -13,7 +13,8 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const num = (n) => Number(n).toLocaleString('ja-JP');
   const S = () => Game.state;
-  const nameOf = (id) => D.heroById[id].name;
+  // 第49版: 倒れて定義が消えた英雄でも、名前が読めずに画面が止まらないように
+  const nameOf = (id) => { const d = D.heroById[id] || (Game.state && Game.state.heroDefs && Game.state.heroDefs[id]) || (window.__deadNames && window.__deadNames[id]); if (!d) { (window.__badNames = window.__badNames || []).push(String(id)); return '？？？'; } return typeof d === 'string' ? d : d.name; };
   const pct = (v) => Math.round(v * 1000) / 10;
   const traitText = (t) => { const d = D.TRAITS[t.id], v = d.vals[t.lv - 1]; return d.desc.replace('{p}', Math.round(v * 100)).replace('{v}', v); };
   const traitChip = (t) => `<span class="trait" title="${esc(traitText(t))}">${esc(D.TRAITS[t.id].name)}<b>${['Ⅰ', 'Ⅱ', 'Ⅲ'][t.lv - 1]}</b></span>`;
@@ -342,7 +343,7 @@
       const zi = Math.floor(i / D.FLOORS_PER_ZONE);
       const cleared = i < s.cleared, current = i === s.cleared, locked = i > s.cleared;
       const w = Math.round(100 - (i / (N - 1)) * 38);
-      if ((i + 1) % D.FLOORS_PER_ZONE === 0) rows += `<div class="tz ${Game.zoneCleared(zi) ? 'done' : ''} ${locked && !current ? 'fog' : ''}" style="--w:${w}%"><span>${zi * 10 + 1}–${zi * 10 + 10}階</span><b>${esc(D.ZONES[zi].name)}</b>${Game.zoneCleared(zi) ? '<em>取り戻した</em>' : ''}</div>`;
+      if ((i + 1) % D.FLOORS_PER_ZONE === 0) rows += `<div class="tz ${Game.zoneCleared(zi) ? 'done' : ''} ${locked && !current ? 'fog' : ''}" style="--w:${w}%"><span>${zi * 10 + 1}–${zi * 10 + 10}階</span><b>${esc(D.ZONES[zi].name)}</b>${D.STORY && D.STORY[zi] ? `<small class="tz-ch">${esc(D.STORY[zi].title)}</small>` : ''}${Game.zoneCleared(zi) ? '<em>取り戻した</em>' : ''}</div>`;
       const just = fresh && i >= fresh[0] && i < fresh[1];
       rows += `<button type="button" class="tf ${cleared ? 'cleared' : ''} ${current ? 'current' : ''} ${locked ? 'locked' : ''} ${isBossFloor(i) ? 'boss' : ''} ${just ? 'just' : ''}" style="--w:${w}%;--d:${just ? (i - fresh[0]) * 0.12 : 0}s" data-action="floor" data-floor="${i}" ${locked ? 'disabled' : ''} aria-label="${i + 1}階${cleared ? ' クリア済み' : current ? ' 次の階' : ''}">
         <span class="tn">${i + 1}</span><span class="tw" aria-hidden="true"></span>${isBossFloor(i) ? '<span class="tb" aria-hidden="true">👑</span>' : ''}${current ? '<em>NEXT</em>' : ''}</button>`;
@@ -371,6 +372,21 @@
       if (fresh) requestAnimationFrame(() => stack.scrollTo({ top: target, behavior: 'smooth' }));
     }
   }
+  /** 第49版: 階の画面の物語（章のはじめの階は章の話。任務は、1〜10階とクリアした階はわかる。上の階は塔で手掛かりを集めてわかる） */
+  function storyBoxHTML(i) {
+    const st = D.floorStory && D.floorStory(i);
+    if (!st) return '';
+    const cleared = i < S().cleared;
+    const need = D.clueNeedAt(i);
+    const md = D.MISSIONS[st.kind];
+    const known = cleared || need === 0;
+    return `<div class="story-box">
+      ${st.k === 0 ? `<p class="story-ch">📖 ${esc(st.chapter.title)}</p><p class="story-intro">${esc(st.chapter.intro)}</p>` : `<p class="story-ch muted">📖 ${esc(st.chapter.title)}</p>`}
+      ${known ? `<p class="story-brief">${esc(st.brief)}</p><p class="story-mission">任務「${esc(md.name)}」${esc(D.missionDesc(st.kind, st.names))}</p>`
+        : `<p class="story-mission muted">任務: ？？？ ── 塔の中で手掛かりを ${need} 点集めるとわかる${need >= 3 ? '（上の階ほど、任務は隠されている）' : ''}</p>`}
+      ${cleared ? `<p class="story-done">${esc(st.done)}</p>` : ''}
+    </div>`;
+  }
   function floorInfo(i) {
     const f = D.FLOORS[i];
     const enemies = [];
@@ -382,6 +398,7 @@
     const injured = S().party.filter(id => id && Game.isInjured(id));
     openModal(`
       <h2 id="modal-title">${i + 1}階 <span class="muted">${esc(f.name)}</span></h2>
+      ${storyBoxHTML(i)}
       ${bossKey ? '<p class="note">👑 ボスの階</p>' : ''}
       ${i >= D.ABYSS.from ? `<p class="note abyss-note">◆ ${esc(D.ABYSS.name)}: <b>覚醒した英雄</b>と<b>S ランクの武器</b>でないと、攻撃がほとんど通らない</p>` : ''}
       <p class="rewards">Lv${f.lv}　🪙${num(Math.round(floorGold(i) * rm))}　✦${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　💎${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
@@ -971,6 +988,7 @@
         let n = 0;
         while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running') { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
         if (Math.floor(now / 250) !== this.loop.k) { this.loop.k = Math.floor(now / 250); this.updateList(); this.updateTop(); }
+        if (this.ex && !this.ending && this.ex.state !== 'running' && this.ex.result) this.onEnd(Object.assign({ type: 'end' }, this.ex.result));   // 第49版: 終わりの知らせを取りこぼしても結果へ
       }
       if (this.ex) this.raf = requestAnimationFrame(t => this.loop(t));
     },
@@ -981,7 +999,8 @@
       while (this.ex && this.ex.state === 'running' && n++ < (seconds || 600) * 10) this.handle(this.ex.step(0.1));
     },
     handle(events) {
-      Field.events(events);
+      // 第49版: 画面の演出でエラーが出ても、戦いの終わり（結果の画面）までは必ず進める
+      try { Field.events(events); } catch (err) { console.warn('Field.events', err); }
       for (const e of events) {
         if (e.type === 'note') this.log(e.text, 'n-' + e.kind);
         else if (e.type === 'proposal') this.showProposal(e.proposal);
@@ -993,9 +1012,34 @@
         else if (e.type === 'raid') this.banner('⚔ 防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : '拠点を奪われた', !e.ok);
         else if (e.type === 'outpost') this.banner('🔥 拠点');
-        else if (e.type === 'end') { this.ending = true; this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); setTimeout(() => this.showResult(e), 1100); }
+        else if (e.type === 'end') this.onEnd(e);
       }
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
+    },
+    /** 第49版: 戦いが終わった。結果の画面でエラーが出ても、簡単な結果の画面で待機室へ戻れるようにする */
+    onEnd(e) {
+      if (this.ending) return;
+      this.ending = true; this.endAt = Date.now();
+      try { this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); } catch (err) { console.warn('end', err); }
+      const x = this.ex;
+      setTimeout(() => {
+        if (this.ex !== x) return;
+        try { this.showResult(e); }
+        catch (err) {
+          console.error('showResult', err);
+          openModal(`<p class="result-title ${e.win ? 'win' : 'lose'}" id="modal-title">${e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : '終了'}</p>
+            <p class="muted center">結果の表示に失敗しました（報酬は受け取り済みのことがあります）</p>
+            <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="result-home">待機室へ</button></div>`, { locked: true, onClose: () => { if (this.ex === x) this.stop(); } });
+        }
+      }, 1100);
+    },
+    /** 第49版: 終わったのに結果の画面が出ていないとき、待機室へ戻す（撤退ボタンからの安全装置） */
+    rescueExit() {
+      const x = this.ex;
+      if (!x) return false;
+      if (!this.ending && x.state !== 'running' && x.result) { this.onEnd(Object.assign({ type: 'end' }, x.result)); return true; }
+      if (this.ending && $('#modal').hidden && Date.now() - (this.endAt || 0) > 2500) { this.stop(); return true; }
+      return false;
     },
     log(text, cls) {
       const ol = $('#x-log');
@@ -1017,7 +1061,8 @@
       if (!x) return;
       const m = x.mission;
       const md = D.MISSIONS[m.kind];
-      let text = m.revealed ? `${md.name}: ${md.desc}` : `任務: ？？？（手掛かり ${m.clues}/${D.CLUE_NEED}）`;
+      let text = m.revealed ? `${md.name}: ${D.missionDesc(m.kind, m.names)}` : `任務: ？？？（手掛かり ${m.clues}/${x.clueNeed || D.CLUE_NEED}）`;
+      if (m.revealed && (m.kind === 'rescue' || m.kind === 'purify')) text += `（${m.progress}/${x.spots.length}）`;
       if (m.revealed && m.kind === 'hunt') text += `（${m.progress}/${x.camps.length}）`;
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
@@ -1203,9 +1248,10 @@
           <p class="muted center">拠点 ${rg.outposts}${rg.raidsWon || rg.raidsLost ? `・防衛 ${rg.raidsWon}勝 ${rg.raidsLost}敗` : ''}</p>
           ${(rg.lost || []).length ? `<p class="note">🔥 奪われた拠点: ${rg.lost.map(esc).join('・')}（巣に戻った。潰せば取り返せる）</p>` : ''}` : ''}
         <p class="muted center" ${rg ? 'hidden' : ''}>${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}</p>
+        ${e.story && win && e.mission.done ? `<p class="story-done result-story">📖 ${esc(e.story.done)}</p>` : ''}
         ${reward.worldSaved ? `<p class="note gold">✦ 世界「${esc(S().base.name)}」を救った</p>` : ''}
         ${reward.freedZone && !reward.worldSaved ? `<p class="note gold">✦ ${esc(reward.freedZone.name)}を取り戻した${reward.freedZone.natives.length ? `（${reward.freedZone.natives.map(nameOf).join('・')} ♥+10）` : ''}</p>` : ''}
-        ${(e.betrayals || []).length ? `<p class="note">⚔ ${e.betrayals.map(b => `${esc(nameOf(b.by))}が${esc(D.heroById[b.victim].name)}を裏切った`).join('、')}</p>` : ''}
+        ${(e.betrayals || []).length ? `<p class="note">⚔ ${e.betrayals.map(b => `${esc(nameOf(b.by))}が${esc(nameOf(b.victim))}を裏切った`).join('、')}</p>` : ''}
         ${mvp}${lost}${upsHTML}
         ${grow.length ? `<p class="muted center grow">成長: ${grow.join(' / ')}</p>` : ''}
         <p class="rewards center">${reward.gold ? '🪙+' + num(reward.gold) + '　' : ''}${reward.shards ? '✦+' + num(reward.shards) + '　' : ''}${reward.gems ? '💎+' + num(reward.gems) : ''}</p>
@@ -1235,6 +1281,7 @@
         <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="close">戻る</button></div>`, { onClose: () => { this.paused = false; this.last = performance.now(); } });
     },
     retreat() {
+      if (this.rescueExit()) return;
       if (!this.ex || this.ending) return;
       this.closeCmd();
       this.paused = true;
@@ -1251,14 +1298,22 @@
   // ---------- 待機室の時間（現実の時間で進む） ----------
   function awayModal(sum) {
     if (!sum || sum.ticks < 3) return false;
-    const gains = Object.entries(sum.gains).filter(([id]) => Game.owned(id)).map(([id, g]) => `<li>${faceHTML(id)}<span>${esc(nameOf(id))}<small>${Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + ' +' + pct(v) + '%').join('・')}</small></span></li>`).join('');
-    const noTal = Object.keys(sum.noTalent).filter(id => Game.owned(id) && !sum.gains[id]).map(nameOf);
+    // 第49版: 英雄ひとりずつ、何をして過ごしたかを出す（前は訓練で伸びた英雄しか出なかった）
+    const ACT_NAME = { train: '訓練', social: '広場でおしゃべり', rest: '宿舎で休む', wander: '散歩', injured: 'けがの手当て', hungry: '空腹で訓練にならず' };
+    const actName = (k) => k.startsWith('work:') ? (D.BUILDINGS[k.slice(5)] ? D.BUILDINGS[k.slice(5)].name : '物資づくり') + 'で働く' : ACT_NAME[k] || k;
+    const mins = (n) => n >= 60 ? Math.floor(n / 60) + '時間' + (n % 60 ? (n % 60) + '分' : '') : n + '分';
+    const rows = Game.ownedList().map(id => {
+      const acts = Object.entries((sum.acts || {})[id] || {}).sort((a, b) => b[1] - a[1]);
+      const g = sum.gains[id];
+      const doing = acts.length ? acts.slice(0, 3).map(([k, n]) => `${actName(k)} ${mins(n)}`).join('・') : '留守のあとに来た';
+      const extra = g ? Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + ' +' + pct(v) + '%').join('・') : sum.noTalent[id] ? '訓練したが才能がなく伸びなかった' : '';
+      return `<li>${faceHTML(id)}<span>${esc(nameOf(id))}<small class="away-do">${esc(doing)}</small>${extra ? `<b>${esc(extra)}</b>` : ''}</span></li>`;
+    }).join('');
     const h = Math.floor(sum.ticks / 60), m = sum.ticks % 60;
     openModal(`
       <h2 id="modal-title">留守のあいだに</h2>
       <p class="muted">${h ? h + '時間' : ''}${m}分のあいだ、英雄たちは自分で過ごしていた</p>
-      ${gains ? `<h3>訓練で強くなった</h3><ul class="ups list">${gains}</ul>` : ''}
-      ${noTal.length ? `<p class="muted">${esc(noTal.join('・'))}は訓練したが、才能がなく伸びなかった</p>` : ''}
+      ${rows ? `<h3>英雄たちの過ごし方</h3><ul class="ups list away-list">${rows}</ul>` : ''}
       ${sum.quarrels ? `<p class="note">喧嘩が ${sum.quarrels} 件起きている。仲裁しよう</p>` : ''}
       ${sum.proposals ? `<p class="note">提案が ${sum.proposals} 件ある（広場）</p>` : ''}
       ${sum.healed.length ? `<p class="muted">${esc(sum.healed.filter(id => Game.owned(id)).map(nameOf).join('・'))}のけがが治った</p>` : ''}
