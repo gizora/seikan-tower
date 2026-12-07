@@ -887,7 +887,7 @@
         if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); break; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
-        if (from && e.from !== e.to) from.atkT = 0.4;
+        if (from && e.from !== e.to) { from.atkT = 0.4; from.swing = 0; }
         number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : '');
         if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
         if (e.kind === 'attack' || e.kind === 'counter') {
@@ -1035,6 +1035,21 @@
     }
     return pose;
   }
+  /** 第51版: 8 コマの動き。攻撃は、待ち時間の終わりに構えてため（atk_0〜2）、当たった瞬間に振り下ろす（atk_3〜7・0.6 秒） */
+  const SWING = [[0.04, 3], [0.24, 4], [0.36, 5], [0.48, 6], [0.6, 7]];
+  function animPose(u, rec, pose, dt) {
+    if (rec.swing != null) {
+      rec.swing += dt;
+      const s = SWING.find(q => rec.swing < q[0]);
+      if (s) return 'atk_' + s[1];
+      rec.swing = null;
+    }
+    if (!/^(idle|walk|atk)[0-9]$/.test(pose)) return pose;      // 正面・後ろ向き・術・座るなどは今までの絵
+    if (u.action === 'attack' && u.atkT > 0 && u.atkT < 0.44) return 'atk_' + (u.atkT > 0.32 ? 0 : u.atkT > 0.24 ? 1 : 2);
+    if (/^walk/.test(pose)) return 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8);
+    if (/^atk/.test(pose)) return 'idle_0';
+    return 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
+  }
   function hasPose(u, pose) {
     if (u.side === 'hero') return S.isArt(u.heroId) && S.artPoses(u.heroId).indexOf(pose) >= 0;
     return !!(S.enemyHasPose && S.enemyHasPose(u.key, pose));
@@ -1084,6 +1099,8 @@
         const np = dv.dir ? (/^walk/.test(pose) ? dv.dir + pose : dv.dir + 'idle') : pose;
         if (!dv.dir || hasPose(u, np)) { pose = np; flip = dv.flip; }
       }
+      // 第51版: なめらかな動きのある英雄（シエル・剣）は、待機・歩き・攻撃を 8 コマで
+      if (u.side === 'hero' && u.alive && S.hasAnim && S.hasAnim(u.heroId) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
       rec.pose = pose; rec.flipNow = flip;
       W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
@@ -1321,6 +1338,8 @@
     events(list) { for (const e of list) onEvent(e); },
     say(uid, key) { return say(uid, key, true); },
     bubbleCount() { return bubbles.length; },
+    /** 試験用: その英雄・魔物の今のポーズ */
+    poseOf(uid) { return units[uid] ? units[uid].pose : null; },
     start() { running = true; if (world) world.start(); },
     stop() { running = false; if (world) world.stop(); },
     resize() { if (world) world.resize(); },

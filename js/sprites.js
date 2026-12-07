@@ -453,7 +453,7 @@
       if (ART.big) for (const [t, src] of Object.entries(ART.big.img)) img(src, bigImg, t);
       iconImg = img(ART.icons);
     }
-    for (const [id, a] of Object.entries(HART)) { heroImg[id] = { sheet: img(a.sheet), face: img(a.face) }; }
+    for (const [id, a] of Object.entries(HART)) { heroImg[id] = { sheet: img(a.sheet), face: img(a.face), anim: a.anim ? img(a.anim.sheet) : null, hand: a.anim ? img(a.anim.hand) : null }; }
     for (const [id, a] of Object.entries(EART)) enemyImg3[id] = img(a.sheet);
     let n = jobs.length;
     if (!n) return;
@@ -462,9 +462,51 @@
   }
   // 手作りの英雄: くつろいでいるポーズでは武器を持たない
   const NO_WEAPON_POSES = new Set(['sit', 'eat0', 'eat1', 'sleep', 'wave0', 'wave1', 'cheer', 'talk0', 'talk1', 'fallen']);
+  // 第51版: なめらかな動き（待機・歩き・攻撃 8 コマずつ。Blender作業用/06_星喚の塔の英雄/scripts/export_anim.py）。
+  //   剣をこぶしで握り、剣の上に手（指）を重ねる。剣は背中のさやに収める（歩くときは剣ごと、構えているときは空のさや）
+  const ANIM_POSE = /^(idle|walk|atk)_[0-9]$/;
+  const animOk = (def, w) => !!(def && def.art && HART[def.art] && HART[def.art].anim && w && w.type === 'sword');
+  const SHEATH = { dark: '#1a1226', grip: '#4d3321', gold: '#e0b040', sc: '#5c3829', scHi: '#805438' };
+  /** 背中のさや（体の後ろに描く。先に描いてから体を上に重ねる）。mode: sheathed = 剣が入っている / empty = 空 */
+  function drawSheath(ctx, g, mode) {
+    const a = g.sa * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const dot = (x, y, col) => { ctx.fillStyle = col; ctx.fillRect(Math.round(x), Math.round(y), 1, 1); };
+    const t0 = mode === 'empty' ? 2.5 : -6;          // 空のさやは柄も鍔もない
+    for (let pass = 0; pass < 2; pass++) {
+      for (let t10 = Math.round(t0 * 10); t10 < 300; t10++) {
+        const t = t10 / 10, cx = g.sx + ca * t, cy = g.sy + sa * t, wide = t >= 2.5;
+        const ws = pass === 0 ? (wide ? [-2.2, -1.4, -0.7, 0, 0.7, 1.4, 2.2] : [-1.6, -0.8, 0, 0.8, 1.6]) : (wide ? [-1, 0, 1] : [-0.5, 0.5]);
+        for (const w of ws) {
+          const qx = cx - sa * w, qy = cy + ca * w;
+          if (pass === 0) { if (t < 29 || Math.abs(w) < 1) dot(qx, qy, SHEATH.dark); }
+          else if (t < 0.5) dot(qx, qy, SHEATH.grip);
+          else if (t < 2.5) dot(qx, qy, SHEATH.gold);
+          else dot(qx, qy, t < 4 || t > 25.5 ? SHEATH.gold : w > 0 ? SHEATH.scHi : SHEATH.sc);   // 口金と先の金具
+        }
+      }
+      if (pass === 1 && mode !== 'empty') for (const w of [-3, -2, -1, 1, 2, 3]) dot(g.sx + ca * 1.5 - sa * w, g.sy + sa * 1.5 + ca * w, SHEATH.gold);   // 鍔
+    }
+  }
+  function animCanvas(A, I, pose, w) {
+    const M = A.anim, F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
+    const c = document.createElement('canvas');
+    c.width = c.height = F;
+    if (!I.anim || !I.hand || !artReady || k < 0 || !g) return c;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    drawSheath(ctx, g, g.drawn ? 'empty' : 'sheathed');
+    ctx.drawImage(I.anim, k * F, 0, F, F, 0, 0, F, F);
+    if (g.drawn && ART && ART.big) {
+      drawWeapon(c, g, w, pose, ART.big, bigImg);
+      ctx.drawImage(I.hand, k * F, 0, F, F, 0, 0, F, F);       // 剣の柄を指で包む
+    }
+    return c;
+  }
   /** 手作りの英雄の1枚（F×F）。武器は手の位置に大きい武器の絵を重ねる */
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
+    if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w);
+    if (ANIM_POSE.test(pose)) pose = pose[0] === 'w' ? 'walk' + (+pose.slice(-1) % 4) : pose[0] === 'a' ? (+pose.slice(-1) >= 4 ? 'atk1' : 'atk0') : 'idle' + (+pose.slice(-1) % 2);   // なめらかな動きがない英雄・武器
     const F = A.frame;
     const c = document.createElement('canvas');
     c.width = c.height = F;
@@ -694,6 +736,8 @@
     },
     /** 英雄が持っている武器を返す関数（id → { type, tier } か null）を決める */
     setWeaponSource(fn) { weaponSource = fn; },
+    /** 第51版: なめらかな動き（待機・歩き・攻撃 8 コマ）を使えるか（その英雄の絵があり、剣を持っているとき） */
+    hasAnim(id) { const def = D.heroById[id]; return animOk(def, weaponSource ? weaponSource(id) : null); },
     get weaponArtReady() { return artReady; },
     /** 武器のアイコン（32×32 の data URL）。絵がまだなら null */
     weaponIconUrl(type, tier, scale) {
