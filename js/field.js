@@ -837,8 +837,8 @@
     return addFx(name, p.x, p.y + (dy == null ? rec.h * 0.5 : dy), p.z + 0.05, scale);
   }
   // 第22版: 斬撃は vfx.lab で作ったスプライトシート（SlashFX）。第23版で魔法と回復も。✦ボタンで「前のエフェクト」にも戻せる
-  const BLADES = { sword: 1, greatsword: 1, axe: 1, fork: 1, daggers: 1 };
-  const WANDS = { staff: 1, wand: 1, orb: 1 };
+  const BLADES = { sword: 1, greatsword: 1, axe: 1, fork: 1, daggers: 1, katana: 1, spear: 1, mace: 1 };
+  const WANDS = { staff: 1, wand: 1, orb: 1, tome: 1 };
   const AOE_FX = { 業火: 'magic_fire', 雷撃: 'magic_thunder', 星くず: 'magic_star' };
   function sheetStyle() { return root.SlashFX && W3.sheetBillboard ? root.SlashFX.style() : 'old'; }
   function sheetAt(key, x, y, z, flip) {

@@ -36,7 +36,7 @@
     const star0 = Math.min(D.MAX_STAR, Math.max(1, def.rarity || 1));   // 第18版: レア度の★で仲間になる（シエルは★3）
     for (let i = 0; i < traitSlots(star0); i++) traits.push({ id: randomTrait(rng, traits.map(t => t.id)), lv: 1 });
     const arts = {}; arts[D.CLASS_ART[def.cls]] = 0;     // 第10版: はじめは職業の術が「下級」
-    return { lv: 1, exp: 0, star: star0, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0 },
+    return { lv: 1, exp: 0, star: star0, trust: D.PERSONALITIES[def.pers].trust, traits, equip: { armor: 0, armorType: 'mail' },
       arts, artProgress: {}, techs: [], techLv: {}, artOver: {},   // 術（練度）・まだ覚えていない術の練度・技・第39版: 技のランクとレベル・術の進化の目盛り
       weapon: null, starter: false,                 // 第7版: 召喚したときは素手。はじめの1本はもらえる
       bonus: { str: 0, int: 0, vit: 0, agi: 0 }, injured: 0, activity: 'wander', work: null, joined: Date.now(),
@@ -137,6 +137,7 @@
   }
 
   function int(v, d) { const n = Math.floor(Number(v)); return Number.isFinite(n) ? n : d; }
+  function num2(v) { const n = Math.round(Number(v) * 100) / 100; return Number.isFinite(n) ? n : 0; }   // 第52版: 技の使った回数は小数も残す（伸びをゆっくりにしたため）
   function initialRel(a, b, rng) {
     const da = D.heroById[a], db = D.heroById[b];
     const base = (D.REL_COMPAT[da.pers] || {})[db.pers] || 0;
@@ -152,7 +153,12 @@
     return out;
   }
   /** その職業に合う武器の種類（はじめの1本に選べるもの） */
-  function fitTypes(cls) { return D.WEAPON_ORDER.filter(t => D.WEAPONS[t].classes.includes(cls)); }
+  function fitTypes(cls) { const a = D.WEAPON_ORDER.filter(t => D.WEAPONS[t].classes.includes(cls)); return a.filter(t => !NEW_WEAPONS.has(t)).concat(a.filter(t => NEW_WEAPONS.has(t))); }
+  const NEW_WEAPONS = new Set(['katana', 'spear', 'mace', 'knuckle', 'crossbow', 'tome']);   // 第52版で足した武器（はじめの1本や提案では、前からある種類を先に選ぶ）
+  /** 第52版: 防具の種類（なければ鎧） */
+  const armorType = (t) => (D.ARMORS[t] ? t : 'mail');
+  /** 第52版: その職業に向いている防具の種類 */
+  const armorFor = (cls) => D.ARMOR_ORDER.find(k => D.ARMORS[k].fits.includes(cls)) || 'mail';
 
   function sanitizeOwned(id, h, version) {
     const def = D.heroById[id];
@@ -171,7 +177,7 @@
     // 第39版: 技のランクとレベル・術の進化の目盛り
     out.techLv = {};
     const tl = (h.techLv && typeof h.techLv === 'object') ? h.techLv : {};
-    for (const t of out.techs) if (tl[t]) out.techLv[t] = { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, int(tl[t].r, 0))), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, int(tl[t].lv, 1))), xp: Math.max(0, int(tl[t].xp, 0)), over: Math.max(0, int(tl[t].over, 0)) };
+    for (const t of out.techs) if (tl[t]) out.techLv[t] = { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, int(tl[t].r, 0))), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, int(tl[t].lv, 1))), xp: Math.max(0, num2(tl[t].xp)), over: Math.max(0, num2(tl[t].over)) };
     out.artOver = {};
     const ao = (h.artOver && typeof h.artOver === 'object') ? h.artOver : {};
     for (const [k, v] of Object.entries(ao)) if (out.arts[k] != null) out.artOver[k] = Math.max(0, int(v, 0));
@@ -185,7 +191,7 @@
     if (version >= 2) {
       out.trust = clampTrust(int(h.trust, out.trust));
       const eq = (h.equip && typeof h.equip === 'object') ? h.equip : {};
-      out.equip = { armor: Math.max(0, Math.min(5, int(eq.armor, 0))) };
+      out.equip = { armor: Math.max(0, Math.min(5, int(eq.armor, 0))), armorType: armorType(eq.armorType) };
       const tr = Array.isArray(h.traits) ? h.traits.filter(t => t && D.TRAITS[t.id]) : [];
       const seen = new Set();
       const clean = [];
@@ -276,7 +282,7 @@
     out.items = (Array.isArray(s.items) ? s.items : []).map(it => {
       if (!it || !D.EQUIP_KINDS[it.kind]) return null;
       const uid = Math.max(1, int(it.uid, out.nextUid++));
-      if (it.kind === 'armor') { const t = int(it.tier, 0); return t >= 1 && t <= 5 ? { uid, kind: 'armor', tier: t } : null; }
+      if (it.kind === 'armor') { const t = int(it.tier, 0); return t >= 1 && t <= 5 ? { uid, kind: 'armor', tier: t, type: armorType(it.type) } : null; }
       const w = cleanWeapon(version < 7 ? { type: 'sword', tier: it.tier } : it);   // 第6版までの武器は剣として残す
       return w ? Object.assign({ uid, kind: 'weapon' }, w) : null;
     }).filter(Boolean).slice(0, 80);
@@ -797,15 +803,23 @@
         return Object.assign({ id: t }, D.TECHS[t], { r: L.r, rank: D.TECH_RANKS[L.r].key, lv: L.lv, max, top, p: max ? 1 : Math.min(1, L.xp / D.TECH_NEED(L.lv)), over: max && !top ? Math.min(1, L.over / D.TECH_OVER) : 0 });
       });
     },
+    /** 第52版: スキルの伸びの倍率（全体をゆっくりに。その術に使う能力の才能が S なら速い） */
+    skillGrowth(id, art) {
+      const tal = this.talents(id) || {};
+      return D.SKILL_GROWTH * D.SKILL_TALENT[tal[D.ART_STAT[art] || 'str'] || 0];
+    },
+    /** 第52版: その術の伸びが速いか（才能 S） */
+    skillGifted(id, art) { const tal = this.talents(id) || {}; return (tal[D.ART_STAT[art] || 'str'] || 0) >= 4; },
     /** 第39版: 技を使った回数を足す。Lv が上がったり、進化したりしたら返す */
     addTechUse(id, t, n) {
       const o = this.owned(id);
       if (!o || !D.TECHS[t] || !(o.techs || []).includes(t) || n <= 0) return null;
+      n = Math.round(n * this.skillGrowth(id, D.TECHS[t].art) * 100) / 100;
       if (!o.techLv) o.techLv = {};
       const L = E.techLevel(o, t);
       const from = { r: L.r, lv: L.lv };
       let { r, lv, xp, over } = L;
-      xp += n;
+      xp = Math.round((xp + n) * 100) / 100;
       while (lv < D.SKILL_MAX_LV && xp >= D.TECH_NEED(lv)) { xp -= D.TECH_NEED(lv); lv++; }
       if (lv >= D.SKILL_MAX_LV) { over += xp; xp = 0; }
       let evolved = false;
@@ -839,6 +853,7 @@
     addArtExp(id, art, n) {
       const h = this.owned(id);
       if (!h || !D.ARTS[art] || n <= 0) return null;
+      n = Math.max(1, Math.round(n * this.skillGrowth(id, art)));   // 第52版: ゆっくり伸びる（才能 S は速い）
       if (h.arts[art] == null) {
         h.artProgress[art] = (h.artProgress[art] || 0) + n;
         if (h.artProgress[art] < D.ART_LEARN) return null;
@@ -926,10 +941,13 @@
 
     // ---------- 装備（武器倉庫） ----------
     maxForgeTier() { return this.buildingLv('armory'); },
+    /** 第52版: 防具の名前（「鋼の重鎧」など）。it は倉庫の防具か { tier, type } */
+    armorName(it) { return it && it.tier ? `${D.EQUIP_TIERS[it.tier].name}の${D.ARMORS[armorType(it.type)].name}` : 'なし'; },
+    armorFor(id) { return armorFor(D.heroById[id].cls); },
     forgeCost(tier) { return D.EQUIP_TIERS[tier].cost; },
     forgePrice(tier) { const t = D.EQUIP_TIERS[tier]; return { gold: t.cost, ore: t.ore || 0, mana: t.mana || 0 }; },
-    /** 装備を作る。heroId があれば、その英雄にそのまま持たせる */
-    forge(kind, tier, heroId) {
+    /** 装備を作る。heroId があれば、その英雄にそのまま持たせる。type は防具の種類（第52版） */
+    forge(kind, tier, heroId, type) {
       const s = this.state;
       if (!D.EQUIP_KINDS[kind] || !D.EQUIP_TIERS[tier]) return { ok: false, reason: 'bad' };
       if (tier > this.maxForgeTier()) return { ok: false, reason: 'armory' };
@@ -939,6 +957,7 @@
       if (l) return { ok: false, reason: l, cost, price };
       this.pay(price);
       const item = { uid: s.nextUid++, kind, tier };
+      if (kind === 'armor') item.type = armorType(type);
       s.items.push(item);
       if (heroId) this.equip(heroId, item.uid);
       this.save();
@@ -958,8 +977,9 @@
         h.starter = true;
       } else {
         const cur = h.equip[item.kind];
-        if (cur) s.items.push({ uid: s.nextUid++, kind: item.kind, tier: cur });
+        if (cur) s.items.push({ uid: s.nextUid++, kind: item.kind, tier: cur, type: armorType(h.equip.armorType) });
         h.equip[item.kind] = item.tier;
+        h.equip.armorType = armorType(item.type);
       }
       this.save();
       return true;
@@ -973,7 +993,7 @@
         h.weapon = null;
       } else {
         if (!h.equip[kind]) return false;
-        this.state.items.push({ uid: this.state.nextUid++, kind, tier: h.equip[kind] });
+        this.state.items.push({ uid: this.state.nextUid++, kind, tier: h.equip[kind], type: armorType(h.equip.armorType) });
         h.equip[kind] = 0;
       }
       this.save();
@@ -1032,7 +1052,7 @@
           p.data.type = h.weapon && this.weaponFits(heroId) ? h.weapon.type : (this.fitTypes(heroId)[0] || 'sword');
           p.data.tier = Math.min(this.maxForgeTier(), Math.max(1, wTier + 1));
           p.data.cost = this.weaponPrice(p.data.tier).gold;
-        } else { p.data.tier = Math.min(this.maxForgeTier(), h.equip.armor + 1); p.data.cost = this.forgeCost(p.data.tier); }
+        } else { p.data.tier = Math.min(this.maxForgeTier(), h.equip.armor + 1); p.data.cost = this.forgeCost(p.data.tier); p.data.type = h.equip.armor ? armorType(h.equip.armorType) : armorFor(def.cls); }
       }
       s.proposals.push(p);
       this.save();
@@ -1047,7 +1067,7 @@
         what = p.data.key === 'stance' ? `作戦「${opt ? opt.name : ''}」` : `作戦「${D.TACTICS[p.data.key].label}: ${opt ? opt.name : ''}」`;
       }
       if (p.kind === 'potion') what = `${D.POTIONS[p.data.potion].name}づくり`;
-      if (p.kind === 'forge') what = p.data.equip === 'weapon' && p.data.type ? `${D.WEAPON_TIERS[p.data.tier].name}の${D.WEAPONS[p.data.type].name}の新調` : `${D.EQUIP_TIERS[p.data.tier].name}の${D.EQUIP_KINDS[p.data.equip].name}の新調`;
+      if (p.kind === 'forge') what = p.data.equip === 'weapon' && p.data.type ? `${D.WEAPON_TIERS[p.data.tier].name}の${D.WEAPONS[p.data.type].name}の新調` : `${D.EQUIP_TIERS[p.data.tier].name}の${D.ARMORS[armorType(p.data.type)].name}の新調`;
       return `${n}が${what}を提案しています`;
     },
     answerProposal(pid, accept) {
@@ -1080,7 +1100,7 @@
       if (p.kind === 'feast') for (const id of Object.keys(s.heroes)) s.heroes[id].trust = clampTrust(s.heroes[id].trust + 2);
       if (p.kind === 'potion') { if (this.potionTotal() < this.potionCap()) s.potions[p.data.potion]++; }
       if (p.kind === 'forge') {
-        const item = p.data.equip === 'weapon' ? { uid: s.nextUid++, kind: 'weapon', type: p.data.type || 'sword', tier: p.data.tier } : { uid: s.nextUid++, kind: p.data.equip, tier: p.data.tier };
+        const item = p.data.equip === 'weapon' ? { uid: s.nextUid++, kind: 'weapon', type: p.data.type || 'sword', tier: p.data.tier } : { uid: s.nextUid++, kind: p.data.equip, tier: p.data.tier, type: armorType(p.data.type) };
         s.items.push(item); this.equip(p.heroId, item.uid);
       }
       const d = D.PROPOSALS[p.kind].trust;
@@ -1324,7 +1344,7 @@
       const shards = this.farewellShards(id);
       s.shards += shards;
       // 送り出す英雄の装備は倉庫に戻る
-      if (h.equip.armor) s.items.push({ uid: s.nextUid++, kind: 'armor', tier: h.equip.armor });
+      if (h.equip.armor) s.items.push({ uid: s.nextUid++, kind: 'armor', tier: h.equip.armor, type: armorType(h.equip.armorType) });
       if (h.weapon) s.items.push(Object.assign({ uid: s.nextUid++, kind: 'weapon' }, h.weapon));
       this.removeHero(id);
       s.stats.farewells++;
@@ -1601,8 +1621,11 @@
         add('agi', Math.min(3, (st.acts || 0) / 15));
         if (Object.keys(g).length) growth[id] = g;
         // 術: 使った武器の術の練度がたまる
-        const up = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), (st.hits || 0) * 3 + (win ? 20 : 6));
+        const wArt = E.artOfWeapon(this.owned(id).weapon), artGain = (st.hits || 0) * 3 + (win ? 20 : 6);
+        const up = this.addArtExp(id, wArt, artGain);
         if (up) artUps.push(Object.assign({ id }, up));
+        // 第52版: 近くで戦う職業は、殴る・蹴るで体術の練度も少したまる（前は素手のときだけで、武器を持つと「修行中」のまま止まっていた）
+        if (wArt !== 'fist' && !D.MAGIC_CLASSES.includes(D.heroById[id].cls) && D.heroById[id].cls !== 'archer') { const fu = this.addArtExp(id, 'fist', artGain * D.ART_SIDE); if (fu) artUps.push(Object.assign({ id }, fu)); }
         // 第39版: 使った技のレベル
         for (const [t, n] of Object.entries(st.techUse || {})) { const tu = this.addTechUse(id, t, n); if (tu) techUps.push(Object.assign({}, tu, { id, tech: tu.id })); }   // 第49版: 技の id で英雄の id を上書きしていた（結果の画面が出ず、塔から出られなかった）
       }
@@ -1677,6 +1700,8 @@
           // 第39版: 訓練所での修行でも、武器の術の練度がたまる（Lv10 からは進化の目盛りに）
           const au = this.addArtExp(id, E.artOfWeapon(this.owned(id).weapon), Math.round(trainExp * 0.25));
           if (au && !au.lvUp) artUps.push(Object.assign({ id, training: true }, au));
+          // 第52版: 訓練所では体術の稽古もする
+          if (E.artOfWeapon(this.owned(id).weapon) !== 'fist') { const fu = this.addArtExp(id, 'fist', Math.round(trainExp * 0.25 * D.ART_SIDE)); if (fu && !fu.lvUp) artUps.push(Object.assign({ id, training: true }, fu)); }
           if (up > 0) levelUps.push({ id, from: before, to: this.owned(id).lv, training: true });
         }
       }

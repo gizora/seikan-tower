@@ -888,3 +888,60 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .story-done { color: #ffe9c4; font-style: italic; }
 .result-story { text-align: center; margin: 6px 4px; font-size: 13px; line-height: 1.6; }
 .tz small.tz-ch { display: block; font-size: 10px; color: var(--gold); opacity: .85; font-weight: 600; }
+
+/* ===== 第52版: 塔の中のログをシステムウインドウに（任務と英雄の異常だけ） ===== */
+.x-sys { position: absolute; left: 10px; right: 10px; bottom: calc(10px + var(--safe-b)); z-index: 6; padding: 15px 14px 8px; border-radius: 3px; pointer-events: none;
+  border: 1px solid var(--sw-silver-2);
+  background: radial-gradient(120% 90% at 50% 0%, rgba(150, 190, 235, .09), transparent 60%), linear-gradient(180deg, rgba(22, 25, 34, .8), rgba(9, 10, 15, .88));
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 0 3px rgba(12, 14, 20, .55), 0 0 0 4px var(--sw-silver-3), 0 10px 30px rgba(0, 0, 0, .5), inset 0 0 0 3px rgba(0, 0, 0, .25), inset 0 0 30px rgba(0, 0, 0, .45);
+  backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); animation: sw-open .32s cubic-bezier(.2, .8, .2, 1); }
+.x-sys[hidden] { display: none; }
+.x-sys .sw-c { width: 26px; height: 26px; }
+.x-sys .sw-c.tl { left: -4px; top: -4px; } .x-sys .sw-c.tr { right: -4px; top: -4px; } .x-sys .sw-c.bl { left: -4px; bottom: -4px; } .x-sys .sw-c.br { right: -4px; bottom: -4px; }
+.x-sys .sw-frame::before { left: 26px; right: 26px; }
+.x-sys .sw-frame::after { left: 26px; right: 26px; }
+.x-sys-head { position: absolute; left: 50%; top: -9px; transform: translateX(-50%); z-index: 3; padding: 0 12px; font: 700 10px/16px var(--sw-serif); letter-spacing: .42em; text-indent: .42em; color: var(--sw-ice);
+  background: #0b0d14; border: 1px solid var(--sw-silver-2); text-shadow: 0 0 6px var(--sw-ice-glow); box-shadow: 0 0 10px rgba(140, 190, 240, .15); }
+.x-sys .x-log { position: static; height: auto; margin: 0; padding: 0; background: none; border: 0; display: grid; gap: 2px; font: 12px/1.55 var(--sw-serif); letter-spacing: .04em; }
+.x-sys .x-log li { position: relative; padding-left: 15px; color: #c9d3e3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px #000; animation: sys-in .45s ease; }
+.x-sys .x-log li:not(:last-child) { opacity: .7; }
+.x-sys .x-log li:last-child { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }   /* いちばん新しい知らせは2行まで */
+.x-sys .x-log li::before { content: ""; position: absolute; left: 3px; top: .62em; width: 5px; height: 5px; transform: rotate(45deg); background: var(--sw-ice); box-shadow: 0 0 6px var(--sw-ice-glow); }
+.x-sys .x-log .n-mission, .x-sys .x-log .n-clue { color: #e4f2ff; font-weight: 700; }
+.x-sys .x-log .n-story { color: #ffe9c4; font-style: italic; } .x-sys .x-log .n-story::before { background: #ffd890; box-shadow: 0 0 6px rgba(255, 210, 140, .5); }
+.x-sys .x-log .n-down { color: #ff9aa8; font-weight: 800; } .x-sys .x-log .n-down::before { background: #ff5a72; box-shadow: 0 0 8px rgba(255, 90, 114, .8); }
+.x-sys .x-log .n-fear { color: #d4b8ff; } .x-sys .x-log .n-fear::before { background: #b48aff; }
+.x-sys .x-log .n-bleed { color: #ffa0ae; } .x-sys .x-log .n-bleed::before { background: #ff6a80; }
+.x-sys .x-log .n-cold { color: #b8e6ff; } .x-sys .x-log .n-cold::before { background: #8ad4ff; }
+.x-sys .x-log .n-hunger { color: #ffd0a0; } .x-sys .x-log .n-hunger::before { background: #ffb060; }
+.x-sys .x-log .n-sense { color: #ffe0a0; font-weight: 800; } .x-sys .x-log .n-sense::before { background: #ffc850; box-shadow: 0 0 8px rgba(255, 200, 80, .8); }
+.x-sys .x-log li.alert:last-child { animation: sys-in .45s ease, sys-alert 1.2s ease 2; }
+@keyframes sys-in { from { opacity: 0; transform: translateX(-6px); filter: brightness(1.8); } }
+@keyframes sys-alert { 50% { text-shadow: 0 0 10px rgba(255, 120, 140, .9), 0 1px 2px #000; } }
+.x-list { bottom: calc(112px + var(--safe-b)); }
+.x-proposal.sense { border-color: #ffc850; box-shadow: 0 0 18px rgba(255, 200, 80, .4); }
+.x-proposal.sense span { font-weight: 700; }
+@media (orientation: landscape) {
+  .x-sys { left: calc(214px + var(--safe-l)); right: auto; width: min(560px, calc(100vw - 290px)); }
+  .x-list { bottom: calc(14px + var(--safe-b)); }
+  .x-cam { bottom: calc(14px + var(--safe-b)); }
+}
+
+/* ===== 第52版: 防具の種類・武器と防具の一覧・才能 S ===== */
+.atypes .aicon { font-size: 18px; line-height: 1; }
+.wlist { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 6px; }
+.wl-item { display: grid; grid-template-columns: 60px 1fr; gap: 10px; align-items: center; padding: 6px 8px; border: 1px solid var(--sw-silver-3); border-radius: 3px; background: rgba(255, 255, 255, .03); }
+.wl-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 3px; background: radial-gradient(circle at 50% 40%, rgba(160, 200, 240, .14), rgba(0, 0, 0, .3)); }
+.wl-icon img.wicon { width: 56px; height: 56px; }
+.aicon-big { font-size: 32px; }
+.wl-name { font-family: var(--sw-serif); font-size: 15px; letter-spacing: .1em; color: #f2f6fb; }
+.wl-art { margin-left: 8px; padding: 1px 6px; border: 1px solid var(--sw-silver-2); border-radius: 2px; font-size: 11px; color: var(--sw-ice); }
+.wl-own { margin-left: 6px; font-size: 11px; color: #ffe08a; }
+.wl-note { margin: 2px 0; font-size: 12px; color: #d4dcea; }
+.wl-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 11px; color: var(--muted); }
+.wl-tiers { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 10px; }
+.wl-tier { display: inline-flex; align-items: center; gap: 2px; padding: 3px 8px; border: 1px solid var(--sw-silver-3); border-radius: 3px; font-size: 12px; }
+.wl-tier b { margin-left: 4px; color: #e4f2ff; }
+.wl-tier small { margin-left: 4px; color: var(--muted); font-size: 10px; }
+.sk-gift { margin-left: 6px; padding: 0 5px; border-radius: 2px; font: italic 800 10px/1.6 var(--sw-serif, serif); color: #fff; background: linear-gradient(135deg, #ff6a8a, #b44cff 45%, #4cc9ff); }
+.atypes { grid-template-columns: repeat(4, 1fr); }

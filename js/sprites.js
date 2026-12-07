@@ -465,7 +465,7 @@
   // 第51版: なめらかな動き（待機・歩き・攻撃 8 コマずつ。Blender作業用/06_星喚の塔の英雄/scripts/export_anim.py）。
   //   剣をこぶしで握り、剣の上に手（指）を重ねる。剣は背中のさやに収める（歩くときは剣ごと、構えているときは空のさや）
   const ANIM_POSE = /^(idle|walk|atk)_[0-9]$/;
-  const animOk = (def, w) => !!(def && def.art && HART[def.art] && HART[def.art].anim && w && w.type === 'sword');
+  const animOk = (def, w) => !!(def && def.art && HART[def.art] && HART[def.art].anim && w && (w.type === 'sword' || w.type === 'katana'));   // 第52版: 刀も剣と同じ握り方
   const SHEATH = { dark: '#1a1226', grip: '#4d3321', gold: '#e0b040', sc: '#5c3829', scHi: '#805438' };
   /** 背中のさや（体の後ろに描く。先に描いてから体を上に重ねる）。mode: sheathed = 剣が入っている / empty = 空 */
   function drawSheath(ctx, g, mode) {
@@ -536,7 +536,11 @@
       ctx.drawImage(imgs[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
     };
     switch (w.type) {
-      case 'sword': case 'greatsword': case 'axe': put(w.type, g.x, g.y, g.a); break;
+      case 'sword': case 'greatsword': case 'axe': case 'katana': case 'mace': put(w.type, g.x, g.y, g.a); break;
+      case 'spear': put('spear', g.x, g.y, g.staffA); break;                                   // 第52版: 槍は杖と同じ持ち方
+      case 'knuckle': put('knuckle', g.bx, g.by, 0); put('knuckle', g.x, g.y, 0); break;         // 籠手は両手
+      case 'tome': put('tome', g.x + 1, g.y - 4, 0); break;
+      case 'crossbow': put('crossbow', g.x + 1, g.y - 1, 0); break;
       case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); break;
       case 'shield': put('shieldBody', g.bx + 3, g.by - 3, 0); put('sword', g.x, g.y, g.a); break;
       case 'staff': case 'fork': put(w.type, g.x, g.y, g.staffA); break;
@@ -755,6 +759,11 @@
         cache[k] = c.toDataURL();
       }
       return cache[k];
+    },
+    /** 第52版: 防具のアイコン（Blender で作った胴の絵。素材で色が変わる）。絵がまだなら絵文字 */
+    armorImg(type, tier, cls) {
+      const u = this.weaponIconUrl('armor_' + (type || 'mail'), Math.max(1, tier || 1), 2);
+      return u ? `<img class="px wicon aimg ${cls || ''}" src="${u}" alt="" width="32" height="32">` : `<span class="wicon" aria-hidden="true">${(D.ARMORS[type] || D.ARMORS.mail).icon}</span>`;
     },
     weaponImg(w, cls) {
       if (!w) return '<span class="wicon none" aria-hidden="true">✊</span>';

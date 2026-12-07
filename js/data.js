@@ -56,6 +56,7 @@
     first:   { name: '先制',   vals: [300, 600, 900],    desc: '戦いの始まりに素早く動ける（+{v}）' },
     undying: { name: '不屈',   vals: [0.4, 0.7, 1.0],    desc: '1回の戦闘で1度だけ、倒れるはずの攻撃を HP 1 で耐える（{p}%）' },
     counter: { name: '反撃',   vals: [0.15, 0.30, 0.45], desc: '攻撃を受けたとき {p}% の確率で反撃する' },
+    sense:   { name: '気配察知', vals: [0.5, 0.75, 1.0],  desc: 'とても強い敵の気配に気づき、マスターに撤退を勧めることがある（{p}%）' },   // 第52版
   };
   const MAX_TRAIT_LV = 3;
 
@@ -513,6 +514,7 @@
   // 戦闘中の提案
   const BATTLE_PROPOSALS = {
     retreat: { name: '撤退',               desc: '残りの英雄を連れて撤退する' },
+    sense:   { name: '撤退',               desc: 'とても強い敵の気配。戦わずに引き返す' },   // 第52版: 気配察知
     defend:  { name: '作戦「守り重視」',   desc: '作戦を守り重視に変える' },
     focus:   { name: 'ボスへの集中攻撃',   desc: '全員でボスを狙う' },
   };
@@ -647,9 +649,31 @@
     staff:      { name: '杖',     classes: ['mage', 'priest'],       mod: {} },
     wand:       { name: 'ワンド', classes: ['mage', 'priest'],       mod: { spd: 1.04, atk: 0.97 } },
     orb:        { name: '宝玉',   classes: ['mage'],                 mod: { atk: 1.04, spd: 0.97 } },
+    // 第52版: 新しい武器
+    katana:     { name: '刀',     classes: ['swordsman', 'thief'],   mod: { atk: 1.02, spd: 1.02, crit: 0.04 } },
+    spear:      { name: '槍',     classes: ['warrior', 'swordsman'], mod: { atk: 1.04, spd: 0.97, reach: 0.6 } },
+    mace:       { name: '鎚矛',   classes: ['priest', 'warrior'],    mod: { atk: 1.03, def: 1.05, spd: 0.96 } },
+    knuckle:    { name: '籠手',   classes: ['thief', 'warrior'],     mod: { atk: 0.95, spd: 1.08 } },
+    crossbow:   { name: '弩',     classes: ['archer'],               mod: { atk: 1.12, spd: 0.9 } },
+    tome:       { name: '聖典',   classes: ['priest', 'mage'],       mod: { atk: 0.96, heal: 1.12 } },
     fork:       { name: '農具のフォーク', classes: ['warrior'], mod: {}, special: true },
   };
-  const WEAPON_ORDER = ['sword', 'greatsword', 'axe', 'shield', 'daggers', 'bow', 'staff', 'wand', 'orb'];
+  const WEAPON_ORDER = ['sword', 'greatsword', 'katana', 'axe', 'spear', 'shield', 'mace', 'daggers', 'knuckle', 'bow', 'crossbow', 'staff', 'wand', 'orb', 'tome'];
+  // 第52版: 武器のくせの説明（武器一覧に出す）
+  const WEAPON_NOTES = {
+    sword: '癖がなく扱いやすい', greatsword: '重く強い一撃。少し遅い', katana: '鋭い切れ味で会心が出やすい', axe: '力まかせの重い刃',
+    spear: '長い柄で少し離れた敵にも届く', shield: '盾で身を守りながら戦う', mace: '聖なる鎚。神聖術を磨ける。守りも固い', daggers: '二本の短剣で素早く斬る',
+    knuckle: '拳で殴る。体術を磨ける。とても速い', bow: '遠くから射る', crossbow: '重い矢で強く射る。装填が遅い', staff: '魔力を込めた杖',
+    wand: '軽くて速い魔法の短杖', orb: '強い魔力を秘めた宝玉', tome: '祈りの書。神聖術を磨け、回復が強くなる', fork: '農具。思い出の品',
+  };
+  // 第52版: 防具の種類（素材は EQUIP_TIERS。種類で効き方が変わる）。fits: 向いている職業（だれでも着られる）
+  const ARMORS = {
+    mail:    { name: '鎧',     icon: '🛡️', mod: {},                                   fits: ['warrior', 'swordsman'], note: '守りと体力をバランスよく上げる' },
+    plate:   { name: '重鎧',   icon: '🪖', mod: { def: 1.4, hp: 1.25, spd: 0.94 },     fits: ['warrior'],              note: 'とても硬いが、動きが遅くなる' },
+    leather: { name: '革鎧',   icon: '🧥', mod: { def: 0.7, hp: 0.8, spd: 1.04, evade: 0.03 }, fits: ['thief', 'archer', 'swordsman'], note: '軽くて動きやすく、攻撃をよけやすい' },
+    robe:    { name: 'ローブ', icon: '🧙', mod: { def: 0.45, hp: 0.6, cd: 0.92, heal: 1.08 }, fits: ['mage', 'priest'], note: '守りは薄いが、技を早く使え、回復も強くなる' },
+  };
+  const ARMOR_ORDER = ['mail', 'plate', 'leather', 'robe'];
   // 素材（0 = 木。1〜5 は防具と同じ段階）
   const WEAPON_TIERS = [
     { name: '木',       rank: 'F', atk: 0,    gold: 0,    wood: 20 },
@@ -693,8 +717,10 @@
   const ARTS = {
     sword:  { name: '剣術' }, axe: { name: '斧術' }, shield: { name: '盾術' }, dagger: { name: '短剣術' },
     bow: { name: '弓術' }, magic: { name: '魔術' }, holy: { name: '神聖術' }, fist: { name: '体術' },
+    spear: { name: '槍術' },   // 第52版
   };
-  const WEAPON_ART = { sword: 'sword', greatsword: 'sword', axe: 'axe', fork: 'axe', shield: 'shield', daggers: 'dagger', bow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic' };
+  const WEAPON_ART = { sword: 'sword', greatsword: 'sword', axe: 'axe', fork: 'axe', shield: 'shield', daggers: 'dagger', bow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic',
+    katana: 'sword', spear: 'spear', mace: 'holy', knuckle: 'fist', crossbow: 'bow', tome: 'holy' };   // 第52版: 鎚矛と聖典で神聖術、籠手で体術を磨ける
   const CLASS_ART = { warrior: 'shield', swordsman: 'sword', thief: 'dagger', archer: 'bow', mage: 'magic', priest: 'holy' };
   const ART_RANKS = [
     { name: '下級', exp: 0,    mult: 1.0 },
@@ -718,7 +744,13 @@
   const TECH_LV_MULT = 0.03;                           // 技: Lv が 1 上がるごとに威力 +3%
   const TECH_NEED = (lv) => 2 + lv;                    // 技: 次の Lv までに使う回数
   const TECH_OVER = 25;                                // 技: Lv10 のあと、これだけ使うと進化
-  const SKILL_AWAKEN = { art: 0.35, tech: 0.25 };      // 極限の戦い（HP3割以下・ボス）で Lv10 のスキルが覚醒する確率
+  const SKILL_AWAKEN = { art: 0.2, tech: 0.14 };       // 極限の戦い（HP3割以下・ボス）で Lv10 のスキルが覚醒する確率（第52版: 0.35/0.25 から下げた）
+  // 第52版: スキル（術・技）の伸びをゆっくりに（長く遊べるように）。SKILL_GROWTH が全体の速さ、
+  //   SKILL_TALENT はその術に使う能力の才能（— C B A S）ごとの倍率。才能 S（凄まじい才能）の英雄だけは速く伸びる
+  const SKILL_GROWTH = 0.35;
+  const SKILL_TALENT = [0.6, 0.8, 1, 1.4, 2.6];
+  const ART_STAT = { sword: 'str', axe: 'str', shield: 'vit', spear: 'str', fist: 'str', dagger: 'agi', bow: 'agi', magic: 'int', holy: 'int' };
+  const ART_SIDE = 0.25;                               // 第52版: 近くで戦う英雄は、殴る・蹴るで体術の練度も少したまる（武器の術の 25%。訓練所でも）
   // 技（戦いの中で閃いて覚える。極限ほど閃きやすい）。art: その術の武器を持っていると使える
   const TECHS = {
     kagenui:  { name: '影縫い',   art: 'sword',  type: 'single', mult: 2.7, cd: 4, sure: true, desc: '影から踏み込む、必ず当たる重い一撃', signature: true },
@@ -735,6 +767,10 @@
     iyashi:   { name: '癒しの光', art: 'holy',   type: 'heal_all', mult: 1.2, cd: 5, desc: '仲間みんなの傷を癒す' },
     seiken:   { name: '聖なる槌', art: 'holy',   type: 'single', mult: 2.0, cd: 4, desc: '光の槌を振り下ろす' },
     sutemi:   { name: '捨て身',   art: 'fist',   type: 'single', mult: 2.0, cd: 4, desc: '身を投げ出して殴る' },
+    // 第52版: 新しい術の技
+    renda:    { name: '連打',     art: 'fist',   type: 'multi',  mult: 0.7, hits: 4, cd: 3, desc: '拳を何度も叩きこむ' },
+    tsuranuki: { name: '貫き',    art: 'spear',  type: 'single', mult: 2.4, cd: 3, desc: '槍で深く突き通す' },
+    senpu:    { name: '旋風槍',   art: 'spear',  type: 'aoe',    mult: 1.3, cd: 4, desc: '槍を振り回し、まわりをなぎ払う' },
   };
   const MAX_TECHS = 4;
   // 閃きやすさ（1回の戦いで、1人1つまで）
@@ -849,9 +885,9 @@
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
     DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
-    WEAPONS, WEAPON_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
+    WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
-    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
+    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,

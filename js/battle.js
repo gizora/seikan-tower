@@ -69,6 +69,9 @@
     const tr = owned.traits || [];
     const eq = owned.equip || {};
     const at = D.EQUIP_TIERS[eq.armor || 0];
+    // 第52版: 防具の種類（鎧・重鎧・革鎧・ローブ）で、素材の強さの効き方が変わる
+    const am0 = (eq.armor && D.ARMORS[eq.armorType || 'mail']) ? D.ARMORS[eq.armorType || 'mail'].mod : {};
+    const aHp = at ? at.hp * (am0.hp || 1) : 0, aDef = at ? at.def * (am0.def || 1) : 0;
     // 武器: 合う武器なら強く技も使える。合わない武器は弱め・技なし。素手はもっと弱い（体術の技だけ）
     const wp = owned.weapon && D.WEAPONS[owned.weapon.type] ? owned.weapon : null;
     const fit = !!wp && D.WEAPONS[wp.type].classes.includes(def.cls);
@@ -84,14 +87,15 @@
     const aw = owned.awakened ? D.AWAKEN.mult : { hp: 1, atk: 1, def: 1, spd: 1 };
     const ap = owned.awakened ? (D.AWAKEN.pers[def.pers] || {}) : {};
     return {
-      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + (at ? at.hp : 0)) * aw.hp * (1 + (ap.hp || 0))),
+      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + aHp) * aw.hp * (1 + (ap.hp || 0))),
       atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am * aw.atk * (1 + (ap.atk || 0))),
-      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + (at ? at.def : 0)) * (wm.def || 1) * aw.def * (1 + (ap.def || 0))),
+      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + aDef) * (wm.def || 1) * aw.def * (1 + (ap.def || 0))),
       // 速さ: 敏捷が高いほど速い（レベルと★で伸びた敏捷も効く。伸び方はゆるやか）
-      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * aw.spd),
-      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0),
-      evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)),
-      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)),
+      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * (am0.spd || 1) * aw.spd),
+      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0) + (fit ? (wm.crit || 0) : 0),
+      evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)) + (am0.evade || 0),
+      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)) * (am0.cd || 1),
+      healMul: (fit ? (wm.heal || 1) : 1) * (am0.heal || 1), reach: fit ? (wm.reach || 0) : 0,   // 第52版: 聖典・ローブは回復が強く、槍は少し遠くまで届く
       armed: !!wp, fit, attrs: A, art, artRank: rank, artLv: artL ? artL.lv : 0, artTop: artL ? artL.top : true, awakened: !!owned.awakened,
     };
   }
@@ -629,9 +633,9 @@
         evade: st.evade, cdMul: st.cdMul,
         // 第16版: 滅びの生命体への通りやすさ（覚醒と S ランクの武器で上がる）
         abyssPow: (st.awakened ? D.ABYSS.awakenPierce : 1) * (p.owned.weapon && p.owned.weapon.tier >= 6 ? D.ABYSS.sPierce : 1),
-        armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen') + st.critAdd, range: RANGE[p.def.cls],
+        armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen') + st.critAdd, range: RANGE[p.def.cls] + (st.reach || 0),
         maxHp: st.hp, hp: st.hp, atk: st.atk, def: st.def, spd: st.spd, star: p.owned.star || p.def.rarity,
-        trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: 1 + traitVal(tr, 'mend'), drain: traitVal(tr, 'drain'),
+        trust: p.owned.trust == null ? 50 : p.owned.trust, traits: tr, healMul: (1 + traitVal(tr, 'mend')) * (st.healMul || 1), sense: traitVal(tr, 'sense'), drain: traitVal(tr, 'drain'),
         undying: traitVal(tr, 'undying'), undyingUsed: false, counter: traitVal(tr, 'counter'),
         tacOverride: p.tactic || null, x: pos.x, y: pos.y, stats: { dmg: 0, heal: 0, taken: 0, kills: 0, slack: 0, acts: 0, hits: 0 },
         hungry: !!opts.hungry, artLv: st.artLv, artTop: st.artTop, techUse: {}, awoke: {},
@@ -745,7 +749,7 @@
       this.note(`${this.label}に入った。任務「${m.name}: ${D.missionDesc(kind, this.mission.names)}」`, 'mission');
       if (this.story) this.note('📖 ' + this.story.brief, 'story');
     } else {
-      this.note(`${this.label}に入った。任務はまだわからない。手掛かりを探そう`, 'sys');
+      this.note(`${this.label}に入った。任務はまだわからない。手掛かりを探そう`, 'mission');
       if (this.scout >= 3 && this.clues.length) this.note(`見張り塔の偵察で、手掛かりの場所が${this.clues.length}つわかっている`, 'sys');
     }
     if (opts.hungry) this.note(D.STATUS.hunger.msg.replace('{n}', '英雄たち'), 'hunger');
@@ -827,7 +831,7 @@
       const o = live.slice().sort((p, q) => this.dist(p, c) - this.dist(q, c))[0];
       this.raidN++;
       this.raid = { o, at: this.nextRaidAt, units: [], started: false, n: this.raidN };
-      this.note(`魔物の群れが「${o.name}」の拠点へ向かっている（${RAID_WARN}秒後）`, 'warn');
+      this.note(`魔物の群れが「${o.name}」の拠点へ向かっている（${RAID_WARN}秒後）`, 'mission');
       this.emit({ type: 'raidWarn', id: o.id, name: o.name, in: RAID_WARN });
       return;
     }
@@ -846,7 +850,7 @@
       }
       this.emit({ type: 'spawn', ids });
       this.emit({ type: 'raid', id: r.o.id, name: r.o.name });
-      this.note(`「${r.o.name}」の拠点に魔物が押し寄せてきた`, 'warn');
+      this.note(`「${r.o.name}」の拠点に魔物が押し寄せてきた`, 'mission');
       return;
     }
     if (!r.started) return;
@@ -1175,6 +1179,30 @@
     this.emit({ type: 'proposal', proposal: this.proposal });
     return this.proposal;
   };
+  /** 第52版: 気配察知の英雄が、とても強い敵（ひとりでパーティー全員ぶんより強い）の気配に気づくと、マスターに撤退を勧める（1回の戦いで1度まで） */
+  const SENSE_THREAT = 1.8, SENSE_RANGE = 11;
+  P.threatOf = function (e) {
+    const pp = this.aliveHeroes().reduce((a, h) => a + h.maxHp * h.atk, 0);
+    return pp > 0 ? e.maxHp * e.atk / pp : 0;
+  };
+  P.checkSense = function () {
+    if (this.proposed.sense || this.state !== 'running') return;
+    const seers = this.aliveHeroes().filter(h => h.sense > 0);
+    if (!seers.length) return;
+    for (const e of this.aliveEnemies()) {
+      if (e.sensed) continue;
+      const h = seers.find(q => this.dist(q, e) < SENSE_RANGE);
+      if (!h || this.threatOf(e) < SENSE_THREAT) continue;
+      if (this.proposal) return;                       // ほかの提案に答えるのを待つ
+      e.sensed = true;
+      if (this.rng() >= h.sense) continue;
+      this.proposed.sense = true;
+      this.proposal = { kind: 'sense', unit: h.id, heroId: h.heroId, enemy: e.name, expires: this.time + 15 };
+      this.note(`${h.name}が「${e.name}」の強い気配に気づいた。撤退を勧めている`, 'sense', h);
+      this.emit({ type: 'proposal', proposal: this.proposal });
+      return;
+    }
+  };
   P.answerProposal = function (accept) {
     const p = this.proposal;
     if (!p || this.state !== 'running') return { ok: false };
@@ -1184,7 +1212,7 @@
     u.trust = Math.max(0, Math.min(100, u.trust + d));
     this.trustDelta[u.heroId] = (this.trustDelta[u.heroId] || 0) + d;
     if (!accept) return { ok: true, accepted: false, kind: p.kind };
-    if (p.kind === 'retreat') { this.finish(false, 'retreat'); return { ok: true, accepted: true, kind: p.kind, ended: true }; }
+    if (p.kind === 'retreat' || p.kind === 'sense') { if (this.region) this.returnHome(); else this.finish(false, 'retreat'); return { ok: true, accepted: true, kind: p.kind, ended: true }; }
     if (p.kind === 'defend') this.tactics.stance = 'defend';
     if (p.kind === 'focus') { const boss = this.aliveEnemies().find(e => e.boss); if (boss) for (const h of this.aliveHeroes()) h.order = { type: 'target', arg: boss.id, until: this.time + 15 }; }
     return { ok: true, accepted: true, kind: p.kind };
@@ -1245,7 +1273,7 @@
       if (done && this.target && m.kind === 'elite') this.note(`「${this.target.name}」を倒した`, 'mission');
     }
     else if (m.kind === 'survive' && !m.surviveStarted && this.time > (m.revealed && !this.daily ? 25 : 150)) {   // 第49版: はじめから任務がわかる階は、少し進んだら大群が来る
-      m.surviveStarted = true; this.surviveSpawnT = 4; this.note('魔物の大群が近づいてくる……', 'warn'); }
+      m.surviveStarted = true; this.surviveSpawnT = 4; this.note('魔物の大群が近づいてくる……', 'mission'); }
     else if (m.kind === 'survive' && m.surviveStarted) {
       m.surviveLeft -= dt;
       this.surviveSpawnT -= dt;
@@ -1262,7 +1290,7 @@
             e.target = near; ids.push(e.id);
           }
           this.emit({ type: 'spawn', ids });
-          this.note('魔物が押し寄せてきた', 'warn');
+          this.note('魔物が押し寄せてきた', 'mission');
         }
       }
       done = m.surviveLeft <= 0;
@@ -1327,7 +1355,7 @@
       if (h || this.time > 240) {
         d.started = true; d.spawnT = 2;
         if (!this.mission.revealed && h) this.revealMission(h, `「${o.name}」を見つけた`);
-        this.note(this.fort && this.fort.castle ? `魔物の群れが南の門に押し寄せてくる。${o.name}を${DEFEND_TIME}秒守りぬけ` : this.fort ? `魔物の群れが「${o.name}」の城壁に押し寄せてくる。${DEFEND_TIME}秒守りぬけ` : `魔物の群れが「${o.name}」をねらって押し寄せてくる。${DEFEND_TIME}秒守りぬけ`, 'warn');
+        this.note(this.fort && this.fort.castle ? `魔物の群れが南の門に押し寄せてくる。${o.name}を${DEFEND_TIME}秒守りぬけ` : this.fort ? `魔物の群れが「${o.name}」の城壁に押し寄せてくる。${DEFEND_TIME}秒守りぬけ` : `魔物の群れが「${o.name}」をねらって押し寄せてくる。${DEFEND_TIME}秒守りぬけ`, 'mission');
         this.emit({ type: 'raid', id: o.id, name: o.name });
       }
       return false;
@@ -1353,7 +1381,7 @@
       const ids = [];
       for (let i = 0; i < n; i++) { const spot = spots[i % spots.length]; const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], spot.x, spot.y, host); e.home = null; e.raid = o; host.units.push(e); ids.push(e.id); }
       this.emit({ type: 'spawn', ids });
-      this.note(F && F.castle ? `魔物の群れが南の門に押し寄せてきた（第${d.wave}波）` : spots.length > 1 ? `魔物が二方向から「${o.name}」に押し寄せてきた（第${d.wave}波）` : `魔物が「${o.name}」に押し寄せてきた（第${d.wave}波）`, 'warn');
+      this.note(F && F.castle ? `魔物の群れが南の門に押し寄せてきた（第${d.wave}波）` : spots.length > 1 ? `魔物が二方向から「${o.name}」に押し寄せてきた（第${d.wave}波）` : `魔物が「${o.name}」に押し寄せてきた（第${d.wave}波）`, 'mission');
     }
     if (d.left <= 0) {
       d.done = true;
@@ -1372,7 +1400,7 @@
       if (sp.done || sp.kind !== 'altar') continue;
       const heroes = this.aliveHeroes();
       const near = heroes.filter(h => this.dist(h, sp) < 1.9);
-      if (!sp.woke && heroes.some(h => this.dist(h, sp) < 7)) { sp.woke = true; sp.spawnT = 1.5; this.note(`${this.mission.names.what || D.MISSION_NAMES.what}が魔物を呼び寄せている`, 'warn'); }
+      if (!sp.woke && heroes.some(h => this.dist(h, sp) < 7)) { sp.woke = true; sp.spawnT = 1.5; this.note(`${this.mission.names.what || D.MISSION_NAMES.what}が魔物を呼び寄せている`, 'mission'); }
       if (sp.woke) {
         sp.spawnT -= dt;
         if (sp.spawnT <= 0) {
@@ -1409,6 +1437,7 @@
     this.time += dt;
     if (this.cmdCharge < this.cmdCost) this.cmdCharge = Math.min(this.cmdCost, this.cmdCharge + dt / 1.5);
     if (this.proposal && this.time > this.proposal.expires) { this.emit({ type: 'proposalExpired', proposal: this.proposal }); this.proposal = null; }
+    if (Math.floor(this.time * 2) !== Math.floor((this.time - dt) * 2)) this.checkSense();   // 第52版: 0.5 秒ごと
     const units = this.heroes.concat(this.enemies);
     for (const u of units) {
       if (!u.alive) continue;
@@ -1444,7 +1473,7 @@
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
     } else if (this.mission.exitOpen && this.time - (this.mission.exitAt || this.time) > 60) { this.note('英雄たちは別の道を見つけ、出口から外へ出た', 'mission'); this.finish(true); }   // 第49版: 出口にたどり着けないときの安全装置 else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
-    else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'warn'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
+    else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'mission'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;
