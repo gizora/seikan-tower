@@ -688,7 +688,6 @@
       ${note ? `<p class="note">${note}</p>` : ''}
       <h3 class="sub">能力値</h3>
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b></span>`).join('')}</div>
-      <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}</p>
       <h3 class="sub">保有スキル</h3>
       ${skillListHTML(id)}
       <div class="modal-actions"><button type="button" class="btn" data-action="hero-more" data-id="${id}">くわしく<small>武器・特性・昇級など</small></button></div>
@@ -728,7 +727,6 @@
         <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ gold: prop.data.cost || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
-      <p class="muted small center">HP ${num(st.hp)}・攻撃 ${num(st.atk)}・防御 ${num(st.def)}・速さ ${num(st.spd)}・回避 ${Math.round(st.evade * 100)}%</p>
       <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).filter(a => a.rank >= 0).map(a => `<span class="chip-s art">${esc(a.name)} Lv${a.lv}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)} ${t.rank}${t.lv}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
       <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${rankTag(o.weapon)}${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
       <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
@@ -1010,7 +1008,7 @@
         else if (e.type === 'skillAwaken') this.banner('✦ ' + e.name + ' 覚醒');
         else if (e.type === 'raidWarn') this.banner('⚠ 襲撃の予告');
         else if (e.type === 'raid') this.banner('⚔ 防衛');
-        else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : '拠点を奪われた', !e.ok);
+        else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : this.ex && this.ex.region ? '拠点を奪われた' : '守りきれなかった', !e.ok);
         else if (e.type === 'outpost') this.banner('🔥 拠点');
         else if (e.type === 'end') this.onEnd(e);
       }
@@ -1020,7 +1018,7 @@
     onEnd(e) {
       if (this.ending) return;
       this.ending = true; this.endAt = Date.now();
-      try { this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅', !e.win); this.updateList(); } catch (err) { console.warn('end', err); }
+      try { this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : e.reason === 'lost' ? '防衛失敗' : '全滅', !e.win); this.updateList(); } catch (err) { console.warn('end', err); }
       const x = this.ex;
       setTimeout(() => {
         if (this.ex !== x) return;
@@ -1063,6 +1061,7 @@
       const md = D.MISSIONS[m.kind];
       let text = m.revealed ? `${md.name}: ${D.missionDesc(m.kind, m.names)}` : `任務: ？？？（手掛かり ${m.clues}/${x.clueNeed || D.CLUE_NEED}）`;
       if (m.revealed && (m.kind === 'rescue' || m.kind === 'purify')) text += `（${m.progress}/${x.spots.length}）`;
+      if (m.revealed && m.kind === 'defend' && x.defense && x.defense.started && !x.defense.done) text = `🛡 「${x.defense.o.name}」を守れ あと${Math.max(0, Math.ceil(x.defense.left))}秒・${x.fort && x.fort.castle ? '体力' : x.fort ? '砦' : '耐久'} ${Math.max(0, Math.ceil(x.defense.o.hp))}/${x.defense.o.maxHp}${x.fort && x.fort.castle ? `・門 ${x.fort.sides[0].broken ? '破られた' : Math.ceil(x.fort.sides[0].hp) + '/' + x.fort.sides[0].maxHp}` : x.fort ? `・城壁 ${x.fort.sides.filter(sd => !sd.broken).length}/4` : ''}`;   // 第50版: 城は城主の体力と門の耐久   // 第50版: 城壁の残り
       if (m.revealed && m.kind === 'hunt') text += `（${m.progress}/${x.camps.length}）`;
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
@@ -1240,7 +1239,7 @@
       const lost = reward.fallen.length ? `<ul class="ups lost">${reward.fallen.map(f => `<li>${SP.faceImg(f.id, 'mono')}<span>${esc(f.name)}<b>${f.cause === 'betrayal' ? esc(f.by) + 'に殺された' : '戦死'}</b></span></li>`).join('')}</ul>` : '';
       const slackers = e.heroStats.filter(h => h.slack > 0).map(h => `${nameOf(h.heroId)} ${h.slack}回`);
       const md = D.MISSIONS[e.mission.kind];
-      const title = e.reason === 'return' ? '帰還' : win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : '全滅';
+      const title = e.reason === 'return' ? '帰還' : win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : e.reason === 'lost' ? '防衛失敗' : '全滅';
       const rg = e.region || null;
       openModal(`
         <p class="result-title ${win ? 'win' : 'lose'}" id="modal-title">${title}</p>
@@ -1298,27 +1297,22 @@
   // ---------- 待機室の時間（現実の時間で進む） ----------
   function awayModal(sum) {
     if (!sum || sum.ticks < 3) return false;
-    // 第49版: 英雄ひとりずつ、何をして過ごしたかを出す（前は訓練で伸びた英雄しか出なかった）
-    const ACT_NAME = { train: '訓練', social: '広場でおしゃべり', rest: '宿舎で休む', wander: '散歩', injured: 'けがの手当て', hungry: '空腹で訓練にならず' };
-    const actName = (k) => k.startsWith('work:') ? (D.BUILDINGS[k.slice(5)] ? D.BUILDINGS[k.slice(5)].name : '物資づくり') + 'で働く' : ACT_NAME[k] || k;
-    const mins = (n) => n >= 60 ? Math.floor(n / 60) + '時間' + (n % 60 ? (n % 60) + '分' : '') : n + '分';
-    const rows = Game.ownedList().map(id => {
-      const acts = Object.entries((sum.acts || {})[id] || {}).sort((a, b) => b[1] - a[1]);
-      const g = sum.gains[id];
-      const doing = acts.length ? acts.slice(0, 3).map(([k, n]) => `${actName(k)} ${mins(n)}`).join('・') : '留守のあとに来た';
-      const extra = g ? Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + ' +' + pct(v) + '%').join('・') : sum.noTalent[id] ? '訓練したが才能がなく伸びなかった' : '';
-      return `<li>${faceHTML(id)}<span>${esc(nameOf(id))}<small class="away-do">${esc(doing)}</small>${extra ? `<b>${esc(extra)}</b>` : ''}</span></li>`;
-    }).join('');
+    // 第50版: 留守のあいだに出すのは、英雄ごとの能力値（筋力・知能・体力・敏捷）と、訓練で伸びた分だけ
+    const row = (id) => {
+      const at = Game.attrs(id), b = Game.owned(id).bonus || {}, g = sum.gains[id] || {};
+      const cells = D.STAT_KEYS.map(k => {
+        const up = g[k] ? at[k] * g[k] / (1 + (b[k] || 0)) : 0;                // 伸びた分（今の値から逆算）
+        const t = up >= 1 ? Math.round(up) : Math.round(up * 10) / 10;
+        return `<span class="${t > 0 ? 'up' : ''}">${D.STAT_NAMES[k]}<b>${Math.round(at[k])}</b>${t > 0 ? `<i>+${t}</i>` : ''}</span>`;
+      }).join('');
+      return `<li>${faceHTML(id)}<span>${esc(nameOf(id))}<span class="away-stats">${cells}</span></span></li>`;
+    };
+    const rows = Game.ownedList().map(row).join('');
     const h = Math.floor(sum.ticks / 60), m = sum.ticks % 60;
     openModal(`
       <h2 id="modal-title">留守のあいだに</h2>
-      <p class="muted">${h ? h + '時間' : ''}${m}分のあいだ、英雄たちは自分で過ごしていた</p>
-      ${rows ? `<h3>英雄たちの過ごし方</h3><ul class="ups list away-list">${rows}</ul>` : ''}
-      ${sum.quarrels ? `<p class="note">喧嘩が ${sum.quarrels} 件起きている。仲裁しよう</p>` : ''}
-      ${sum.proposals ? `<p class="note">提案が ${sum.proposals} 件ある（広場）</p>` : ''}
-      ${sum.healed.length ? `<p class="muted">${esc(sum.healed.filter(id => Game.owned(id)).map(nameOf).join('・'))}のけがが治った</p>` : ''}
-      ${Object.keys(sum.res || {}).length ? `<h3>物資</h3><p class="rewards">${D.RES_KEYS.filter(k => sum.res[k] && Math.abs(sum.res[k]) >= 1).map(k => `${D.RESOURCES[k].icon}${sum.res[k] > 0 ? '+' : ''}${num(Math.round(sum.res[k]))}`).join('　')}</p>` : ''}
-      ${sum.hungry ? '<p class="note">食料が尽きて、英雄たちが空腹になった。畑を大きくするか、食料を手に入れよう</p>' : ''}
+      <p class="muted">${h ? h + '時間' : ''}${m}分</p>
+      ${rows ? `<ul class="ups list away-list">${rows}</ul>` : ''}
       ${close}`);
     return true;
   }
@@ -1372,7 +1366,7 @@
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="reset">最初からやり直す</button></div>
       <details class="credits muted"><summary>クレジット</summary>
         <p>VFX: KanaWorks_AI (@KanaWorks_AI)<br>— 拠点のかがり火の炎（KanaWorks SAKUGA VFX）<br><a href="https://github.com/kanaworksai-hue/kanaworks-sakuga-vfx" target="_blank" rel="noopener">github.com/kanaworksai-hue/kanaworks-sakuga-vfx</a></p>
-        <p>拠点の部品: Graveyard Kit by Kenney（kenney.nl・CC0）<br>敵のモデル: Quaternius（CC0）<br>斬撃・魔法のエフェクト: vfx.lab で作成<br>three.js・pixelfx（MIT）</p>
+        <p>拠点の部品: Graveyard Kit by Kenney（kenney.nl・CC0）<br>防衛の砦の石垣の質感: 使用ツール: トーン・マテリアルガチャ（MIYADAIKU）<br>防衛の城（7階）の形と色: 使用ツール: 背景ガチャ（oyasumi-gamedev.com）<br>敵のモデル: Quaternius（CC0）<br>斬撃・魔法のエフェクト: vfx.lab で作成<br>three.js・pixelfx（MIT）</p>
       </details>`,
     { onClose: () => {
       if (S().seenIntro) return;

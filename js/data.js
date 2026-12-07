@@ -789,6 +789,7 @@
     purify:  { name: '浄化', desc: '{what}を3つ清めよ（そばで祈る）' },
     elite:   { name: '精鋭の討伐', desc: '「{name}」を倒せ' },
     thief:   { name: '奪還', desc: '{item}を持って逃げる「{name}」を捕まえろ' },
+    defend:  { name: '防衛', desc: '{ward}の城壁と砦を、魔物の群れから守りぬけ（75秒）' },
     region:  { name: '大地図の探索', desc: '霧を晴らし、魔物の巣を潰し、物資を持ち帰れ（時間になったら帰る）' },
   };
   // 第6版: 任務の手掛かり。調べた手掛かりの点数が CLUE_NEED に届くと、任務が判明する
@@ -811,15 +812,17 @@
     rescue:  ['縄の切れはしが落ちている。だれかが連れて行かれた', '「仲間が捕まった。助けて」と書いてある', '捕まった仲間を助けに来て、力尽きたらしい'],
     purify:  ['黒いしみが床に広がっている。呪いの出どころがある', '「穢れを清めよ。祈れば消える」と書いてある', '呪いに当てられて倒れたらしい'],
     elite:   ['ひときわ大きな足跡がある。手強いやつがいる', '「あいつにだけは近づくな」と書いてある', '一撃で倒されたらしい。強い魔物の仕業だ'],
+    defend:  ['城壁に、魔物の爪あとがいくつもある', '「門を閉じろ。砦が落ちたら終わりだ」と書いてある', '城壁の上で、最後まで戦っていたらしい'],
     thief:   ['小さな足跡が、あちこちへ走り回っている', '「大事なものを盗まれた。取り返して」と書いてある', '盗っ人を追いかけて倒れたらしい'],
   };
   // 第49版: 任務の説明の {item} {who} {what} {name} を埋める（名前がないときのふつうの言い方）
-  const MISSION_NAMES = { item: '遺物', who: '取り残された生存者', what: '呪いの祭壇', name: '手強い魔物' };
+  const MISSION_NAMES = { item: '遺物', who: '取り残された生存者', what: '呪いの祭壇', name: '手強い魔物', ward: '見張りの砦' };
   function missionDesc(kind, names) {
     const m = MISSIONS[kind];
     if (!m) return '';
     const n = Object.assign({}, MISSION_NAMES, names || {});
-    return m.desc.replace(/{(item|who|what|name)}/g, (_, k) => n[k]);
+    if (kind === 'defend' && n.castle) return `${n.ward}の中へ転送される。南の門から押し寄せる魔物の群れから、${n.lord || '城主'}を守りぬけ（75秒）`;   // 第50版: 城の防衛
+    return m.desc.replace(/\{(item|who|what|name|ward)\}/g, (_, k) => n[k]);
   }
   const STORY_API = (typeof module !== 'undefined' && module.exports) ? require('./story.js') : root.GameStory;
   const NPCS = [

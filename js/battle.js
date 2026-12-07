@@ -2,6 +2,7 @@
 (function (root) {
   'use strict';
   const D = (typeof module !== 'undefined' && module.exports) ? require('./data.js') : root.GameData;
+  const CASTLES = (typeof module !== 'undefined' && module.exports) ? require('./castles.js') : (root.GameCastles || {});
 
   // ---------- 能力 ----------
   const STANCE = {
@@ -232,6 +233,22 @@
     return map;
   }
 
+  /** 第50版: 防衛の城の地図（js/castles.js。背景ガチャの城を Blender で軽くし、2m を 1 マスにしたもの） */
+  function makeCastleMap(c, fi, seed) {
+    const rng = mulberry(seed * 7919 + fi * 104729 + 29);
+    const { w, h } = c;
+    const tiles = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) tiles[y * w + x] = c.grid[y][x] === '#' ? T.WALL : T.FLOOR;
+    const map = { w, h, tiles, zone: Math.floor(fi / D.FLOORS_PER_ZONE), castle: c.key };
+    map.start = { x: c.heroes[0], y: c.heroes[1] };
+    map.exit = { x: c.heroes[0], y: c.heroes[1] };          // 守りぬいたら、転送されてきた場所から帰る
+    map.dist = bfs(map, map.start.x, map.start.y);
+    map.far = 0;
+    for (let i = 0; i < w * h; i++) if (map.dist[i] > map.far) map.far = map.dist[i];
+    map.rng = rng;
+    return map;
+  }
+
   // ---------- 第34版: 区域の大地図（同じ seed なら毎回同じ地図。探索した場所は保存して次も使う） ----------
   /**
    * 3×3 のエリア（区域の地名）を、曲がりくねった通路でつなぐ。左上がスタート、右下がいちばん奥（ボスの部屋の予定地）
@@ -372,13 +389,85 @@
     return cand.length ? cand[Math.floor(rng() * cand.length)] : null;
   }
 
+  /** 第50版: 砦を建てる場所（まわり 5 マスを広場にできる・ほかの物から gap 以上離れている） */
+  function pickFortSpot(map, others, gap) {
+    const { w, h, tiles, dist, far, rng } = map;
+    const cand = [];
+    const m = FORT_R + 3;
+    for (let y = m; y < h - m; y++) for (let x = m; x < w - m; x++) {
+      const i = y * w + x;
+      if (tiles[i] !== T.FLOOR || dist[i] < 0) continue;
+      const r = dist[i] / far;
+      if (r < 0.3 || r > 0.78) continue;
+      if (others.some(o => Math.abs(o.x - x) + Math.abs(o.y - y) < gap)) continue;
+      cand.push({ x, y });
+    }
+    return cand.length ? cand[Math.floor(rng() * cand.length)] : null;
+  }
+  /** 第50版: 砦。まわりを切り開き、半径 5 の四角い城壁を建てる。各面の真ん中が門で、その両わきに見張り塔。四隅は大きな塔（崩れない）。中に天守。
+   *  mask: 魔物が通れないマス / solid: 英雄も通れないマス（四隅の塔・天守） / top: 英雄が上に立つマス（1 城壁・2 見張り塔。門は地面の高さ） */
+  const FORT_R = 5;
+  const KEEP_MUL = 1.15, WALL_MUL = 0.5;
+  const LORD_MUL = 0.5, GATE_MUL = 0.6;     // 第50版: 城主の体力・南の門の耐久（拠点の耐久に対する倍率）
+  /** 第50版: 城の南の門。門の通り道は、門が破られるまで魔物だけ通れない。inside は城の中（門を閉じたまま城主から歩いて行けるマス） */
+  function buildCastleGate(map, c, o, hp) {
+    const { w, h } = map;
+    const mask = new Uint8Array(w * h), solid = new Uint8Array(w * h), top = new Uint8Array(w * h), inside = new Uint8Array(w * h);
+    // 門の通り道のうち、両わきが壁になっている（門楼の中の）マスだけを閉じる。門の前の地面は、ふつうに歩ける
+    const xs = c.gate.map(g => g[0]), x0 = Math.min(...xs), x1 = Math.max(...xs);
+    const wall = (x, y) => x < 0 || x >= w || !passable(map.tiles[y * w + x]);
+    let tiles = c.gate.filter(([x, y]) => wall(x0 - 1, y) && wall(x1 + 1, y)).map(([x, y]) => ({ x, y, gate: true }));
+    if (!tiles.length) tiles = c.gate.map(([x, y]) => ({ x, y, gate: true }));
+    for (const q of tiles) mask[q.y * w + q.x] = 1;
+    const q = [o.y * w + o.x]; inside[q[0]] = 1;
+    for (let i = 0; i < q.length; i++) {
+      const p = q[i], x = p % w, y = (p / w) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, np = ny * w + nx;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || inside[np] || mask[np] || !passable(map.tiles[np])) continue;
+        inside[np] = 1; q.push(np);
+      }
+    }
+    const front = tiles.reduce((m, t) => (t.y > m.y ? t : m), tiles[0]);
+    const side = { id: 's', name: '南の門', nx: 0, ny: 1, tiles, gate: front, hp, maxHp: hp, broken: false };
+    return { castle: true, cx: o.x, cy: o.y, R: 0, sides: [side], corners: [], keep: { x: o.x, y: o.y }, mask, solid, top, inside, breached: false,
+      enemyAt: { x: c.enemy[0], y: c.enemy[1] }, gateAt: front };
+  }   // 砦の耐久・城壁 1 面の耐久（拠点の耐久に対する倍率）
+  function buildFort(map, cx, cy, wallHp) {
+    const { w, h, tiles } = map;
+    const R = FORT_R, CR = R * Math.SQRT2 + 1.6;      // 切り開く広さ（四隅の塔の外も歩ける）
+    for (let y = cy - R - 3; y <= cy + R + 3; y++) for (let x = cx - R - 3; x <= cx + R + 3; x++) {
+      if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+      if (Math.hypot(x - cx, y - cy) <= CR || Math.max(Math.abs(x - cx), Math.abs(y - cy)) <= R + 2) tiles[y * w + x] = T.FLOOR;
+    }
+    map.dist = bfs(map, map.start.x, map.start.y);
+    const mask = new Uint8Array(w * h), top = new Uint8Array(w * h), solid = new Uint8Array(w * h);
+    const DIRS = [{ id: 'n', name: '北', nx: 0, ny: -1 }, { id: 'e', name: '東', nx: 1, ny: 0 }, { id: 's', name: '南', nx: 0, ny: 1 }, { id: 'w', name: '西', nx: -1, ny: 0 }];
+    const sides = DIRS.map(dd => {
+      const tl = [];
+      for (let k = -(R - 1); k <= R - 1; k++) {
+        const x = cx + (dd.nx ? dd.nx * R : k), y = cy + (dd.ny ? dd.ny * R : k);
+        tl.push({ x, y, gate: k === 0, tower: Math.abs(k) === 1 });
+        mask[y * w + x] = 1; top[y * w + x] = k === 0 ? 0 : Math.abs(k) === 1 ? 2 : 1;
+      }
+      return { id: dd.id, name: dd.name, nx: dd.nx, ny: dd.ny, tiles: tl, gate: tl.find(t => t.gate), hp: wallHp, maxHp: wallHp, broken: false };
+    });
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => ({ x: cx + sx * R, y: cy + sy * R }));
+    for (const c of corners) { mask[c.y * w + c.x] = 1; solid[c.y * w + c.x] = 1; }
+    const keep = { x: cx, y: cy - 2 };                      // 天守（かがり火の奥）
+    mask[keep.y * w + keep.x] = 1; solid[keep.y * w + keep.x] = 1;
+    return { cx, cy, R, sides, corners, keep, mask, solid, top, breached: false };
+  }
+
   // ---------- 経路 ----------
-  function findPath(map, sx, sy, tx, ty) {
+  /** block: 第50版 城壁のマス（魔物だけ通れない。英雄は壁の上を歩ける） */
+  function findPath(map, sx, sy, tx, ty, block) {
     const { w, h, tiles } = map;
     sx = Math.round(sx); sy = Math.round(sy); tx = Math.round(tx); ty = Math.round(ty);
     if (sx === tx && sy === ty) return [];
     if (tx < 0 || ty < 0 || tx >= w || ty >= h) return null;
-    if (w * h > 2500) return findPathBig(map, sx, sy, tx, ty);
+    if (w * h > 2500) return findPathBig(map, sx, sy, tx, ty, block);
+    const ok = block ? (p) => passable(tiles[p]) && !block[p] : (p) => passable(tiles[p]);
     const start = sy * w + sx, goal = ty * w + tx;
     const came = new Int32Array(w * h).fill(-1);
     const g = new Float32Array(w * h).fill(Infinity);
@@ -402,8 +491,8 @@
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const np = ny * w + nx;
-        if (!passable(tiles[np]) && np !== goal) continue;
-        if (dx && dy && (!passable(tiles[y * w + nx]) || !passable(tiles[ny * w + x]))) continue;   // 角を斜めに抜けない
+        if (!ok(np) && np !== goal) continue;
+        if (dx && dy && (!ok(y * w + nx) || !ok(ny * w + x))) continue;   // 角を斜めに抜けない
         const cost = g[p] + (dx && dy ? 1.41 : 1);
         if (cost < g[np]) { g[np] = cost; came[np] = p; f[np] = cost + H(np); if (!inOpen[np]) { open.push(np); inOpen[np] = 1; } }
       }
@@ -415,8 +504,9 @@
   }
 
   /** 第34版: 大地図用（二分ヒープで速く。遠くまで探せる） */
-  function findPathBig(map, sx, sy, tx, ty) {
+  function findPathBig(map, sx, sy, tx, ty, block) {
     const { w, h, tiles } = map;
+    const ok = block ? (p) => passable(tiles[p]) && !block[p] : (p) => passable(tiles[p]);
     const N = w * h, start = sy * w + sx, goal = ty * w + tx;
     const came = new Int32Array(N).fill(-1), g = new Float32Array(N).fill(Infinity), closed = new Uint8Array(N);
     const heap = [], hf = [];
@@ -436,8 +526,8 @@
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const np = ny * w + nx;
-        if (closed[np] || (!passable(tiles[np]) && np !== goal)) continue;
-        if (dx && dy && (!passable(tiles[y * w + nx]) || !passable(tiles[ny * w + x]))) continue;
+        if (closed[np] || (!ok(np) && np !== goal)) continue;
+        if (dx && dy && (!ok(y * w + nx) || !ok(ny * w + x))) continue;
         const cost = g[p] + (dx && dy ? 1.41 : 1);
         if (cost < g[np]) { g[np] = cost; came[np] = p; push(np, cost + H(np)); }
       }
@@ -509,8 +599,13 @@
     // 第34版: 区域の大地図（opts.region = { key, zone, seed, explored, cleared, taken }）
     this.region = opts.region || null;
     this.timeLimit = opts.timeLimit || 0;          // 第40版: 塔の階・曜日のダンジョンは時間制限なし（大地図だけ、時間になったら帰還）
-    const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : makeMap(opts.floorIndex, opts.seed || 1);
+    // 第50版: 物語で城が決まっている防衛の階は、城の中へ転送される（城の地図を使う）
+    const story0 = (!opts.floor && !opts.trial && !this.region && !opts.mission && D.floorStory) ? D.floorStory(opts.floorIndex) : null;
+    const castle = opts.castle ? CASTLES[opts.castle] : story0 && story0.kind === 'defend' && story0.names.castle ? CASTLES[story0.names.castle] : null;
+    this.castle = castle || null;
+    const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : castle ? makeCastleMap(castle, opts.floorIndex, opts.seed || 1) : makeMap(opts.floorIndex, opts.seed || 1);
     this.explored = new Uint8Array(map.w * map.h);
+    if (castle) this.explored.fill(1);                // 城の中は、はじめから全部見えている
     if (this.region && this.region.explored && this.region.explored.length === this.explored.length) this.explored.set(this.region.explored);
     this.areaName = null;
     // 任務
@@ -518,7 +613,7 @@
     // 第49版: 塔の階の任務は物語で決まっている（昇級の試練・曜日のダンジョン・大地図は今までどおり）
     this.story = (!opts.floor && !opts.trial && !this.region && !opts.mission && D.floorStory) ? D.floorStory(opts.floorIndex) : null;
     const kinds = ['hunt', 'relic', 'escort', 'explore', 'survive'];
-    let kind = opts.mission || (this.story ? this.story.kind : null) || (boss ? 'boss' : kinds[Math.floor(map.rng() * kinds.length)]);
+    let kind = castle ? 'defend' : opts.mission || (this.story ? this.story.kind : null) || (boss ? 'boss' : kinds[Math.floor(map.rng() * kinds.length)]);
     if (this.story && (kind === 'boss') !== boss) kind = boss ? 'boss' : 'hunt';
     this.mission = { kind, revealed: false, clues: 0, done: false, progress: 0, goal: (kind === 'relic' || kind === 'rescue' || kind === 'purify') ? 3 : 1, exitOpen: false, exitFound: kind !== 'explore', surviveLeft: 90, surviveStarted: false,
       names: Object.assign({}, this.story ? this.story.names : {}) };
@@ -549,7 +644,7 @@
     const placed = [map.start];
     const waves = this.floor.waves.slice();
     const normalWaves = waves.filter(wv => !wv.some(k => D.ENEMIES[k].boss));
-    const campCount = this.region ? 0 : opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
+    const campCount = this.region || castle ? 0 : opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
     this.camps = [];
     if (this.region) this.placeRegionCamps(placed);
     for (let c = 0; c < campCount; c++) {
@@ -566,10 +661,10 @@
     placed.push(npcSpot);
     const npcDef = D.NPCS[Math.floor(map.rng() * D.NPCS.length)];
     this.npc = { name: kind === 'escort' ? (this.mission.names.who || D.MISSION_NAMES.who) : npcDef.name, kind: kind === 'escort' ? 'npc' : npcDef.kind, x: npcSpot.x, y: npcSpot.y, met: false, following: false, spd: 90 };
-    if (this.daily) this.npc.hidden = true;
+    if (this.daily || castle) this.npc.hidden = true;
     // 手掛かり（NPC・石碑のほかに、足跡・書き置き・亡骸・壁画が散らばっている）
     this.clues = [];
-    if (!this.daily) {
+    if (!this.daily && !castle) {
       if (kind !== 'escort') this.clues.push({ id: 0, kind: this.npc.kind === 'stele' ? 'stele' : 'npc', x: npcSpot.x, y: npcSpot.y, found: false, seen: false, npc: true });
       const minor = ['tracks', 'note', 'corpse', 'mural'];
       for (let c = 0; c < 3; c++) {
@@ -585,6 +680,29 @@
     // 第49版: 救出（捕まっている人）・浄化（呪いの祭壇）
     this.spots = [];
     if (kind === 'rescue' || kind === 'purify') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.spots.push({ id: r, kind: kind === 'rescue' ? 'captive' : 'altar', x: sp.x, y: sp.y, done: false, prog: 0, spawnT: 5 + r * 2, woke: false }); } }
+    // 第50版: 防衛（75 秒守る）。守るのは城壁に囲まれた砦。まわりを広場に切り開き、四方の城壁（真ん中に門・四隅に塔）を建てる
+    this.defense = null;
+    this.fort = null;
+    if (kind === 'defend' && castle) {
+      const lv = this.floor.lv;
+      const mult = this.enemyMult * (this.abyss ? D.ABYSS.atk : 1);
+      const o = { id: 900, name: this.mission.names.lord || '城主', x: castle.lord[0], y: castle.lord[1], lv, fence: 0, tower: 0, trap: 0, lost: false, lord: true };
+      o.maxHp = o.hp = Math.round(FORT.hp(lv, 1) * LORD_MUL * mult);
+      this.outposts = [o];
+      this.defense = { o, started: false, left: DEFEND_TIME, spawnT: 0, wave: 0, done: false, castle: true };
+      this.fort = buildCastleGate(map, castle, o, Math.round(FORT.hp(lv, 1) * GATE_MUL * mult));
+    } else if (kind === 'defend') {
+      const sp = pickFortSpot(map, placed.concat([map.exit]), 2 * FORT_R + 3) || pickFortSpot(map, placed.concat([map.exit]), 2 * FORT_R) || pickFortSpot(map, [map.start, map.exit], 2 * FORT_R) || placeAt(map, 0.35, 0.8, placed, 6) || this.freeNear(map.start.x + 4, map.start.y + 4);
+      placed.push(sp);
+      const lv = this.floor.lv;
+      const mult = this.enemyMult * (this.abyss ? D.ABYSS.atk : 1);
+      const o = { id: 900, name: this.mission.names.ward || D.MISSION_NAMES.ward, x: sp.x, y: sp.y, lv, fence: 0, tower: 0, trap: 0, lost: false, keep: true };
+      o.maxHp = o.hp = Math.round(FORT.hp(lv, 1) * KEEP_MUL * mult);
+      this.outposts = [o];
+      this.defense = { o, started: false, left: DEFEND_TIME, spawnT: 0, wave: 0, done: false };
+      this.fort = buildFort(map, sp.x, sp.y, Math.round(FORT.hp(lv, 1) * WALL_MUL * mult));
+      this.moveOutOfFort(placed);
+    }
     // 第49版: 精鋭（とても強い 1 体）・盗っ人（宝を持って逃げ回る）
     this.target = null;
     if (kind === 'elite' || kind === 'thief') {
@@ -619,7 +737,7 @@
     this.lastCombat = -99;
     // 第49版: 判明に要る手掛かりの点数（下の階ほど少なく、1〜10階ははじめからわかる）。置いた手掛かりの点数より多くはしない
     const cluePts = this.clues.reduce((a, c) => a + D.CLUES[c.kind].pts, 0);
-    this.clueNeed = (this.daily || this.region) ? 0 : opts.trial || !D.clueNeedAt ? D.CLUE_NEED : Math.min(D.clueNeedAt(opts.floorIndex), Math.max(1, cluePts));
+    this.clueNeed = (this.daily || this.region || castle) ? 0 : opts.trial || !D.clueNeedAt ? D.CLUE_NEED : Math.min(D.clueNeedAt(opts.floorIndex), Math.max(1, cluePts));
     if (this.daily || !this.clueNeed) {
       this.mission.revealed = true;
       this.mission.clues = this.clueNeed;
@@ -748,14 +866,17 @@
   };
   /** 拠点から歩いて 10〜15 マスの場所（群れが現れるところ） */
   P.raidSpot = function (o) {
+    // 第50版: 城のときは、南の端（城の外の庭）から来る
+    if (this.fort && this.fort.castle) { const a = this.fort.enemyAt; return this.freeNear(Math.round(a.x + (this.rng() - 0.5) * 8), Math.round(a.y - this.rng() * 3)); }
     const { w, h, tiles } = this.map;
     const d = new Int16Array(w * h).fill(-1);
     const q = [o.y * w + o.x]; d[q[0]] = 0;
     const cand = [];
     for (let i = 0; i < q.length; i++) {
       const p = q[i], x = p % w, y = (p / w) | 0;
-      if (d[p] >= 10 && d[p] <= 15 && !this.heroes.some(hh => hh.alive && Math.abs(hh.x - x) + Math.abs(hh.y - y) < 6)) cand.push({ x, y });
-      if (d[p] >= 15) continue;
+      const lo = this.fort ? FORT_R + 8 : 10, hi = lo + 5;          // 第50版: 砦のときは城壁の外から
+      if (d[p] >= lo && d[p] <= hi && !this.heroes.some(hh => hh.alive && Math.abs(hh.x - x) + Math.abs(hh.y - y) < 6) && !(this.fort && this.inFort({ x, y }, FORT_R + 1))) cand.push({ x, y });
+      if (d[p] >= hi) continue;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, np = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || d[np] >= 0 || !passable(tiles[np])) continue; d[np] = d[p] + 1; q.push(np); }
     }
     return cand.length ? cand[Math.floor(this.rng() * cand.length)] : this.freeNear(o.x + 6, o.y);
@@ -1115,6 +1236,7 @@
     else if (m.kind === 'relic') done = this.relics.filter(r => r.taken).length >= 3;
     else if (m.kind === 'escort') done = this.npc.following && this.dist(this.npc, this.map.exit) < 2.5;
     else if (m.kind === 'explore') done = m.exitFound;
+    else if (m.kind === 'defend') { const r = this.updateDefense(dt); if (r === 'lost') { this.finish(false, 'lost'); return; } done = r === true; }
     else if (m.kind === 'rescue') done = this.spots.length > 0 && this.spots.every(sp => sp.done);
     else if (m.kind === 'purify') { this.updateAltars(dt); done = this.spots.length > 0 && this.spots.every(sp => sp.done); }
     else if (m.kind === 'elite' || m.kind === 'thief') {
@@ -1153,6 +1275,95 @@
     }
   };
 
+  /** 第50版: 砦の中や城壁の上にかかってしまった巣・NPC・手掛かりを、外へ移す */
+  P.moveOutOfFort = function (placed) {
+    const R = FORT_R + 1, map = this.map;
+    const away = () => { const others = placed.concat([{ x: this.fort.cx, y: this.fort.cy }]); for (const gap of [5, 3, 1]) { const sp = placeAt(map, 0.12, 1, others, gap); if (sp && !this.inFort(sp, R)) return sp; } return null; };
+    for (const c of this.camps) if (this.inFort(c, R)) { const sp = away(); if (!sp) continue; placed.push(sp); for (const u of c.units) { u.x = sp.x; u.y = sp.y; u.home = { x: sp.x, y: sp.y }; } c.x = sp.x; c.y = sp.y; }
+    if (this.npc && this.inFort(this.npc, R)) { const sp = away(); if (sp) { placed.push(sp); for (const c of this.clues) if (c.npc) { c.x = sp.x; c.y = sp.y; } this.npc.x = sp.x; this.npc.y = sp.y; } }
+    for (const c of this.clues) if (!c.npc && this.inFort(c, R)) { const sp = away(); if (sp) { placed.push(sp); c.x = sp.x; c.y = sp.y; } }
+  };
+  /** 第50版: 砦の中か（中心から縦横 r マス以内） */
+  P.inFort = function (p, r) {
+    const F = this.fort;
+    if (F && F.inside) { const x = Math.round(p.x), y = Math.round(p.y); return x >= 0 && y >= 0 && x < this.map.w && y < this.map.h && !!F.inside[y * this.map.w + x]; }   // 城は、城壁の内側かどうか
+    return !!F && Math.max(Math.abs(Math.round(p.x) - F.cx), Math.abs(Math.round(p.y) - F.cy)) <= r;
+  };
+  /** 第50版: 城で英雄が守ってよい場所。城の中と、門が閉じているあいだは門楼の通路（扉のすぐ内側で魔物と戦える） */
+  P.inCastleHold = function (p) {
+    const F = this.fort, W = this.map.w, x = Math.round(p.x), y = Math.round(p.y);
+    if (x < 0 || y < 0 || x >= W || y >= this.map.h) return false;
+    const i = y * W + x;
+    return !!F.inside[i] || (!F.breached && !!F.mask[i]);
+  };
+  /** 第50版: 魔物から見て手前の城壁（崩れていない面）。いちばん近い面を選ぶ */
+  P.fortSideFor = function (u) {
+    const F = this.fort;
+    const dx = u.x - F.cx, dy = u.y - F.cy;
+    const order = F.sides.slice().sort((a, b) => (b.nx * dx + b.ny * dy) - (a.nx * dx + a.ny * dy));
+    return order.find(sd => !sd.broken) || null;
+  };
+  /** 第50版: 城壁が崩れる（そのマスは魔物も通れるようになる） */
+  P.breakWall = function (sd) {
+    const F = this.fort;
+    if (!F || sd.broken) return;
+    sd.broken = true; sd.hp = 0; F.breached = true;
+    const W = this.map.w;
+    for (const q of sd.tiles) { F.mask[q.y * W + q.x] = 0; F.top[q.y * W + q.x] = 0; }
+    for (const e of this.enemies) e.path = null;
+    this.note(F.castle ? `${sd.name}が破られた！ 魔物が城の中へなだれこんでくる` : `${sd.name}の城壁が崩れた！ 魔物が砦になだれこんでくる`, 'down');
+    this.emit({ type: 'wallBreak', side: sd.id });
+  };
+  /** 第50版: 防衛。英雄が灯に着く（または 4 分たつ）と群れが来はじめる。75 秒守りぬけば達成、灯が消えたら失敗 */
+  const DEFEND_TIME = 75;
+  const WALL_HIT = 0.55;
+  const WALL_CAP = 8, WALL_WAVE_MAX = 6;   // 第50版: 城壁があるときの、残っている群れの上限・1 波の数の上限           // 第50版: 魔物が城壁に与える力（攻撃の割合）
+  P.updateDefense = function (dt) {
+    const d = this.defense;
+    if (!d || d.done) return false;
+    const o = d.o;
+    if (!d.started) {
+      const h = this.aliveHeroes().find(hh => this.dist(hh, o) < 3.5);
+      if (h || this.time > 240) {
+        d.started = true; d.spawnT = 2;
+        if (!this.mission.revealed && h) this.revealMission(h, `「${o.name}」を見つけた`);
+        this.note(this.fort && this.fort.castle ? `魔物の群れが南の門に押し寄せてくる。${o.name}を${DEFEND_TIME}秒守りぬけ` : this.fort ? `魔物の群れが「${o.name}」の城壁に押し寄せてくる。${DEFEND_TIME}秒守りぬけ` : `魔物の群れが「${o.name}」をねらって押し寄せてくる。${DEFEND_TIME}秒守りぬけ`, 'warn');
+        this.emit({ type: 'raid', id: o.id, name: o.name });
+      }
+      return false;
+    }
+    if (o.hp <= 0 && !o.lost) {
+      o.lost = true; d.done = true;
+      this.note(this.fort && this.fort.castle ? `${o.name}が倒れた。守りきれなかった` : this.fort ? `「${o.name}」の砦が落ちた。守りきれなかった` : `「${o.name}」が消えた。守りきれなかった`, 'down');
+      this.emit({ type: 'raidEnd', id: o.id, ok: false });
+      return 'lost';
+    }
+    d.left -= dt;
+    d.spawnT -= dt;
+    // 残っている群れが多いときは次の波を待つ。第50版: 城壁があるときは、群れは二方向から少し多めに来る
+    const F = this.fort;
+    if (d.spawnT <= 0 && d.left > 8 && this.aliveEnemies().filter(e => e.raid === o).length < (F ? WALL_CAP : 5)) {
+      d.spawnT = this.abyss ? 16 : 13; d.wave++;
+      const pool = (D.ZONES[this.map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
+      const n = F ? (this.abyss ? Math.min(4, 1 + Math.ceil(d.wave / 2)) : Math.min(WALL_WAVE_MAX, 2 + Math.ceil(d.wave / 2)))
+        : this.abyss ? Math.min(3, 1 + Math.floor(d.wave / 2)) : Math.min(4, 1 + Math.ceil(d.wave / 2));
+      const spots = [this.raidSpot(o)];
+      if (F && !F.castle && n >= 2) { const far = []; for (let k = 0; k < 6; k++) far.push(this.raidSpot(o)); spots.push(far.reduce((a, b) => (Math.hypot(b.x - spots[0].x, b.y - spots[0].y) > Math.hypot(a.x - spots[0].x, a.y - spots[0].y) ? b : a))); }
+      const host = { id: 'ward' + d.wave, lv: this.floor.lv, units: [], cleared: true, raid: true };
+      const ids = [];
+      for (let i = 0; i < n; i++) { const spot = spots[i % spots.length]; const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], spot.x, spot.y, host); e.home = null; e.raid = o; host.units.push(e); ids.push(e.id); }
+      this.emit({ type: 'spawn', ids });
+      this.note(F && F.castle ? `魔物の群れが南の門に押し寄せてきた（第${d.wave}波）` : spots.length > 1 ? `魔物が二方向から「${o.name}」に押し寄せてきた（第${d.wave}波）` : `魔物が「${o.name}」に押し寄せてきた（第${d.wave}波）`, 'warn');
+    }
+    if (d.left <= 0) {
+      d.done = true;
+      for (const e of this.aliveEnemies()) if (e.raid === o) { e.raid = null; e.home = { x: Math.round(e.x), y: Math.round(e.y) }; }
+      this.note(`「${o.name}」を守りぬいた`, 'mission');
+      this.emit({ type: 'raidEnd', id: o.id, ok: true });
+      return true;
+    }
+    return false;
+  };
   /** 第49版: 呪いの祭壇。英雄が近づくと魔物を呼ぶ。そばに英雄がいて、近くに魔物がいなければ、祈りが進む（5 秒で清まる） */
   const PURIFY_TIME = 5;
   P.updateAltars = function (dt) {
@@ -1289,7 +1500,7 @@
     if (d <= (stopDist || 0.15)) { u.path = null; return true; }
     const gx = Math.round(tx), gy = Math.round(ty);
     if (!u.path || u.pathT <= 0 || !u.goal || u.goal.x !== gx || u.goal.y !== gy) {
-      u.path = findPath(this.map, u.x, u.y, gx, gy) || [];
+      u.path = findPath(this.map, u.x, u.y, gx, gy, this.fort ? (u.side === 'enemy' ? this.fort.mask : this.fort.solid) : null) || [];
       u.goal = { x: gx, y: gy };
       u.pathT = 1.2;
     }
@@ -1297,8 +1508,18 @@
     const next = u.path[0] || { x: tx, y: ty };
     const sp = PACE * (u.pace || 1) * Math.sqrt((u.spd || 90) / 100) * (u.fear > 0 ? 0.8 : 1) * dt;
     const dx = next.x - u.x, dy = next.y - u.y, dd = Math.hypot(dx, dy);
+    const ox = u.x, oy = u.y;
     if (dd <= sp) { u.x = next.x; u.y = next.y; if (u.path.length) u.path.shift(); }
     else { u.x += dx / dd * sp; u.y += dy / dd * sp; }
+    // 第50版: 魔物は城壁を通り抜けられない（道が見つからず、まっすぐ進もうとしたときも止める）
+    if (this.fort) {
+      const mk = u.side === 'enemy' ? this.fort.mask : this.fort.solid, W = this.map.w, ni = Math.round(u.y) * W + Math.round(u.x);
+      const oi = Math.round(oy) * W + Math.round(ox);
+      // 城のときは、壁のマス（城壁・建物）にも入らない
+      // 門が閉じているあいだは、英雄も門から外へは出られない
+      if ((mk[ni] && !mk[oi]) || (this.fort.castle && !passable(this.map.tiles[ni]) && passable(this.map.tiles[oi]))
+        || (this.fort.castle && u.side !== 'enemy' && !this.fort.breached && this.inCastleHold({ x: ox, y: oy }) && !this.inCastleHold(u))) { u.x = ox; u.y = oy; u.path = null; return false; }
+    }
     if (Math.abs(dx) > 0.05) u.face = dx < 0 ? -1 : 1;
     if (dd > 0.01) { u.dirX = dx / dd; u.dirY = dy / dd; }
     u.moving = true;
@@ -1395,6 +1616,15 @@
         u.action = 'heal';
         return;
       }
+    }
+    // 第50版: 防衛中は、灯から離れすぎない（追いかけすぎたら灯へ戻る）
+    const dfs = this.defense;
+    // 城のときは、城の中ならどこで戦ってもよい（外へ出たら城主のもとへ戻る）
+    if (dfs && dfs.started && !dfs.done && !u.order && (this.fort && this.fort.castle ? !this.inCastleHold(u) : this.dist(u, dfs.o) > (this.fort ? FORT_R + 3 : 6))) { u.action = 'move'; u.target = null; this.moveToward(u, dfs.o.x, dfs.o.y, dt, 2); this.fightIfInRange(u); return; }
+    // 城で門が閉じているあいだ、近くに魔物がいなければ門の内側へ向かう（扉ごしに門を叩く魔物と戦う）
+    if (dfs && dfs.started && !dfs.done && !u.order && this.fort && this.fort.castle && !this.fort.breached && !foesNear.length) {
+      const g = this.fort.gateAt, k = this.heroes.indexOf(u), gx = g.x + (k % 2 ? 1 : 0) * (this.fort.sides[0].tiles.some(t => t.x === g.x + 1) ? 1 : -1), gy = g.y - Math.floor(Math.max(0, k) / 2) * (u.range > 2 ? 2 : 1);
+      if (Math.hypot(u.x - gx, u.y - gy) > 0.6) { u.action = 'move'; u.target = null; this.moveToward(u, gx, gy, dt, 0.3); this.fightIfInRange(u); return; }
     }
     // 戦う
     if (foesNear.length || (u.order && u.order.type === 'target')) {
@@ -1617,6 +1847,7 @@
     else if (m.kind === 'hunt' || m.kind === 'boss') goal = nearest(this.camps.filter(cc => !cc.cleared && (m.kind === 'hunt' || cc.boss) && known(cc)));
     else if (m.kind === 'relic') goal = nearest(this.relics.filter(rr => !rr.taken && known(rr)));
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
+    else if (m.kind === 'defend' && this.defense && !this.defense.done && (known(this.defense.o) || this.defense.started)) { const o = this.defense.o; if (this.dist(u, o) > 2.2) goal = o; else { u.action = 'guard'; return; } }     // 第50版: 灯のそばで守る
     else if (m.kind === 'rescue') goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
     else if (m.kind === 'purify') {
       goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
@@ -1698,6 +1929,12 @@
       if (seen.length) t = seen.reduce((m, h) => (this.dist(h, u) < this.dist(m, u) ? h : m));
     }
     if (t && u.home && this.dist(t, u.home) > LEASH && !u.boss && this.mission.kind !== 'survive' && !u.raid) t = null;   // 巣から離れすぎない
+    // 第50版: 城壁の外の魔物は、壁の中の英雄に届かない（壁の上の英雄には、すぐそばなら攻撃できる）。届かなければ壁を攻める（群れ）か、あきらめる
+    if (t && this.fort && !this.fort.breached && this.inFort(t, FORT_R) && !this.inFort(u, FORT_R - 1) && this.dist(u, t) > u.range + 0.3) { t = null; u.target = null; }
+    // 城の門が閉じているあいだは、外の魔物は扉の内側の英雄に手が届かない（門を叩くしかない）
+    if (t && t !== taunter && this.fort && this.fort.castle && !this.fort.breached && this.inCastleHold(t) && !this.inCastleHold(u)) { t = null; u.target = null; }
+    // 城壁を破って中に入った群れは、挑発されない限り、英雄にかまわず砦へ向かう
+    if (t && t !== taunter && u.raid && this.fort && this.fort.breached && this.inFort(u, FORT_R) && u.raid === (this.defense && this.defense.o)) { t = null; u.target = null; }
     // 第40版: 待ち伏せ（草むらに隠れている。英雄がすぐそばに来たら、奇襲する）
     if (u.hidden) {
       let near = this.aliveHeroes().find(h => this.dist(h, u) < 2.6);
@@ -1751,6 +1988,25 @@
     if (t && u.boss) this.summary.bossReached = true;
     if (!t && u.raid && !u.raid.lost) {
       const o = u.raid;
+      // 第50版: 城壁が残っているうちは、自分のいる側の城壁を叩く。どこかが崩れたら、そこから砦へなだれこむ
+      const F = this.fort;
+      if (F && !F.breached && !this.inFort(u, FORT_R - 1) && o === (this.defense && this.defense.o)) {
+        const sd = this.fortSideFor(u);
+        if (sd) {
+          const wt = sd.tiles.reduce((m, q) => (Math.hypot(q.x - u.x, q.y - u.y) < Math.hypot(m.x - u.x, m.y - u.y) ? q : m));
+          const sx = wt.x + sd.nx, sy = wt.y + sd.ny;
+          if (Math.hypot(sx - u.x, sy - u.y) > 0.55) { u.action = 'move'; this.moveToward(u, sx, sy, dt, 0.5); return; }
+          u.face = wt.x < u.x ? -1 : wt.x > u.x ? 1 : u.face;
+          if (u.atkT > 0) return;
+          u.atkT = 1.7 * CD * 100 / u.spd;
+          u.action = 'attack';
+          const amount = Math.max(1, Math.round(u.atk * WALL_HIT * (0.9 + 0.2 * this.rng())));
+          sd.hp = Math.max(0, sd.hp - amount);
+          this.emit({ type: 'wallHit', side: sd.id, from: u.id, amount, hp: sd.hp, maxHp: sd.maxHp, x: wt.x, y: wt.y });
+          if (sd.hp <= 0) this.breakWall(sd);
+          return;
+        }
+      }
       if (this.dist(u, o) > 1.3) { u.action = 'move'; this.moveToward(u, o.x, o.y, dt, 1.1); return; }
       u.face = o.x < u.x ? -1 : 1;
       if (u.atkT > 0) return;

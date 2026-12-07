@@ -32,8 +32,10 @@
   let fxList = [];
   let numbers = [];
   let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [], outpostObjs = [], spotObjs = [];
+  let fortObj = null;   // 第50版: 防衛の砦（城壁・門・四隅の塔）
   /** 第35版: 大地図の拠点（かがり火・柵・見張り台・罠） */
   function addOutpostObj(o) {
+    if (o.lord) { if (!outpostObjs.some(x => x.o === o)) outpostObjs.push(lordObj(o)); return; }
     if (!root.FieldNecro || !root.FieldNecro.outpost || outpostObjs.some(x => x.o === o)) return;
     outpostObjs.push(root.FieldNecro.outpost(world, o, toWorld(o.x, o.y, ex.map), W3));
   }
@@ -65,7 +67,15 @@
   let movePreview = null;
 
   const toWorld = (x, y, map) => new THREE.Vector3(x - map.w / 2, 0, y - map.h / 2);
-  const heightAt = (x, y) => (ex && ex.tileAt(x, y) === T.HIGH ? 0.5 : 0);
+  const WALL_H = 1.1, TOWER_H = 1.75;   // 第50版: 城壁・見張り塔の高さ（英雄はその上に立つ）
+  const castleDef = () => ex && ex.map && ex.map.castle && root.GameCastles ? root.GameCastles[ex.map.castle] : null;
+  const heightAt = (x, y) => {
+    if (!ex) return 0;
+    const cd = castleDef();
+    if (cd) { const tx = Math.round(x), ty = Math.round(y); return tx >= 0 && ty >= 0 && tx < cd.w && ty < cd.h ? (cd.floor[ty][tx] || 0) : 0; }   // 第50版: 城の床
+    if (ex.fort) { const tx = Math.round(x), ty = Math.round(y); if (tx >= 0 && ty >= 0 && tx < ex.map.w && ty < ex.map.h && ex.fort.top[ty * ex.map.w + tx]) return ex.fort.top[ty * ex.map.w + tx] === 2 ? TOWER_H : WALL_H; }
+    return ex.tileAt(x, y) === T.HIGH ? 0.5 : 0;
+  };
 
   function clear() {
     if (!world) return;
@@ -83,6 +93,7 @@
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     flashes = [];
     npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
+    fortObj = null;
   }
 
   // ---------- 第45版: 技・会心が当たった瞬間に、まわりの地面や壁を照らす光（一瞬強く広がって消える） ----------
@@ -294,6 +305,7 @@
   function buildTerrain() {
     const map = ex.map;
     selfLit = 0; stageTheme = null;
+    if (map.castle && castleDef()) { buildCastle(); return; }
     const sk = stageKey(map);
     if (sk) { buildStage(sk); return; }
     if (isMeadow(map)) { buildMeadow(); return; }
@@ -500,6 +512,7 @@
     exitObj = { group: g, disc };
     world.scene.add(g);
     for (const o of ex.outposts || []) addOutpostObj(o);
+    if (ex.fort) buildFort();
     // 魔物の巣（旗）
     for (const c of ex.camps) {
       const cg = new THREE.Group();
@@ -510,6 +523,249 @@
       cg.position.copy(toWorld(c.x + 1.2, c.y - 0.8, map));
       world.scene.add(cg);
       campObjs.push({ group: cg, camp: c, flag });
+    }
+  }
+
+  // ---------- 第50版: 防衛の城（背景ガチャで作者が作った城を、Blender で軽い形にして色を焼き付けたもの。js/castles.js・img/castle/） ----------
+  const castleCache = {};
+  // カメラと見ている場所のあいだにある、英雄より高い部分（城壁・塔・屋根）はくり抜いて見せない
+  const castleCut = { uCut: { value: new THREE.Vector3(0, -99, 0) }, uCam: { value: new THREE.Vector3() }, uR: { value: 6.5 }, uH: { value: 2.2 } };
+  function castleMat(tex) {
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, castleCut);
+      sh.vertexShader = 'varying vec3 vCutPos;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vCutPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      sh.fragmentShader = 'varying vec3 vCutPos;\nuniform vec3 uCut;\nuniform vec3 uCam;\nuniform float uR;\nuniform float uH;\n' + sh.fragmentShader.replace('void main() {', `void main() {
+  if (vCutPos.y > uCut.y + uH) {
+    vec3 d = uCut - uCam; float L = length(d); vec3 n = d / L;
+    vec3 v = vCutPos - uCam; float t = dot(v, n);
+    if (t > 0.0 && t < L + 1.5 && length(v - n * t) < uR) discard;
+  }`);
+    };
+    return mat;
+  }
+  function loadCastle(c) {
+    if (castleCache[c.key]) return castleCache[c.key];
+    castleCache[c.key] = fetch(c.mesh).then(r => r.arrayBuffer()).then(buf => {
+      const nv = c.verts, nt = c.tris;
+      const q = new Uint16Array(buf.slice(0, nv * 6)), quv = new Uint16Array(buf.slice(nv * 6, nv * 10));
+      const idx = c.index32 ? new Uint32Array(buf.slice(nv * 10, nv * 10 + nt * 12)) : new Uint16Array(buf.slice(nv * 10, nv * 10 + nt * 6));
+      const pos = new Float32Array(nv * 3), uv = new Float32Array(nv * 2);
+      for (let i = 0; i < nv * 3; i++) { const k = i % 3; pos[i] = c.min[k] + q[i] / 65535 * (c.max[k] - c.min[k]); }
+      for (let i = 0; i < nv * 2; i++) uv[i] = quv[i] / 65535;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      geo.setIndex(new THREE.BufferAttribute(idx, 1));
+      geo.computeVertexNormals();
+      const tex = new THREE.TextureLoader().load(c.tex);
+      if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace; else tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 4;
+      return { geo, mat: castleMat(tex) };
+    });
+    return castleCache[c.key];
+  }
+  function buildCastle() {
+    const c = castleDef(), map = ex.map;
+    // 読み込みが終わるまでの地面（庭の緑）
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(map.w + 60, map.h + 60), new THREE.MeshLambertMaterial({ color: 0x5f7f3e }));
+    base.rotation.x = -Math.PI / 2; base.position.y = -0.08; base.receiveShadow = true;
+    world.scene.add(base);
+    const key = c.key, exNow = ex;
+    loadCastle(c).then(({ geo, mat }) => {
+      if (ex !== exNow || !world) return;
+      const m = new THREE.Mesh(geo, mat);
+      m.castShadow = true; m.receiveShadow = true;
+      m.userData.castle = key;
+      world.scene.add(m);
+    }).catch(() => { /* 読めなくても、地面と英雄だけで遊べる */ });
+    world.setTimeOfDay(13);
+    const haze = new THREE.Color(0x8aa4b8);
+    world.scene.background = haze;
+    world.scene.fog = new THREE.Fog(haze, 34, 90);
+    world.sun.color.set(0xffe8c0); world.sun.intensity = 1.5; world.hemi.intensity = 0.85;
+    world.hemi.color.set(0xc8dcff); world.hemi.groundColor.set(0x4a5a30);
+    setLook('meadow');
+    updateFog(true);
+  }
+  const LORD_LOOK = { skin: '#ecc9ae', hair: '#9a9aa2', style: 'short', eye: '#2a2a2a', top: 'coat', c1: '#7a2434', c2: '#d4a640', pants: '#3a2a2a', boots: '#2a1e16', weapon: '', gear: ['cape'], cape: '#4a1424', build: 'slim', h: 1 };
+  /** 城主（人の姿・頭の上に体力のバー。叩かれると赤く光る） */
+  function lordObj(o) {
+    const mesh = W3.makeBillboard(S.lookCanvas('npc', LORD_LOOK, 'idle0'), 1, 2);
+    const shadow = W3.blobShadow(0.42);
+    const mk = (color) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 9; sp.layers.set(W3.CRISP); return sp; };
+    const barBg = mk(0x120a10), bar = mk(0x6ad0ff);
+    const icon = W3.iconSprite('👑', '#ffd36a', 0.55);
+    for (const x of [mesh, shadow, barBg, bar, icon]) world.scene.add(x);
+    let hitT = 0;
+    return {
+      o,
+      hit() { hitT = 0.25; },
+      update(dt, tt, az, seen, alert) {
+        const p = toWorld(o.x, o.y, ex.map), y = heightAt(o.x, o.y);
+        mesh.position.set(p.x, y, p.z);
+        shadow.position.set(p.x, y + 0.02, p.z);
+        if (hitT > 0) hitT -= dt;
+        mesh.material.color.setRGB(1, hitT > 0 ? 0.45 : 1, hitT > 0 ? 0.45 : 1);
+        const k = Math.max(0, o.hp / o.maxHp), bw = 1.3, hy = y + 2.3;
+        const off = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)).multiplyScalar(-bw / 2);
+        barBg.position.set(p.x + off.x, hy, p.z + off.z); barBg.scale.set(bw, 0.12, 1);
+        bar.position.copy(barBg.position); bar.scale.set(Math.max(0.001, bw * k), 0.08, 1);
+        bar.material.color.set(k < 0.3 ? 0xf0575a : 0x6ad0ff);
+        icon.position.set(p.x, hy + 0.45, p.z);
+      },
+    };
+  }
+  /** 城の南の門（木の扉。叩かれると赤く光り、破られると木くずになって消える）。動かし方は砦の門と同じ（updateFort） */
+  function buildCastleGate() {
+    const F = ex.fort, map = ex.map, sd = F.sides[0];
+    const g = new THREE.Group(), sg = new THREE.Group(), rubble = new THREE.Group();
+    const xs = sd.tiles.map(q => q.x), gy = Math.max(...sd.tiles.map(q => q.y));
+    const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
+    const p = toWorld(cx, gy, map), y0 = heightAt(cx, gy);
+    const mat = W3.mat(W3.TEX.wood());
+    mat.emissive = new THREE.Color(0, 0, 0);
+    const ironMat = new THREE.MeshLambertMaterial({ color: 0x3a3a42 });
+    const wdt = Math.max(1.2, Math.max(...xs) - Math.min(...xs) + 0.6), hgt = 1.9;
+    const doors = [];
+    for (const k of [-1, 1]) {
+      const pv = new THREE.Group(); pv.position.set(p.x + k * wdt / 2, y0, p.z + 0.45);
+      const leaf = new THREE.Mesh(W3.boxGeo(wdt / 2, hgt, 0.14, 1), mat); leaf.position.set(-k * wdt / 4, hgt / 2, 0); leaf.castShadow = true; pv.add(leaf);
+      for (const yy of [0.4, 1.0, 1.55]) { const band = new THREE.Mesh(new THREE.BoxGeometry(wdt / 2 - 0.04, 0.08, 0.18), ironMat); band.position.set(-k * wdt / 4, yy, 0); pv.add(band); }
+      sg.add(pv); doors.push({ pv, k: -k });
+    }
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.1 + Math.random() * 0.3, 0.06, 0.08), mat);
+      m.position.set(p.x + (Math.random() - 0.5) * wdt, y0 + 0.05, p.z + 0.2 + Math.random() * 0.9); m.rotation.y = Math.random() * 3; rubble.add(m);
+    }
+    rubble.visible = false;
+    const barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.17), new THREE.MeshBasicMaterial({ color: 0x1a1420, depthTest: false, transparent: true, opacity: 0.85 }));
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.76, 0.12), new THREE.MeshBasicMaterial({ color: 0xd8c8a0, depthTest: false }));
+    bar.geometry.translate(0.88, 0, 0); bar.position.set(-0.88, 0, 0.01);
+    const barG = new THREE.Group(); barG.add(barBg); barG.add(bar); barBg.renderOrder = bar.renderOrder = 9;
+    barG.position.set(p.x, y0 + hgt + 0.9, p.z + 0.6); barG.visible = false;
+    g.add(sg); g.add(rubble);
+    world.scene.add(g); world.scene.add(barG);
+    fortObj = { group: g, sides: [{ sd, sg, mat, rubble, barG, bar, doors, gate: { x: cx, y: gy }, open: 0, flashT: 0 }] };
+  }
+
+  // ---------- 第50版: 防衛の砦（四方の城壁・門と見張り塔・四隅の大きな塔・天守。城壁は崩れると瓦礫になる） ----------
+  // 石垣の質感: トーン・マテリアルガチャ（MIYADAIKU）で作った「石垣」の高さと石の区切りから、灰色の石に塗り直したもの（img/fort/ishigaki.png）
+  let ishiTex = null;
+  function ishigaki() {
+    if (ishiTex) return ishiTex;
+    ishiTex = new THREE.TextureLoader().load('img/fort/ishigaki.png');
+    ishiTex.wrapS = ishiTex.wrapT = THREE.RepeatWrapping;
+    ishiTex.magFilter = THREE.NearestFilter; ishiTex.minFilter = THREE.NearestFilter; ishiTex.generateMipmaps = false;
+    if ('colorSpace' in ishiTex) ishiTex.colorSpace = THREE.SRGBColorSpace; else ishiTex.encoding = THREE.sRGBEncoding;
+    return ishiTex;
+  }
+  function buildFort() {
+    const F = ex.fort, map = ex.map;
+    if (F.castle) { buildCastleGate(); return; }
+    const g = new THREE.Group();
+    const D = 0.45;                                                     // 石垣の模様の細かさ
+    const stoneMat = () => new THREE.MeshLambertMaterial({ map: ishigaki() });
+    const woodMat = W3.mat(W3.TEX.wood());
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x6a3a34 });
+    const flagMat = new THREE.MeshLambertMaterial({ color: 0x3ab8a8, emissive: 0x0a2a26, side: THREE.DoubleSide });
+    const ironMat = new THREE.MeshLambertMaterial({ color: 0x4a4a52 });
+    const plaster = new THREE.MeshLambertMaterial({ color: 0xd8d0be });
+    const add = (parent, geo, mat, x, y, z, ry) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+    const merlons = (parent, mat, x, z, half, y, n) => {           // 四角い塔の上の凸凹
+      const s = half * 2 / (n * 2 - 1);
+      for (let i = 0; i < n; i++) { const o = -half + s / 2 + i * s * 2; for (const [px, pz] of [[o, -half + s / 2], [o, half - s / 2], [-half + s / 2, o], [half - s / 2, o]]) add(parent, W3.boxGeo(s, s * 1.1, s, D), mat, x + px, y + s * 0.55, z + pz); }
+    };
+    const sides = [];
+    for (const sd of F.sides) {
+      const sg = new THREE.Group();
+      const mat = stoneMat();
+      const ax = sd.ny !== 0 ? { x: 1, z: 0 } : { x: 0, z: 1 };       // 城壁の向き（壁に沿う方向）
+      const out = { x: sd.nx, z: sd.ny };                                 // 外側
+      let doors = [], gp = null;
+      for (const q of sd.tiles) {
+        const p = toWorld(q.x, q.y, map);
+        if (q.gate) {
+          gp = p;
+          // 門のアーチ（両わきの見張り塔のあいだ）と扉。英雄が近づくと開く
+          add(sg, W3.boxGeo(ax.x ? 1.0 : 0.9, 0.5, ax.x ? 0.9 : 1.0, D), mat, p.x, TOWER_H - 0.25, p.z);
+          add(sg, W3.boxGeo(ax.x ? 1.0 : 0.12, 0.14, ax.x ? 0.12 : 1.0, D), ironMat, p.x + out.x * 0.46, TOWER_H - 0.56, p.z + out.z * 0.46);
+          for (const k of [-1, 1]) {
+            const pv = new THREE.Group(); pv.position.set(p.x + ax.x * k * 0.5, 0, p.z + ax.z * k * 0.5);
+            add(pv, W3.boxGeo(ax.x ? 0.5 : 0.1, TOWER_H - 0.52, ax.x ? 0.1 : 0.5, 1), woodMat, -ax.x * k * 0.25, (TOWER_H - 0.52) / 2, -ax.z * k * 0.25);
+            for (const yy of [0.35, 0.85]) add(pv, new THREE.BoxGeometry(ax.x ? 0.48 : 0.12, 0.07, ax.x ? 0.12 : 0.48), ironMat, -ax.x * k * 0.25, yy, -ax.z * k * 0.25);
+            sg.add(pv); doors.push({ pv, k });
+          }
+          const ban = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), flagMat);   // 門の上の垂れ幕（外向き）
+          ban.position.set(p.x + out.x * 0.47, TOWER_H - 0.15, p.z + out.z * 0.47); ban.rotation.y = Math.atan2(out.x, out.z); sg.add(ban);
+        } else if (q.tower) {
+          add(sg, W3.boxGeo(1.08, TOWER_H, 1.08, D), mat, p.x, TOWER_H / 2, p.z);
+          merlons(sg, mat, p.x, p.z, 0.54, TOWER_H, 2);
+        } else {
+          add(sg, W3.boxGeo(1, WALL_H, 1, D), mat, p.x, WALL_H / 2, p.z);
+          for (const k of [-1, 1]) add(sg, W3.boxGeo(ax.x ? 0.3 : 0.22, 0.34, ax.x ? 0.22 : 0.3, D), mat, p.x + ax.x * k * 0.25 + out.x * 0.39, WALL_H + 0.17, p.z + ax.z * k * 0.25 + out.z * 0.39);
+        }
+      }
+      // 崩れたあとの瓦礫
+      const rubble = new THREE.Group();
+      const rockMat = stoneMat();
+      for (const q of sd.tiles) for (let i = 0; i < 4; i++) {
+        const p = toWorld(q.x, q.y, map);
+        const m = add(rubble, new THREE.DodecahedronGeometry(0.18 + Math.random() * 0.2, 0), rockMat, p.x + (Math.random() - 0.5) * 0.9, 0.1 + Math.random() * 0.1, p.z + (Math.random() - 0.5) * 0.9);
+        m.rotation.set(Math.random() * 3, Math.random() * 3, 0);
+      }
+      rubble.visible = false;
+      // 耐久のバー（門の上）
+      const barBg = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 0.17), new THREE.MeshBasicMaterial({ color: 0x1a1420, depthTest: false, transparent: true, opacity: 0.85 }));
+      const bar = new THREE.Mesh(new THREE.PlaneGeometry(1.76, 0.12), new THREE.MeshBasicMaterial({ color: 0xd8c8a0, depthTest: false }));
+      bar.geometry.translate(0.88, 0, 0); bar.position.set(-0.88, 0, 0.01);
+      const barG = new THREE.Group(); barG.add(barBg); barG.add(bar); barBg.renderOrder = bar.renderOrder = 9;
+      barG.position.set(gp.x, TOWER_H + 1.3, gp.z); barG.visible = false;
+      g.add(sg); g.add(rubble); world.scene.add(barG);
+      sides.push({ sd, sg, mat, rubble, barG, bar, doors, gate: sd.gate, open: 0, flashT: 0 });
+    }
+    // 四隅の大きな塔（崩れない）
+    const tmat = stoneMat();
+    for (const c of F.corners) {
+      const p = toWorld(c.x, c.y, map);
+      add(g, W3.boxGeo(1.5, 2.5, 1.5, D), tmat, p.x, 1.25, p.z);
+      merlons(g, tmat, p.x, p.z, 0.75, 2.5, 3);
+      add(g, new THREE.ConeGeometry(0.95, 1.2, 4), roofMat, p.x, 3.2, p.z, Math.PI / 4);
+      add(g, new THREE.BoxGeometry(0.06, 0.9, 0.06), woodMat, p.x, 4.1, p.z);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.36), flagMat); fl.position.set(p.x + 0.31, 4.35, p.z); g.add(fl);
+    }
+    // 天守（かがり火の奥。石垣の台に、白い壁と屋根を重ねる）
+    const kp = toWorld(F.keep.x, F.keep.y, map);
+    add(g, W3.boxGeo(1.9, 1.5, 1.9, D), tmat, kp.x, 0.75, kp.z);
+    add(g, new THREE.BoxGeometry(1.5, 1.2, 1.5), plaster, kp.x, 2.1, kp.z);
+    add(g, new THREE.ConeGeometry(1.35, 0.7, 4), roofMat, kp.x, 3.05, kp.z, Math.PI / 4);
+    add(g, new THREE.BoxGeometry(1.0, 0.8, 1.0), plaster, kp.x, 3.6, kp.z);
+    add(g, new THREE.ConeGeometry(0.95, 0.9, 4), roofMat, kp.x, 4.45, kp.z, Math.PI / 4);
+    for (const [wx, wz] of [[0, 0.76], [0, -0.76], [0.76, 0], [-0.76, 0]]) add(g, new THREE.BoxGeometry(wz ? 0.3 : 0.04, 0.36, wz ? 0.04 : 0.3), new THREE.MeshBasicMaterial({ color: 0xffd27a }), kp.x + wx, 2.15, kp.z + wz);   // 明かりのついた窓
+    add(g, new THREE.BoxGeometry(0.06, 1.0, 0.06), woodMat, kp.x, 5.3, kp.z);
+    const kf = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.48), flagMat); kf.position.set(kp.x + 0.41, 5.55, kp.z); g.add(kf);
+    world.scene.add(g);
+    fortObj = { group: g, sides };
+  }
+  function updateFort(dt, az) {
+    const F = ex.fort, W = ex.map.w;
+    const seenAt = (q) => ex.explored[q.y * W + q.x] === 1;
+    const seen = seenAt({ x: F.cx, y: F.cy }) || F.sides.some(sd => seenAt(sd.gate));
+    fortObj.group.visible = seen;
+    const d = ex.defense, alert = d && d.started && !d.done;
+    for (const o of fortObj.sides) {
+      o.sg.visible = seen && !o.sd.broken; o.rubble.visible = seen && o.sd.broken;
+      // 門: 英雄がそばにいると開く
+      const near = ex.aliveHeroes().some(h => Math.hypot(h.x - o.gate.x, h.y - o.gate.y) < 1.7);
+      o.open += ((near ? 1 : 0) - o.open) * Math.min(1, dt * 6);
+      for (const dr of o.doors) dr.pv.rotation.y = dr.k * o.open * 1.45 * (o.sd.nx + o.sd.ny);
+      // 叩かれると赤く光る
+      if (o.flashT > 0) { o.flashT -= dt; o.mat.emissive.setRGB(Math.max(0, o.flashT) * 2.4, Math.max(0, o.flashT) * 0.5, 0); }
+      const k = Math.max(0, o.sd.hp / o.sd.maxHp);
+      o.barG.visible = seen && !o.sd.broken && (alert || k < 0.999);
+      o.barG.rotation.y = az;
+      o.bar.scale.x = Math.max(0.001, k);
+      o.bar.material.color.set(k < 0.35 ? 0xff5a4a : 0xd8c8a0);
     }
   }
 
@@ -687,6 +943,13 @@
       case 'enemyFlee': number(e.id, '逃走', 'miss'); break;
       case 'ambush': fxAtUnit('ui/exclamation', e.id, null, 1 / 30); number(e.id, '奇襲！', 'crit'); enemyGesture(e.id, 'leap', 0.8); break;
       case 'outpost': { const o = (ex.outposts || []).find(x => x.id === e.id); if (o) addOutpostObj(o); break; }
+      case 'fortHit': { const p = outpostObjs.find(x => x.o.id === e.id); if (p && p.hit) p.hit(); break; }
+      case 'wallHit': { const o = fortObj && fortObj.sides.find(q => q.sd.id === e.side); if (o) { o.flashT = 0.22; if (Math.random() < 0.35) { const p = toWorld(e.x, e.y, ex.map); addFx('impacts/blunt-hit', p.x, 0.6, p.z, 1 / 30); } } break; }
+      case 'wallBreak': {
+        const o = fortObj && fortObj.sides.find(q => q.sd.id === e.side);
+        if (o) { for (const q of o.sd.tiles) { const p = toWorld(q.x, q.y, ex.map); addFx('spawn/poof', p.x, 0.5, p.z, 1 / 18); } const gp = toWorld(o.gate.x, o.gate.y, ex.map); flash(gp.x, 1, gp.z, 0xffb070, 6, 0.6, 9); }
+        break;
+      }
       case 'death': {
         const rec = units[e.id];
         if (rec) rec.downT = 0.01;
@@ -784,6 +1047,11 @@
     if (waterTex) waterTex.offset.x = (t * 0.06) % 1;
     if (Math.floor(t * 2) !== update.fogT) { update.fogT = Math.floor(t * 2); updateFog(false); }
     const az = world.cam.az;
+    if (castleDef()) {        // 第50版: 城のくり抜き（カメラと見ている場所）
+      const tg = world.cam.target, tx = tg.x + ex.map.w / 2, ty = tg.z + ex.map.h / 2;
+      let fy = 99; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) fy = Math.min(fy, heightAt(tx + dx, ty + dy));
+      castleCut.uCut.value.set(tg.x, fy, tg.z); castleCut.uCam.value.copy(world.camera.position);
+    }
     fitFog();
     if (SC.WIND) SC.WIND.value = t;                 // 第38版: 草・花・木の葉が風で揺れる
     for (const a of ambient) a.update(dt, t, az, world);
@@ -918,7 +1186,8 @@
       exitObj.group.rotation.y = az;
       if (m.exitOpen && !exitFx) { const p = exitObj.group.position; exitFx = addFx('arcane/portal', p.x, 0.1, p.z + 0.1, 1 / 30); }
     }
-    for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o));
+    if (fortObj) updateFort(dt, az);
+    for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o) || !!(ex.defense && ex.defense.started && !ex.defense.done && ex.defense.o === p.o));
     for (const c of campObjs) { c.group.visible = !c.camp.cleared && ex.explored[c.camp.y * ex.map.w + c.camp.x] === 1; c.flag.rotation.y = Math.sin(t * 2 + c.camp.id) * 0.3; }
     // エフェクト
     for (const f of fxList.slice()) {
@@ -1107,6 +1376,8 @@
       for (const c of ex.camps) if (!c.cleared && seen(c.x, c.y)) dot(c.x, c.y, '#e04a4a', 5);
       if (ex.region) for (const r of ex.caches) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffd36a', 4);
       for (const c of ex.clues) if (!c.found && (c.seen || seen(c.x, c.y))) dot(c.x, c.y, '#8ad8ff', 4);
+      if (ex.fort) { const F = ex.fort; if (seen(F.keep.x, F.keep.y)) dot(F.keep.x, F.keep.y, '#d8c8a0', 5); for (const sd of F.sides) for (const q of sd.tiles) if (!sd.broken && seen(q.x, q.y)) dot(q.x, q.y, '#d8c8a0', 3); for (const c of F.corners) if (seen(c.x, c.y)) dot(c.x, c.y, '#d8c8a0', 4); }
+      if (ex.defense && !ex.defense.o.lost && seen(ex.defense.o.x, ex.defense.o.y)) dot(ex.defense.o.x, ex.defense.o.y, '#3ab8a8', 6);
       for (const sp of ex.spots || []) if (!sp.done && seen(sp.x, sp.y)) dot(sp.x, sp.y, sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 5);
       if (!ex.region) for (const r of ex.relics) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffe27a', 4);
       if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
