@@ -453,7 +453,11 @@
       if (ART.big) for (const [t, src] of Object.entries(ART.big.img)) img(src, bigImg, t);
       iconImg = img(ART.icons);
     }
-    for (const [id, a] of Object.entries(HART)) { heroImg[id] = { sheet: img(a.sheet), face: img(a.face), anim: a.anim ? img(a.anim.sheet) : null, hand: a.anim ? img(a.anim.hand) : null }; }
+    for (const [id, a] of Object.entries(HART)) {
+      heroImg[id] = { sheet: img(a.sheet), face: img(a.face), anim: a.anim ? img(a.anim.sheet) : null, hand: a.anim ? img(a.anim.hand) : null, sets: {} };
+      if (a.anim) heroImg[id].sets.blade = { sheet: heroImg[id].anim, hand: heroImg[id].hand };
+      for (const [k, m] of Object.entries(a.anims || {})) if (!heroImg[id].sets[k]) heroImg[id].sets[k] = { sheet: img(m.sheet), hand: img(m.hand) };   // 第53版: 武器の種類ごとの組
+    }
     for (const [id, a] of Object.entries(EART)) enemyImg3[id] = img(a.sheet);
     let n = jobs.length;
     if (!n) return;
@@ -465,7 +469,17 @@
   // 第51版: なめらかな動き（待機・歩き・攻撃 8 コマずつ。Blender作業用/06_星喚の塔の英雄/scripts/export_anim.py）。
   //   剣をこぶしで握り、剣の上に手（指）を重ねる。剣は背中のさやに収める（歩くときは剣ごと、構えているときは空のさや）
   const ANIM_POSE = /^(idle|walk|atk)_[0-9]$/;
-  const animOk = (def, w) => !!(def && def.art && HART[def.art] && HART[def.art].anim && w && (w.type === 'sword' || w.type === 'katana'));   // 第52版: 刀も剣と同じ握り方
+  const DIR_POSE = /^(f|b|bd)(idle|walk)_[0-9]$/;      // 第53版: 正面・後ろ・斜め後ろの 8 コマ
+  // 第53版: 武器の種類 → 動きの組（素手は dual）
+  const WEAPON_SET = { sword: 'blade', katana: 'blade', greatsword: 'blade', axe: 'blade', mace: 'blade', shield: 'shield', spear: 'polearm', fork: 'polearm',
+    bow: 'bow', crossbow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic', tome: 'magic', daggers: 'dual', knuckle: 'dual' };
+  const SHEATHED = { sword: true, katana: true };      // 背中のさやに収める（ほかの重い武器は、歩くときは背負う）
+  const setOf = (w) => (w ? WEAPON_SET[w.type] : 'dual') || null;
+  /** その英雄のその組の動き（{ frame, poses, grips }）。なければ null */
+  function animData(A, set) { if (!A || !set) return null; const m = set === 'blade' ? A.anim : A.anims && A.anims[set]; return m ? Object.assign({ frame: A.frame }, m) : null; }
+  const animSetFor = (def, w) => { const A = def && def.art && HART[def.art], set = setOf(w); return A && animData(A, set) ? set : null; };
+  const animOk = (def, w) => !!animSetFor(def, w);
+  const dirOk = (def) => !!(def && def.art && HART[def.art] && animData(HART[def.art], 'dir'));
   const SHEATH = { dark: '#1a1226', grip: '#4d3321', gold: '#e0b040', sc: '#5c3829', scHi: '#805438' };
   /** 背中のさや（体の後ろに描く。先に描いてから体を上に重ねる）。mode: sheathed = 剣が入っている / empty = 空 */
   function drawSheath(ctx, g, mode) {
@@ -487,25 +501,56 @@
       if (pass === 1 && mode !== 'empty') for (const w of [-3, -2, -1, 1, 2, 3]) dot(g.sx + ca * 1.5 - sa * w, g.sy + sa * 1.5 + ca * w, SHEATH.gold);   // 鍔
     }
   }
-  function animCanvas(A, I, pose, w) {
-    const M = A.anim, F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
+  /** 第51版〜: なめらかな動きの 1 コマ。体 → 武器 → 手（武器の柄を指で包む）の順に重ねる。第53版: 組ごとに持ち方を変える */
+  function animCanvas(A, I, pose, w, set) {
+    const M = animData(A, set), J = I && I.sets && I.sets[set];
     const c = document.createElement('canvas');
-    c.width = c.height = F;
-    if (!I.anim || !I.hand || !artReady || k < 0 || !g) return c;
+    c.width = c.height = M ? M.frame : 96;
+    if (!M || !J || !J.sheet || !artReady) return c;
+    const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
+    if (k < 0 || !g) return c;
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    drawSheath(ctx, g, g.drawn ? 'empty' : 'sheathed');
-    ctx.drawImage(I.anim, k * F, 0, F, F, 0, 0, F, F);
-    if (g.drawn && ART && ART.big) {
-      drawWeapon(c, g, w, pose, ART.big, bigImg);
-      ctx.drawImage(I.hand, k * F, 0, F, F, 0, 0, F, F);       // 剣の柄を指で包む
+    const big = ART && ART.big, has = w && big;
+    const body = () => ctx.drawImage(J.sheet, k * F, 0, F, F, 0, 0, F, F);
+    const hand = () => { if (J.hand) ctx.drawImage(J.hand, k * F, 0, F, F, 0, 0, F, F); };
+    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, big, bigImg);
+    if (set === 'dir') {                     // 向きの絵: 武器は下げて持つ（第44版と同じ）
+      body();
+      if (has) drawWeapon(c, Object.assign({}, g, { a: 86, ba: 94, staffA: -84 }), w, pose, big, bigImg);
+      return c;
+    }
+    if (set === 'blade') {
+      if (has && SHEATHED[w.type]) drawSheath(ctx, g, g.drawn ? 'empty' : 'sheathed');
+      else if (has && !g.drawn) { const r = g.sa * Math.PI / 180; put(w.type, g.sx - Math.cos(r) * 3, g.sy - Math.sin(r) * 3, g.sa); }   // 大剣・斧・鎚矛は背負う
+      body();
+      if (has && g.drawn) { put(w.type, g.x, g.y, g.a); hand(); }
+      return c;
+    }
+    body();
+    if (!has) { hand(); return c; }
+    switch (w.type) {
+      case 'shield': put('sword', g.x, g.y, g.a); hand(); put('shieldBody', g.bx + 1, g.by - 1, 0); break;      // 盾は左のこぶしの前
+      case 'spear': case 'fork': put(w.type, (g.x + g.bx) / 2, (g.y + g.by) / 2, g.a); hand(); break;              // 両手で柄を持つ
+      case 'bow': case 'crossbow': put(w.type, g.bx, g.by, 0); hand(); break;                                       // 左手で持つ
+      case 'staff': case 'wand': {       // 手が高いときは柄の上のほうを握る（杖の先が絵の上で切れないように）
+        const wa = g.wa != null ? g.wa : -90, r = wa * Math.PI / 180, k = w.type === 'staff' ? Math.max(0, Math.min(26, 40 - g.y)) : 0;
+        put(w.type, g.x - Math.cos(r) * k, g.y - Math.sin(r) * k, wa); hand(); break;
+      }
+      case 'orb': hand(); put('orb', g.x + 1, g.y - 4, 0); break;
+      case 'tome': hand(); put('tome', g.x + 1, g.y - 3, 0); break;
+      case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); hand(); break;
+      case 'knuckle': hand(); put('knuckle', g.bx, g.by, 0); put('knuckle', g.x, g.y, 0); break;
+      default: put(w.type, g.x, g.y, g.a); hand(); break;
     }
     return c;
   }
   /** 手作りの英雄の1枚（F×F）。武器は手の位置に大きい武器の絵を重ねる */
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
-    if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w);
+    if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
+    if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');
+    if (DIR_POSE.test(pose)) pose = pose.replace(/_([0-9])$/, (m, n) => /walk/.test(pose) ? String(+n % 4) : '');   // 向きの 8 コマがない英雄
     if (ANIM_POSE.test(pose)) pose = pose[0] === 'w' ? 'walk' + (+pose.slice(-1) % 4) : pose[0] === 'a' ? (+pose.slice(-1) >= 4 ? 'atk1' : 'atk0') : 'idle' + (+pose.slice(-1) % 2);   // なめらかな動きがない英雄・武器
     const F = A.frame;
     const c = document.createElement('canvas');
@@ -522,19 +567,21 @@
     if (w && ART && ART.big && !NO_WEAPON_POSES.has(name)) drawWeapon(c, gp, w, name, ART.big, bigImg);
     return c;
   }
+  /** 武器の絵を 1 つ、(x, y) を柄の中心にして deg の向きで描く */
+  function putWeapon(ctx, w, type, x, y, deg, set, imgs) {
+    const T = set.meta.types[type], CELL = set.meta.cell;
+    if (!T || !imgs[type]) return;
+    const n = T.angles;
+    const ai = n > 1 ? Math.round((((deg % 360) + 360) % 360) / (360 / n)) % n : 0;
+    ctx.drawImage(imgs[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
+  }
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
   function drawWeapon(c, g, w, pose, set, imgs) {
     set = set || ART; imgs = imgs || artImg;
     const meta = set.meta, CELL = meta.cell;
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    const put = (type, x, y, deg) => {
-      const T = meta.types[type];
-      if (!T || !imgs[type]) return;
-      const n = T.angles;
-      const ai = n > 1 ? Math.round((((deg % 360) + 360) % 360) / (360 / n)) % n : 0;
-      ctx.drawImage(imgs[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
-    };
+    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, set, imgs);
     switch (w.type) {
       case 'sword': case 'greatsword': case 'axe': case 'katana': case 'mace': put(w.type, g.x, g.y, g.a); break;
       case 'spear': put('spear', g.x, g.y, g.staffA); break;                                   // 第52版: 槍は杖と同じ持ち方
@@ -742,6 +789,10 @@
     setWeaponSource(fn) { weaponSource = fn; },
     /** 第51版: なめらかな動き（待機・歩き・攻撃 8 コマ）を使えるか（その英雄の絵があり、剣を持っているとき） */
     hasAnim(id) { const def = D.heroById[id]; return animOk(def, weaponSource ? weaponSource(id) : null); },
+    /** 第53版: 今の武器での動きの組（blade / shield / polearm / bow / magic / dual）。なければ null */
+    animSet(id) { const def = D.heroById[id]; return animSetFor(def, weaponSource ? weaponSource(id) : null); },
+    /** 第53版: 正面・後ろ・斜め後ろの 8 コマがあるか */
+    hasDirAnim(id) { return dirOk(D.heroById[id]); },
     get weaponArtReady() { return artReady; },
     /** 武器のアイコン（32×32 の data URL）。絵がまだなら null */
     weaponIconUrl(type, tier, scale) {

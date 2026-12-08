@@ -1037,7 +1037,17 @@
   }
   /** 第51版: 8 コマの動き。攻撃は、待ち時間の終わりに構えてため（atk_0〜2）、当たった瞬間に振り下ろす（atk_3〜7・0.6 秒） */
   const SWING = [[0.04, 3], [0.24, 4], [0.36, 5], [0.48, 6], [0.6, 7]];
+  //   第53版: 武器の種類ごとの組（盾・槍・弓・杖・短剣と籠手と素手）と、正面・後ろ・斜め後ろの 8 コマ。杖の組は術も攻撃の 8 コマで放つ
+  const CAST = [[0.1, 1], [0.2, 2], [0.26, 3], [0.36, 4], [0.46, 5], [0.53, 6], [0.6, 7]];
   function animPose(u, rec, pose, dt) {
+    const set = S.animSet ? S.animSet(u.heroId) : (S.hasAnim(u.heroId) ? 'blade' : null);
+    const dm = /^(f|b|bd)(idle|walk)([0-9]?)$/.exec(pose);
+    if (dm) {
+      if (!S.hasDirAnim || !S.hasDirAnim(u.heroId)) return pose;
+      return dm[2] === 'walk' ? dm[1] + 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8) : dm[1] + 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
+    }
+    if (!set) return pose;
+    if (pose === 'cast' && set === 'magic' && rec.castT > 0) { const e = 0.6 - rec.castT, s = CAST.find(q => e < q[0]); return 'atk_' + (s ? s[1] : 7); }
     if (rec.swing != null) {
       rec.swing += dt;
       const s = SWING.find(q => rec.swing < q[0]);
@@ -1099,8 +1109,8 @@
         const np = dv.dir ? (/^walk/.test(pose) ? dv.dir + pose : dv.dir + 'idle') : pose;
         if (!dv.dir || hasPose(u, np)) { pose = np; flip = dv.flip; }
       }
-      // 第51版: なめらかな動きのある英雄（シエル・剣）は、待機・歩き・攻撃を 8 コマで
-      if (u.side === 'hero' && u.alive && S.hasAnim && S.hasAnim(u.heroId) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
+      // 第51版: なめらかな動きのある英雄は、待機・歩き・攻撃を 8 コマで（第53版: 武器の種類ごと・向きの絵も）
+      if (u.side === 'hero' && u.alive && S.hasAnim && (S.hasAnim(u.heroId) || (S.hasDirAnim && S.hasDirAnim(u.heroId))) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
       rec.pose = pose; rec.flipNow = flip;
       W3.setBillboardCanvas(rec.mesh, unitCanvas(u, pose), u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
