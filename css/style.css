@@ -945,3 +945,24 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .wl-tier small { margin-left: 4px; color: var(--muted); font-size: 10px; }
 .sk-gift { margin-left: 6px; padding: 0 5px; border-radius: 2px; font: italic 800 10px/1.6 var(--sw-serif, serif); color: #fff; background: linear-gradient(135deg, #ff6a8a, #b44cff 45%, #4cc9ff); }
 .atypes { grid-template-columns: repeat(4, 1fr); }
+
+/* 第54版: 鍛冶・倉庫・魔物の素材 */
+.num.drop { color: #ffd98a; font-size: 12px; font-family: inherit; background: rgba(30, 18, 4, .7); border: 1px solid rgba(255, 210, 120, .45); padding: 1px 7px; border-radius: 6px; }
+.seg.smiths { flex-wrap: wrap; margin: 6px 0; }
+.seg.smiths { display: inline-flex; max-width: 100%; }
+.seg.smiths button { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 1px; min-width: 104px; padding: 4px 10px; }
+.seg.smiths button img, .seg.smiths button canvas { width: 28px; height: 28px; image-rendering: pixelated; }
+.seg.smiths small { font-size: 10px; font-weight: 400; opacity: .85; }
+.forge-go { margin-top: 10px; padding: 10px; border-radius: 10px; background: rgba(255, 210, 120, .06); border: 1px solid rgba(255, 210, 120, .3); text-align: center; }
+.forge-go .fname { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
+.forge-go .fname b { color: #ffe3a6; }
+.forge-go p { margin: 2px 0; }
+.forge-go .btn { margin-top: 6px; min-width: 160px; }
+.forge-go .btn small, .forge .btn small { display: block; font-size: 10px; font-weight: 400; opacity: .85; }
+.synth-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: 8px 10px; margin: 6px 0; border-radius: 10px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); }
+.synth-row small { display: block; margin-top: 2px; }
+.synth-btns { display: flex; gap: 6px; flex-shrink: 0; }
+.mat-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 6px 0; }
+.mat-list .mat { display: block; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); font-size: 13px; }
+.mat-list .mat small { display: block; color: var(--muted); font-size: 11px; }
+.prod-row.locked { opacity: .5; }

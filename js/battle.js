@@ -58,6 +58,13 @@
   function techLevel(owned, id) { const v = (owned.techLv || {})[id] || {}; return { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, v.r | 0)), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, v.lv || 1)), xp: v.xp || 0, over: v.over || 0 }; }
 
   /** 英雄の戦う力（能力値・信頼度・特性・装備・術から） */
+  /** 第54版: 装備の「＋α」（魔物の素材）と質の効き目を合わせる { atk, hp, def, spd, crit, cd } */
+  function equipFx(owned) {
+    const out = { atk: 0, hp: 0, def: 0, spd: 0, crit: 0, cd: 0 };
+    const eq = owned.equip || {};
+    for (const fx of [owned.weapon && owned.weapon.fx, eq.armorFx]) if (fx) for (const k of Object.keys(out)) out[k] += Number(fx[k]) || 0;
+    return out;
+  }
   function heroStats(def, owned) {
     const c = D.CLASSES[def.cls];
     const base = D.CLASS_ATTR[def.cls], mod = def.attrMod || {};
@@ -71,11 +78,13 @@
     const at = D.EQUIP_TIERS[eq.armor || 0];
     // 第52版: 防具の種類（鎧・重鎧・革鎧・ローブ）で、素材の強さの効き方が変わる
     const am0 = (eq.armor && D.ARMORS[eq.armorType || 'mail']) ? D.ARMORS[eq.armorType || 'mail'].mod : {};
-    const aHp = at ? at.hp * (am0.hp || 1) : 0, aDef = at ? at.def * (am0.def || 1) : 0;
+    const aq = (D.QUALITY[eq.armorQ == null ? 1 : eq.armorQ] || D.QUALITY[1]).m;      // 第54版: 防具の質
+    const aHp = at ? at.hp * (am0.hp || 1) * aq : 0, aDef = at ? at.def * (am0.def || 1) * aq : 0;
+    const ef = equipFx(owned);
     // 武器: 合う武器なら強く技も使える。合わない武器は弱め・技なし。素手はもっと弱い（体術の技だけ）
     const wp = owned.weapon && D.WEAPONS[owned.weapon.type] ? owned.weapon : null;
     const fit = !!wp && D.WEAPONS[wp.type].classes.includes(def.cls);
-    const wb = wp ? (D.WEAPON_TIERS[wp.tier] ? D.WEAPON_TIERS[wp.tier].atk : 0) + (wp.bonus || 0) : 0;
+    const wb = wp ? (D.WEAPON_TIERS[wp.tier] ? D.WEAPON_TIERS[wp.tier].atk : 0) * (D.QUALITY[wp.q == null ? 1 : wp.q] || D.QUALITY[1]).m + (wp.bonus || 0) : 0;   // 第54版: 武器の質
     const wm = wp ? (D.WEAPONS[wp.type].mod || {}) : {};
     const atkW = !wp ? D.UNARMED_ATK : fit ? 1 + wb : D.WEAPON_UNFIT.atk * (1 + wb * D.WEAPON_UNFIT.bonus);
     const art = artOfWeapon(wp);
@@ -87,14 +96,14 @@
     const aw = owned.awakened ? D.AWAKEN.mult : { hp: 1, atk: 1, def: 1, spd: 1 };
     const ap = owned.awakened ? (D.AWAKEN.pers[def.pers] || {}) : {};
     return {
-      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + aHp) * aw.hp * (1 + (ap.hp || 0))),
-      atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am * aw.atk * (1 + (ap.atk || 0))),
-      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + aDef) * (wm.def || 1) * aw.def * (1 + (ap.def || 0))),
+      hp: Math.round(c.hp * (A.vit / base.vit) * (1 + traitVal(tr, 'sturdy')) * (1 + aHp) * aw.hp * (1 + (ap.hp || 0)) * (1 + ef.hp)),
+      atk: Math.round(c.atk * (A[main] / base[main]) * tb * (1 + traitVal(tr, 'might')) * atkW * (wm.atk || 1) * am * aw.atk * (1 + (ap.atk || 0)) * (1 + ef.atk)),
+      def: Math.round(c.def * (0.65 * A.vit / base.vit + 0.35 * A.str / base.str) * tb * (1 + traitVal(tr, 'guard')) * (1 + aDef) * (wm.def || 1) * aw.def * (1 + (ap.def || 0)) * (1 + ef.def)),
       // 速さ: 敏捷が高いほど速い（レベルと★で伸びた敏捷も効く。伸び方はゆるやか）
-      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * (am0.spd || 1) * aw.spd),
-      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0) + (fit ? (wm.crit || 0) : 0),
+      spd: Math.round(c.spd * (1 + 0.4 * (nA('agi') / base.agi - 1)) * (1 + 0.22 * Math.log(g)) * (1 + traitVal(tr, 'swift')) * (wm.spd || 1) * (am0.spd || 1) * aw.spd * (1 + ef.spd)),
+      critAdd: Math.max(-0.03, (nA('agi') - 10) * 0.004) + (ap.crit || 0) + (fit ? (wm.crit || 0) : 0) + ef.crit,
       evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)) + (am0.evade || 0),
-      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)) * (am0.cd || 1),
+      cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)) * (am0.cd || 1) * (1 - Math.min(0.3, ef.cd)),
       healMul: (fit ? (wm.heal || 1) : 1) * (am0.heal || 1), reach: fit ? (wm.reach || 0) : 0,   // 第52版: 聖典・ローブは回復が強く、槍は少し遠くまで届く
       armed: !!wp, fit, attrs: A, art, artRank: rank, artLv: artL ? artL.lv : 0, artTop: artL ? artL.top : true, awakened: !!owned.awakened,
     };
@@ -120,23 +129,6 @@
   function enemyStats(tpl, lv) {
     const n = lv - 1;
     return { hp: Math.round(tpl.hp * (1 + 0.08 * n)), atk: Math.round(tpl.atk * (1 + 0.11 * n)), def: Math.round(tpl.def * (1 + 0.05 * n)), spd: tpl.spd };
-  }
-  /** 塔で拾う武器（階が深いほど良い素材。まれに名のある武器） */
-  function makeLoot(fi, rng, forceRare) {
-    rng = rng || Math.random;
-    const zone = Math.floor(fi / D.FLOORS_PER_ZONE);
-    let tier = Math.min(5, 1 + Math.floor(zone / 2));
-    const r = rng();
-    if (r < 0.2) tier = Math.min(5, tier + 1); else if (r < 0.45) tier = Math.max(0, tier - 1);
-    // 第15版: 81階から上では S ランク（オリハルコン）が出る。ボス階の名のある武器は必ず S
-    if (fi >= D.WEAPON_S_FROM && ((forceRare && (fi + 1) % D.FLOORS_PER_ZONE === 0) || rng() < D.WEAPON_S_RATE)) tier = 6;
-    const type = D.WEAPON_ORDER[Math.floor(rng() * D.WEAPON_ORDER.length)];
-    const item = { kind: 'weapon', type, tier };
-    if (forceRare || rng() < D.LOOT.rare) {
-      item.name = D.RARE_WEAPON_NAMES[Math.floor(rng() * D.RARE_WEAPON_NAMES.length)] + D.WEAPONS[type].name;
-      item.bonus = Math.round((0.08 + rng() * 0.07) * 100) / 100;
-    }
-    return item;
   }
   function weaponRank(w) { return w && D.WEAPON_TIERS[w.tier] ? D.WEAPON_TIERS[w.tier].rank : ''; }
   function weaponName(w) { return !w ? '素手' : w.name || (D.WEAPON_TIERS[w.tier].name + 'の' + D.WEAPONS[w.type].name); }
@@ -583,14 +575,14 @@
     this.cmdCost = opts.cmdCost || 6;
     this.cmdCharge = this.cmdCost;
     this.rels = opts.rels || (() => 0);
-    this.potions = Object.assign({ styptic: 0, calm: 0, heal: 0 }, opts.potions || {});
-    this.potionsUsed = { styptic: 0, calm: 0, heal: 0 };
+    this.potions = Object.assign({ lesser: 0, mid: 0, high: 0 }, opts.potions || {});   // 第54版: 初級・中級・上級ポーション
+    this.potionsUsed = { lesser: 0, mid: 0, high: 0 };
     this.time = 0;
     this.state = 'running';
     this.result = null;
     this.events = [];
     this.proposal = null; this.proposed = {}; this.trustDelta = {}; this.betrayals = [];
-    this.loot = [];                       // 塔で拾った武器
+    this.drops = {};                      // 第54版: 倒した魔物が落とした素材（素材の名前 → 数）
     this.leaderId = opts.leader || null;  // 第9版: リーダー（英雄の id）
     this.plan = 'together';               // リーダーの指示: together まとまって / split 二手に / scout 偵察 / hold 守りを固める
     this.leaderDown = false;
@@ -987,8 +979,13 @@
     return true;
   };
 
-  P.potionHeal = function (u, giver) {
-    const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * 0.4));
+  /** 第54版: どのポーションを使うか（とても危ないときは強いものから、そうでなければ弱いものから） */
+  P.pickPotion = function (u) {
+    const order = u.hp / u.maxHp < 0.18 ? ['high', 'mid', 'lesser'] : ['lesser', 'mid', 'high'];
+    return order.find(k => this.potions[k] > 0) || null;
+  };
+  P.potionHeal = function (u, giver, key) {
+    const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * ((D.POTIONS[key] || D.POTIONS.lesser).heal)));
     u.hp += a;
     this.emit({ type: 'hit', from: giver.id, to: u.id, amount: a, heal: true, kind: 'potion' });
   };
@@ -1076,6 +1073,12 @@
       this.emit({ type: 'skillAwaken', unit: by.id, name: D.ARTS[by.art].name });
     }
     if (t.side === 'hero') this.lastHeroDeath = this.time;
+    // 第54版: 魔物は素材を落とす（ボスは必ず 2 つ。呼ばれた手下は落としにくい）
+    if (t.side === 'enemy' && !this.trial) {
+      const mk = D.ENEMY_DROPS[t.key];
+      const n = !mk ? 0 : t.boss ? 2 : this.rng() < D.DROP_RATE * (t.summoned ? 0.3 : 1) ? 1 : 0;
+      if (n) { this.drops[mk] = (this.drops[mk] || 0) + n; this.emit({ type: 'drop', id: t.id, mat: mk, n }); }
+    }
     this.emit({ type: 'death', id: t.id, side: t.side, by: by ? by.id : null });
     if (t.side === 'hero') {
       this.summary.deaths++;
@@ -1234,12 +1237,6 @@
     this.mission.clues = Math.min(need, this.mission.clues + def.pts);
     const verb = def.verb.replace('{npc}', this.npc.name);
     this.emit({ type: 'clue', id: c.id, kind: c.kind, x: c.x, y: c.y, unit: u.id });
-    if (c.kind === 'corpse' && this.rng() < D.LOOT.corpse) {
-      const it = makeLoot(this.floorIndex || 0, this.rng);
-      this.loot.push(it);
-      this.note(`${u.name}が亡骸のそばで「${weaponName(it)}」を見つけた`, 'loot', u);
-      this.emit({ type: 'loot', item: it, x: c.x, y: c.y, unit: u.id });
-    }
     if (this.mission.revealed) { this.note(`${u.name}が${verb}。${hint}`, 'clue', u); return; }
     if (this.mission.clues < need) this.note(`${u.name}が${verb}。${hint}（手掛かり ${this.mission.clues}/${need}）`, 'clue', u);
     else this.revealMission(u, `${verb}。${hint}`);
@@ -1500,15 +1497,14 @@
   };
 
   P.heroStatus = function (u, dt) {
-    if (u.bleed > 0 && this.potions.styptic > 0 && this.usePotion(u, 'styptic')) u.bleed = 0;
-    if (u.fear > 0 && this.potions.calm > 0 && this.usePotion(u, 'calm')) u.fear = 0;
-    // 第48版: 回復薬を飲む早さは性格しだい（慎重は 40%・勇敢は 22%・ほかは 30% を切ったら）
+    // 第48版: ポーションを飲む早さは性格しだい（慎重は 40%・勇敢は 22%・ほかは 30% を切ったら）。第54版: 初級・中級・上級から選ぶ
     const healAt = u.pers === 'careful' ? 0.4 : u.pers === 'brave' ? 0.22 : 0.3;
-    if (u.hp / u.maxHp < healAt && this.potions.heal > 0 && this.usePotion(u, 'heal')) this.potionHeal(u, u);
-    // 第48版: 仲間思いの英雄は、近くで倒れそうな仲間（HP 25% 未満）に回復薬を渡す
-    if (u.pers === 'caring' && this.potions.heal > 0 && !u.fear) {
+    if (u.hp / u.maxHp < healAt) { const k = this.pickPotion(u); if (k && this.usePotion(u, k)) this.potionHeal(u, u, k); }
+    // 第48版: 仲間思いの英雄は、近くで倒れそうな仲間（HP 25% 未満）にポーションを渡す
+    if (u.pers === 'caring' && !u.fear) {
       const ally = this.aliveHeroes().find(h => h !== u && h.hp / h.maxHp < 0.25 && this.dist(h, u) < 3.5);
-      if (ally && this.usePotion(ally, 'heal', u)) this.potionHeal(ally, u);
+      const k = ally && this.pickPotion(ally);
+      if (k && this.usePotion(ally, k, u)) this.potionHeal(ally, u, k);
     }
     if (u.bleed > 0) {
       u.bleedT -= dt;
@@ -2090,6 +2086,7 @@
       else this.damage(u, t, u.skill.mult, false, false, 'skill');
       if (tpl.summon && this.aliveEnemies().filter(e => e.camp === u.camp).length < tpl.summonMax + 1) {
         const s = this.spawnEnemy(tpl.summon, u.x, u.y, u.camp);
+        s.summoned = true;
         if (u.camp) u.camp.units.push(s);
         s.target = t;
         this.emit({ type: 'spawn', ids: [s.id] });
@@ -2141,7 +2138,7 @@
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done, names: this.mission.names },
       story: this.story ? { title: this.story.chapter.title, brief: this.story.brief, done: this.story.done, zone: this.story.zone, k: this.story.k } : null, caches: this.caches.filter(c => c.taken).length,
-      clues: this.clues.filter(c => c.found).length, loot: this.loot.slice(), learned: this.learned.slice(), trial: this.trial,
+      clues: this.clues.filter(c => c.found).length, drops: Object.assign({}, this.drops), learned: this.learned.slice(), trial: this.trial,
     };
     if (this.region) {
       const cl = this.camps.filter(c => c.cleared).map(c => c.id), tk = this.caches.filter(c => c.taken).map(c => c.id);
@@ -2163,7 +2160,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, makeLoot, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

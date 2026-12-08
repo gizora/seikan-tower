@@ -20,8 +20,9 @@
   const traitChip = (t) => `<span class="trait" title="${esc(traitText(t))}">${esc(D.TRAITS[t.id].name)}<b>${['Ⅰ', 'Ⅱ', 'Ⅲ'][t.lv - 1]}</b></span>`;
   const ACT_NAME = { train: '訓練中', social: '広場で過ごしている', rest: '休んでいる', wander: '歩き回っている', work: '働いている' };
   const actName = (o) => o.activity === 'work' && o.work && D.BUILDINGS[o.work] ? `${D.BUILDINGS[o.work].name}で働いている` : (ACT_NAME[o.activity] || '');
-  const LACK = { gold: '金貨', food: '食料', wood: '木材と石材', ore: '鉱石', mana: '魔石' };
-  const lackText = (r) => LACK[r] ? `${LACK[r]}が足りません` : r === 'floor' ? 'まだ解放されていません' : r === 'wall' ? '城壁のレベルを上げてください' : r === 'max' ? '最大です' : 'できません';
+  const LACK = { gold: '金貨', shards: '星のかけら', armory: '武器倉庫のレベル', smith: '鍛冶の腕', matcount: '魔物の素材', storage: '倉庫のレベル' };   // 第54版
+  const lackName = (r) => LACK[r] || (D.RESOURCES[r] && D.RESOURCES[r].name) || (D.MATERIALS[r] && D.MATERIALS[r].name) || '';
+  const lackText = (r) => lackName(r) ? `${lackName(r)}が足りません` : r === 'nosmith' ? '鍛冶のできる英雄がいません' : r === 'mat' ? '「＋α」の魔物の素材を選んでください' : r === 'floor' ? 'まだ解放されていません' : r === 'wall' ? '城壁のレベルを上げてください' : r === 'max' ? '最大です' : 'できません';
   const resNum = (k) => Math.floor(S().res[k] || 0);
   /** 報酬の表（gold / gems / shards / 物資）を短い文にする */
   function rewardText(rw) {
@@ -35,7 +36,19 @@
   /** 費用ボタンの小さい文字（金貨と物資） */
   const priceText = (p) => Game.costText(p) || '無料';
   // ---------- 武器（第7版） ----------
-  const weaponPct = (w) => Math.round((D.WEAPON_TIERS[w.tier].atk + (w.bonus || 0)) * 100);
+  const qm = (q) => (D.QUALITY[q == null ? 1 : q] || D.QUALITY[1]).m;
+  const weaponPct = (w) => Math.round((D.WEAPON_TIERS[w.tier].atk * qm(w.q) + (w.bonus || 0)) * 100);
+  /** 第54版: 装備の質と「＋α」の効き目の短い文（「良質・会心+2%」） */
+  function itemNote(it) {
+    if (!it) return '';
+    const out = [];
+    if (it.q != null && D.QUALITY[it.q] && D.QUALITY[it.q].name) out.push(D.QUALITY[it.q].name);
+    const M = it.mat && D.MATERIALS[it.mat];
+    if (M && M.fam) out.push(D.MAT_FAMS[M.fam].text(M.grade));
+    return out.join('・');
+  }
+  /** 第54版: 魔物の素材の短い説明（「牙・爪 / 会心+1%」） */
+  const matNote = (k) => { const M = D.MATERIALS[k]; return M && M.fam ? `${D.MAT_FAMS[M.fam].name}・${D.MAT_FAMS[M.fam].text(M.grade)}` : ''; };
   /** 第15版: 武器のランクの印（F〜S） */
   const rankTag = (w) => { const r = w && Game.weaponRank(w); return r ? `<i class="wrank rk-${r}" aria-label="${r}ランク">${r}</i>` : ''; };
   const rankTier = (tier) => rankTag({ tier });
@@ -48,9 +61,9 @@
   let armorySel = 'sword';            // 武器倉庫で選んでいる武器の種類
   let armorSel = 'mail';              // 第52版: 武器倉庫・防具の窓で選んでいる防具の種類
   /** 第52版: 防具の効き目（素材 tier・種類 type）の短い文 */
-  function armorEffect(tier, type) {
-    const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, t = D.EQUIP_TIERS[tier];
-    const out = [`守り+${Math.round(t.def * (m.def || 1) * 100)}%`, `体力+${Math.round(t.hp * (m.hp || 1) * 100)}%`];
+  function armorEffect(tier, type, q) {
+    const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, t = D.EQUIP_TIERS[tier], k = qm(q);
+    const out = [`守り+${Math.round(t.def * (m.def || 1) * k * 100)}%`, `体力+${Math.round(t.hp * (m.hp || 1) * k * 100)}%`];
     if (m.spd) out.push(`速さ${m.spd > 1 ? '+' : ''}${Math.round((m.spd - 1) * 100)}%`);
     if (m.evade) out.push(`回避+${Math.round(m.evade * 100)}%`);
     if (m.cd) out.push(`技の間隔-${Math.round((1 - m.cd) * 100)}%`);
@@ -70,10 +83,6 @@
     return out.join('・') || '癖なし';
   }
   const armorTabs = (sel, action, extra) => `<div class="wtypes atypes" role="tablist">${D.ARMOR_ORDER.map(k => `<button type="button" class="wtype ${k === sel ? 'on' : ''}" role="tab" aria-selected="${k === sel}" data-action="${action}" data-type="${k}" ${extra || ''}>${SP.armorImg(k, Math.max(1, Math.min(5, Game.buildingLv('armory'))), 'sm')}${esc(D.ARMORS[k].name)}</button>`).join('')}</div>`;
-  function forgeWBtn(type, tier, id) {
-    const pr = Game.weaponPrice(tier);
-    return `<button type="button" class="btn btn-small" data-action="forge-w" data-type="${type}" data-tier="${tier}" ${id ? `data-id="${id}"` : ''} ${Game.lack(pr) ? 'disabled' : ''}><span>${rankTier(tier)}${D.WEAPON_TIERS[tier].name}</span><small>${priceText(pr)}</small></button>`;
-  }
 
   let toastTimer = null;
   function toast(msg) {
@@ -94,9 +103,8 @@
     $('#world-name').textContent = S().base.name;
     const cap = Game.resCap();
     const prodRate = Game.productionPerHour();
-    const total = D.BUILDING_ORDER.reduce((a, k) => a + Game.buildingLv(k), 0);
     const bi = $('#base-info');
-    if (bi) bi.innerHTML = `<span title="英雄の数 / 宿舎で暮らせる数">⚔ 英雄 <b>${Object.keys(S().heroes).length}</b>/${D.DORM_CAP[Game.buildingLv('dorm')]}</span><span title="すべての施設のレベルの合計">🏰 拠点 Lv<b>${total}</b></span><span title="物資をためておける量（城壁のレベルで増える）">📦 上限 ${num(cap)}</span>`;
+    if (bi) bi.innerHTML = `<span title="英雄の数 / 宿舎で暮らせる数">⚔ 英雄 <b>${Object.keys(S().heroes).length}</b>/${D.DORM_CAP[Game.buildingLv('dorm')]}</span><span title="物資をためておける量（倉庫のレベルで増える）">📦 上限 ${num(cap)}</span>`;
     $('#res-bar').innerHTML = D.RES_KEYS.map(k => {
       const v = resNum(k);
       const rate = Math.round(prodRate[k] || 0);
@@ -168,7 +176,7 @@
     if (bare.length) list.push(`<button type="button" class="notice bare" data-action="weapon" data-id="${bare[0]}"><span>✊ ${bare.map(nameOf).map(esc).slice(0, 3).join('・')}${bare.length > 3 ? ' ほか' : ''}は素手。はじめの武器を受け取ろう</span></button>`);
     if (inj.length) list.push(`<span class="notice inj"><span>けが ${inj.map(nameOf).map(esc).join('・')}</span></span>`);
     if (s.hungry) list.push('<button type="button" class="notice hunger" data-action="building" data-key="farm"><span>🍞 食料が尽きた。英雄たちが空腹になっている</span></button>');
-    else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="fort"><span>📦 物資がいっぱい。城壁を広げるとたくさんためられる</span></button>');
+    else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="building" data-key="storage"><span>📦 物資がいっぱい。倉庫を大きくするとたくさんためられる</span></button>');
     $('#notices').innerHTML = list.join('');
   }
   function syncSoundBtn() {
@@ -226,10 +234,10 @@
       case 'plaza': return `提案 ${Math.round(D.PLAZA_CHANCE[lv] * 100)}%・仲が深まる`;
       case 'training': return `訓練の効果 ×${(1 + 0.2 * (lv - 1)).toFixed(1)}`;
       case 'strategy': return `命令 ${D.CMD_COST[lv]}秒`;
-      case 'fusion': return `費用 ×${D.FUSION_COST[lv]}`;
+      case 'storage': return `物資 ${num(D.RES_CAP[lv])}まで`;
       case 'armory': return `${D.EQUIP_TIERS[lv].name}まで`;
-      case 'alchemy': return `薬 ${D.POTION_CAP[lv]}個`;
-      case 'farm': case 'lumber': case 'mine': return Object.entries(D.PRODUCTION[key]).map(([r, p]) => `${D.RESOURCES[r].icon}+${Math.round(p.base * lv * 60)}/時`).join(' ');
+      case 'alchemy': return `ポーション ${D.POTION_CAP[lv]}個・${Object.values(D.POTIONS).filter(p => p.lv <= lv).map(p => p.name.replace('ポーション', '')).join('・')}`;
+      case 'farm': case 'lumber': case 'mine': return Object.entries(D.PRODUCTION[key]).filter(([, p]) => !p.min || lv >= p.min).map(([r, p]) => `${D.RESOURCES[r].icon}+${Math.round(p.base * lv * 60 * 10) / 10}/時`).join(' ') + (key === 'mine' ? ` 💎+${Math.round(D.MINE_GEMS.base * lv * 60 * 10) / 10}/時` : '');
       default: return '';
     }
   }
@@ -255,17 +263,10 @@
       <div class="big-actions">${lv ? '<button type="button" class="btn big" data-action="party">📜 編成と作戦</button>' : '<button type="button" class="btn big" data-action="party">📜 編成</button>'}</div>${lv ? '' : '<p class="muted center">作戦の間を建てると、細かい作戦が使える</p>'}`;
     else if (key === 'plaza') body = plazaHTML();
     else if (key === 'training') body = trainingHTML();
-    else if (key === 'armory' && lv) body = `<h3>武器を作る <span class="muted">（${D.WEAPON_TIERS[lv].name}まで）</span></h3><div class="wtypes" role="tablist">${D.WEAPON_ORDER.map(t => `<button type="button" class="wtype ${t === armorySel ? 'on' : ''}" role="tab" aria-selected="${t === armorySel}" data-action="armory-type" data-type="${t}">${SP.weaponImg({ type: t, tier: Math.min(lv, 5) }, 'sm')}${esc(D.WEAPONS[t].name)}</button>`).join('')}</div>
-      <p class="muted">${esc(D.WEAPONS[armorySel].name)}（${esc(D.ARTS[D.WEAPON_ART[armorySel]].name)}）: ${esc(D.WEAPON_NOTES[armorySel] || '')}。合う職業: ${D.WEAPONS[armorySel].classes.map(c => esc(D.CLASSES[c].name)).join('・')}</p><div class="forge"><div class="frow">${[0, 1, 2, 3, 4, 5].filter(tier => tier <= lv).map(tier => forgeWBtn(armorySel, tier)).join('')}</div></div>
-      <h3>防具を作る</h3>${armorTabs(armorSel, 'armory-atype')}
-      <p class="muted">${esc(D.ARMORS[armorSel].name)}: ${esc(D.ARMORS[armorSel].note)}（向いている職業: ${D.ARMORS[armorSel].fits.map(c => esc(D.CLASSES[c].name)).join('・')}）</p>
-      <div class="forge"><div class="frow">${[1, 2, 3, 4, 5].filter(tier => tier <= lv).map(tier =>
-      `<button type="button" class="btn btn-small" data-action="forge" data-kind="armor" data-type="${armorSel}" data-tier="${tier}" ${Game.lack(Game.forgePrice(tier)) ? 'disabled' : ''} title="${esc(armorEffect(tier, armorSel))}">${D.EQUIP_TIERS[tier].name}<small>${priceText(Game.forgePrice(tier))}</small></button>`).join('')}</div></div>
-      <p class="muted">倉庫: 武器 ${Game.weaponItems().length}本・防具 ${S().items.filter(it => it.kind === 'armor').length}個（英雄の画面で持たせる）</p>
-      <div class="big-actions"><button type="button" class="btn big" data-action="weapon-list" data-from="armory">📖 武器と防具の一覧</button></div>`;
-    else if (key === 'alchemy' && lv) body = `<h3>薬を作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
-      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ gold: p.cost, mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? priceText({ gold: p.cost, mana: p.mana }) : 'Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦闘で英雄が自分で使う</p>`;
-    else if (key === 'fusion' && lv) body = `<p class="muted">英雄の「送り出す」で特性を受け継がせる</p>`;
+    else if (key === 'armory' && lv) body = armoryHTML();
+    else if (key === 'alchemy' && lv) body = `<h3>ポーションを作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
+      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ gold: p.cost, mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ gold: p.cost, mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
+    else if (key === 'storage') body = storageHTML();
     openModal(`
       <h2 id="modal-title">${key === 'strategy' ? '🌀 時空の隙間' : def.icon + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
       <p class="muted small bdesc">${esc(def.desc)}</p>
@@ -275,6 +276,67 @@
       ${close}`);
   }
 
+  // ---------- 第54版: 武器倉庫（鍛冶）・倉庫 ----------
+  const forgeSel = { kind: 'weapon', tier: 1, mat: null, smith: null };
+  const RANK_NAME = (r) => (r >= 0 ? D.ART_RANKS[r].name : '覚えかけ');
+  function smithText(id) { const R = Game.smithRank(id); return R.r >= 0 ? `${D.ART_RANKS[R.r].name}鍛冶 Lv${R.lv}` : `鍛冶 覚えかけ ${R.progress || 0}/${D.ART_LEARN}`; }
+  function armoryHTML() {
+    const lv = Game.buildingLv('armory');
+    const smiths = Game.smiths();
+    if (!forgeSel.smith || !smiths.includes(forgeSel.smith)) forgeSel.smith = smiths[0] || null;
+    const kind = forgeSel.kind, type = kind === 'weapon' ? armorySel : armorSel;
+    const tiers = kind === 'weapon' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
+    if (!tiers.includes(forgeSel.tier)) forgeSel.tier = tiers[0];
+    const N = Game.forgeNeed(kind, type, forgeSel.tier);
+    const mats = Game.forgeMats();
+    if (forgeSel.mat && !mats.includes(forgeSel.mat)) forgeSel.mat = null;
+    if (!forgeSel.mat && N.mats) forgeSel.mat = mats.find(k => Game.matCount(k) >= N.mats) || null;
+    const block = Game.forgeBlock(kind, type, forgeSel.tier, forgeSel.mat, forgeSel.smith);
+    const tierName = (t) => kind === 'weapon' ? D.WEAPON_TIERS[t].name : D.EQUIP_TIERS[t].name;
+    const tierBtn = (t) => {
+      const n = Game.forgeNeed(kind, type, t);
+      const why = lv < n.armory ? `武器倉庫Lv${n.armory}` : forgeSel.smith && Game.smithRank(forgeSel.smith).r < n.smith ? `${RANK_NAME(n.smith)}鍛冶から` : '';
+      return `<button type="button" class="btn btn-small ${t === forgeSel.tier ? 'btn-gold' : ''}" data-action="forge-tier" data-tier="${t}" aria-pressed="${t === forgeSel.tier}">${kind === 'weapon' ? rankTier(t) : ''}${tierName(t)}<small>${why || '作れる'}</small></button>`;
+    };
+    const preview = Game.equipName(kind, kind === 'weapon' ? type : type, forgeSel.tier, N.mats ? forgeSel.mat : null, null);
+    return `<h3>鍛冶をする英雄</h3>
+      ${smiths.length ? `<div class="seg smiths" role="group" aria-label="鍛冶をする英雄">${smiths.map(id => `<button type="button" data-action="forge-smith" data-id="${id}" aria-pressed="${id === forgeSel.smith}">${SP.faceImg(id)}${esc(nameOf(id))}<small>${esc(smithText(id))}</small></button>`).join('')}</div>`
+        : '<p class="note">鍛冶のできる英雄がいない。英雄が武器倉庫で働くと、鍛冶を覚えていく</p>'}
+      <p class="muted small">鍛冶の腕（下級→中級→上級→極）が上がるほど良い素材を扱え、質の良い装備ができる。武器倉庫で働いたり、装備を作ったりすると腕が上がる</p>
+      <div class="seg" role="tablist" aria-label="作るもの"><button type="button" data-action="forge-kind" data-kind="weapon" aria-pressed="${kind === 'weapon'}">🗡️ 武器</button><button type="button" data-action="forge-kind" data-kind="armor" aria-pressed="${kind === 'armor'}">🛡️ 防具</button></div>
+      ${kind === 'weapon' ? `<div class="wtypes" role="tablist">${D.WEAPON_ORDER.map(t => `<button type="button" class="wtype ${t === armorySel ? 'on' : ''}" role="tab" aria-selected="${t === armorySel}" data-action="armory-type" data-type="${t}">${SP.weaponImg({ type: t, tier: Math.min(Math.max(1, lv), 5) }, 'sm')}${esc(D.WEAPONS[t].name)}</button>`).join('')}</div>
+      <p class="muted">${esc(D.WEAPONS[armorySel].name)}（${esc(D.ARTS[D.WEAPON_ART[armorySel]].name)}）: ${esc(D.WEAPON_NOTES[armorySel] || '')}。合う職業: ${D.WEAPONS[armorySel].classes.map(c => esc(D.CLASSES[c].name)).join('・')}</p>`
+      : `${armorTabs(armorSel, 'armory-atype')}<p class="muted">${esc(D.ARMORS[armorSel].name)}: ${esc(D.ARMORS[armorSel].note)}（向いている職業: ${D.ARMORS[armorSel].fits.map(c => esc(D.CLASSES[c].name)).join('・')}）</p>`}
+      <h3>素材（鉱石）</h3><div class="forge"><div class="frow">${tiers.map(tierBtn).join('')}</div></div>
+      <h3>＋α 魔物の素材 <span class="muted">${N.mats ? N.mats + '個' : 'いらない'}</span></h3>
+      ${N.mats ? (mats.length ? `<div class="forge"><div class="frow">${mats.map(k => `<button type="button" class="btn btn-small ${k === forgeSel.mat ? 'btn-gold' : ''}" data-action="forge-mat" data-mat="${k}" aria-pressed="${k === forgeSel.mat}" ${Game.matCount(k) < N.mats ? 'disabled' : ''}>${esc(D.MATERIALS[k].name)} ×${Game.matCount(k)}<small>${esc(matNote(k))}</small></button>`).join('')}</div></div>`
+        : '<p class="muted">魔物の素材がない（塔の中で魔物を倒すと手に入る）</p>') : ''}
+      <div class="forge-go">
+        <p class="fname">${kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(forgeSel.tier, 5) }, 'sm') : SP.armorImg(type, Math.max(1, forgeSel.tier), 'sm')}<b>${esc(preview)}</b></p>
+        <p class="muted small">${kind === 'weapon' ? `攻撃+${Math.round(D.WEAPON_TIERS[forgeSel.tier].atk * 100)}%` : esc(armorEffect(forgeSel.tier, type))}${N.mats && forgeSel.mat ? '・' + esc(D.MAT_FAMS[D.MATERIALS[forgeSel.mat].fam].text(D.MATERIALS[forgeSel.mat].grade)) : ''}（質は鍛冶の腕しだい）</p>
+        <p class="muted small">要るもの: ${esc(priceText(N.need))}${N.mats && forgeSel.mat ? `・${esc(D.MATERIALS[forgeSel.mat].name)}×${N.mats}` : ''}</p>
+        <button type="button" class="btn btn-gold" data-action="forge-go" ${block ? 'disabled' : ''}>⚒ 作る<small>${block ? esc(lackText(block)) : esc(forgeSel.smith ? nameOf(forgeSel.smith) + 'が作る' : '')}</small></button>
+      </div>
+      <p class="muted">倉庫: 武器 ${Game.weaponItems().length}本・防具 ${S().items.filter(it => it.kind === 'armor').length}個（英雄の画面で持たせる）</p>
+      <div class="big-actions"><button type="button" class="btn big" data-action="weapon-list" data-from="armory">📖 武器と防具の一覧</button></div>`;
+  }
+  function storageHTML() {
+    const lv = Game.buildingLv('storage');
+    const have = (k) => k === 'shards' ? S().shards : D.RES_KEYS.includes(k) ? resNum(k) : Game.matCount(k);
+    const fromText = (R) => Object.entries(R.from).map(([k, v]) => `${k === 'shards' ? '✦星のかけら' : D.RESOURCES[k] ? D.RESOURCES[k].icon + D.RESOURCES[k].name : D.MATERIALS[k].name}${v}（${num(have(k))}）`).join('＋');
+    const synth = Object.entries(D.SYNTH).map(([k, R]) => {
+      const max = Game.synthMax(k);
+      return `<div class="synth-row"><div><b>${esc(D.MATERIALS[k].name)}</b> <span class="muted">${Game.matCount(k)}個</span><small class="muted">${esc(R.desc)}。${fromText(R)}</small></div>
+        ${Game.canSynth(k) ? `<div class="synth-btns"><button type="button" class="btn btn-small" data-action="synth" data-key="${k}" data-n="1" ${max >= 1 ? '' : 'disabled'}>1つ</button><button type="button" class="btn btn-small" data-action="synth" data-key="${k}" data-n="${Math.max(1, max)}" ${max >= 2 ? '' : 'disabled'}>全部 ${max}</button></div>` : `<span class="muted small">倉庫Lv${R.lv}</span>`}</div>`;
+    }).join('');
+    const mats = Object.keys(D.MATERIALS).filter(k => D.MATERIALS[k].fam && Game.matCount(k) > 0).sort((a, b) => D.MATERIALS[a].grade - D.MATERIALS[b].grade);
+    return `<h3>合成</h3><div class="synth">${synth}</div>
+      <h3>魔物の素材 <span class="muted">塔の中で魔物を倒すと手に入る・装備の「＋α」に使う</span></h3>
+      ${mats.length ? `<div class="mat-list">${mats.map(k => `<span class="mat"><b>${esc(D.MATERIALS[k].name)}</b> ×${Game.matCount(k)}<small>${esc(matNote(k))}</small></span>`).join('')}</div>` : '<p class="muted">まだない</p>'}
+      <p class="muted">物資は種類ごとに ${num(D.RES_CAP[Math.max(1, lv)])} までためておける</p>
+      <div class="modal-actions"><button type="button" class="btn btn-small" data-action="supplies">📦 物資の一覧</button></div>`;
+  }
+
   // ---------- 第6版: 物資の施設・陣地・物資の一覧 ----------
   function prodHTML(key) {
     const lv = Game.buildingLv(key);
@@ -282,15 +344,16 @@
     if (!lv) return `<p class="muted">建てると${Object.keys(per).map(r => D.RESOURCES[r].name).join('と')}を作れる</p>`;
     const workers = Game.workersAt(key);
     const cap = Game.resCap();
-    const rows = Object.entries(per).map(([r, p]) => `<div class="prod-row"><span class="pi">${D.RESOURCES[r].icon}</span><span>${D.RESOURCES[r].name}<b>${num(resNum(r))}</b><small>/ ${num(cap)}</small></span>
-      <i class="meter"><b style="width:${Math.min(100, resNum(r) / cap * 100)}%"></b></i><em>+${Math.round((p.base * lv + p.worker * workers.length) * 60)}/時</em></div>`).join('');
+    const rows = Object.entries(per).map(([r, p]) => `<div class="prod-row ${p.min && lv < p.min ? 'locked' : ''}"><span class="pi">${D.RESOURCES[r].icon}</span><span>${D.RESOURCES[r].name}<b>${num(resNum(r))}</b><small>/ ${num(cap)}</small></span>
+      <i class="meter"><b style="width:${Math.min(100, resNum(r) / cap * 100)}%"></b></i><em>${p.min && lv < p.min ? `Lv${p.min}から` : `+${Math.round((p.base * lv + p.worker * workers.length) * 60 * 10) / 10}/時`}</em></div>`).join('')
+      + (key === 'mine' ? `<div class="prod-row"><span class="pi">💎</span><span>魔晶石（召喚の石）<b>${num(S().gems)}</b></span><i class="meter"></i><em>+${Math.round((D.MINE_GEMS.base * lv + D.MINE_GEMS.worker * workers.length) * 60 * 10) / 10}/時</em></div>` : '');
     return `<div class="prod">${rows}</div>
       <p class="muted">働いている英雄 ${workers.length ? workers.map(id => faceHTML(id)).join('') : 'なし'}</p>
       <p class="muted">働く英雄が多いほど、たくさん作れる（城壁 Lv${Game.fortLv('wall')} まで上げられる）</p>
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="fort">🏰 陣地を広げる</button><button type="button" class="btn btn-small" data-action="supplies">📦 物資の一覧</button></div>`;
   }
   function fortEffect(k, lv) {
-    if (k === 'wall') return `物資 ${num(D.RES_CAP[lv])}まで・施設 Lv${lv}まで`;
+    if (k === 'wall') return `畑・製材所・採掘場 Lv${lv}まで`;
     if (!lv) return 'なし';
     return `偵察 +${lv * 1.5}マス${lv >= 3 ? '・手掛かり' : ''}${lv >= 5 ? '・巣' : ''}`;
   }
@@ -314,9 +377,9 @@
     openModal(`<h2 id="modal-title">📦 物資</h2>
       ${S().hungry ? '<p class="note">食料が尽きている。英雄は空腹で、訓練しても伸びず、信頼度が下がっていく</p>' : ''}
       <div class="prod">${rows}</div>
-      <p class="muted">食料は英雄が食べ、塔へ持っていく（1人 🍞${D.RATION_PER_HERO}）。木材と石材は建物と陣地に、鉱石は装備に、魔石は薬と強い装備に使う。曜日のダンジョンでもたくさん手に入る。</p>
+      <p class="muted">食料は英雄が食べ、塔へ持っていく（1人 🍞${D.RATION_PER_HERO}）。木材と石材は建物と陣地に、鉱石（鉄・銀・ミスリル・星鉄）は装備と昇級に、魔石はポーションと強い装備に使う。採掘場と曜日のダンジョンで手に入る。ためておける量は倉庫のレベルで決まる。</p>
       <div class="big-actions">${D.PROD_BUILDINGS.map(k => `<button type="button" class="btn" data-action="building" data-key="${k}">${D.BUILDINGS[k].icon} ${D.BUILDINGS[k].name}<small>${Game.buildingLv(k) ? 'Lv' + Game.buildingLv(k) : '未建設'}</small></button>`).join('')}</div>
-      <div class="modal-actions"><button type="button" class="btn" data-action="fort">🏰 陣地</button></div>${close}`);
+      <div class="modal-actions"><button type="button" class="btn" data-action="building" data-key="storage">📦 倉庫</button><button type="button" class="btn" data-action="fort">🏰 陣地</button></div>${close}`);
   }
 
   function doBuild(key) {
@@ -543,7 +606,7 @@
     openModal(`
       <h2 id="modal-title" class="center">${best === 3 ? '✨ ★3' : '召喚'}</h2>
       <div class="pull-grid ${n === 1 ? 'one' : ''}">${cards}</div>
-      ${res.some(r => r.material) && D.HANDMADE_ONLY ? '<p class="muted center">新しい英雄はいなかった。代わりに武器や物資が届いた</p>' : ''}
+      ${res.some(r => r.material) && D.HANDMADE_ONLY ? '<p class="muted center">新しい英雄はいなかった。代わりに物資や星のかけらが届いた</p>' : ''}
       ${res.some(r => !r.isNew && !r.material) ? '<p class="note">宿舎がいっぱいで、何人かは門の向こうへ帰っていった（二度と会えない）</p>' : ''}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="close">閉じる</button>
@@ -678,7 +741,7 @@
           <p class="wl-note">${esc(D.WEAPON_NOTES[t] || '')}</p>
           <p class="wl-meta"><span>合う職業 ${W.classes.map(c => D.CLASSES[c].icon + esc(D.CLASSES[c].name)).join(' ')}</span><span>${esc(weaponModText(t))}</span></p></div></li>`;
     }).join('');
-    const tiers = D.WEAPON_TIERS.map((T, i) => `<span class="wl-tier">${rankTier(i)}${esc(T.name)}<b>+${Math.round(T.atk * 100)}%</b>${T.noForge ? '<small>81階から上で拾う</small>' : ''}</span>`).join('');
+    const tiers = D.WEAPON_TIERS.map((T, i) => `<span class="wl-tier">${rankTier(i)}${esc(T.name)}<b>+${Math.round(T.atk * 100)}%</b></span>`).join('');
     const armors = D.ARMOR_ORDER.map(k => { const A = D.ARMORS[k]; return `<li class="wl-item"><div class="wl-icon">${SP.armorImg(k, Math.max(1, Math.min(5, Game.buildingLv('armory') || 2)), 'big')}</div>
       <div class="wl-body"><b class="wl-name">${esc(A.name)}</b><p class="wl-note">${esc(A.note)}</p>
         <p class="wl-meta"><span>向いている職業 ${A.fits.map(c => D.CLASSES[c].icon + esc(D.CLASSES[c].name)).join(' ')}</span><span>星鉄で ${esc(armorEffect(5, k))}</span></p></div></li>`; }).join('');
@@ -767,7 +830,7 @@
     const tal = Game.talents(id);
     const others = Game.ownedList().filter(x => x !== id).map(x => ({ x, r: Game.rel(id, x) })).sort((a, b) => b.r - a.r);
     const best = others[0], worst = others[others.length - 1];
-    const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${o.equip[kind] ? SP.armorImg(o.equip.armorType, o.equip[kind], 'sm') + ' ' + esc(Game.armorName({ tier: o.equip[kind], type: o.equip.armorType })) : D.EQUIP_KINDS[kind].icon + ' —'}</button>`;
+    const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${o.equip[kind] ? SP.armorImg(o.equip.armorType, o.equip[kind], 'sm') + ' ' + esc(Game.armorName(Game.armorOf(id))) : D.EQUIP_KINDS[kind].icon + ' —'}</button>`;
     openModal(`
       <div class="detail-head" data-hero-detail="${id}">
         <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb${SP.isIllust(id) ? ' illust' : ''}" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
@@ -805,16 +868,16 @@
     const fits = Game.fitTypes(id);
     const items = Game.weaponItems().slice().sort((a, b) => (Game.weaponFits(id, b) - Game.weaponFits(id, a)) || b.tier - a.tier || (b.bonus || 0) - (a.bonus || 0));
     const lv = Game.buildingLv('armory');
-    const itemBtn = (it) => `<button type="button" class="btn btn-small wbtn" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.weaponImg(it)}<span><b class="wn">${rankTag(it)}${esc(Game.weaponName(it))}</b><small>攻撃+${weaponPct(it)}%${Game.weaponFits(id, it) ? '' : '・合わない'}</small></span></button>`;
+    const itemBtn = (it) => `<button type="button" class="btn btn-small wbtn" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.weaponImg(it)}<span><b class="wn">${rankTag(it)}${esc(Game.weaponName(it))}</b><small>攻撃+${weaponPct(it)}%${itemNote(it) ? '・' + esc(itemNote(it)) : ''}${Game.weaponFits(id, it) ? '' : '・合わない'}</small></span></button>`;
     openModal(`
       <h2 id="modal-title">🗡️ ${esc(h.name)}の武器</h2>
       <div class="wcur">${SP.weaponImg(w, 'big')}<div><b>${rankTag(w)}${esc(w ? Game.weaponName(w) : '素手')}</b> ${fitTag(id, w)}
-        <p class="muted">${w ? `攻撃 +${weaponPct(w)}%${Game.weaponFits(id, w) ? '・スキルが使える' : '（合わないので武器の強さは6割・攻撃も少し下がる）'}` : '攻撃が4割下がり、スキルも使えない'}</p></div></div>
+        <p class="muted">${w ? `攻撃 +${weaponPct(w)}%${itemNote(w) ? '・' + esc(itemNote(w)) : ''}${Game.weaponFits(id, w) ? '・スキルが使える' : '（合わないので武器の強さは6割・攻撃も少し下がる）'}${w.smith ? `・${esc(w.smith)}が作った` : ''}` : '攻撃が4割下がり、スキルも使えない'}</p></div></div>
       <p class="muted">${esc(D.CLASSES[h.cls].name)}に合う武器: ${fits.map(t => esc(D.WEAPONS[t].name)).join('・')}</p>
       ${Game.canClaimStarter(id) ? `<h3>はじめの武器（無料・1回だけ）</h3><div class="forge"><div class="frow">${fits.map(t => `<button type="button" class="btn btn-small btn-gold wbtn" data-action="starter" data-id="${id}" data-type="${t}">${SP.weaponImg({ type: t, tier: 0 })}<span>木の${esc(D.WEAPONS[t].name)}</span></button>`).join('')}</div></div>` : ''}
       <h3>倉庫の武器 <span class="muted">${items.length}本</span></h3>
-      ${items.length ? `<div class="forge"><div class="frow">${items.map(itemBtn).join('')}</div></div>` : '<p class="muted">倉庫にない（武器倉庫で作る・塔で拾う）</p>'}
-      ${lv ? `<h3>作る <span class="muted">（${D.WEAPON_TIERS[lv].name}まで）</span></h3><div class="forge">${fits.map(t => `<div class="frow"><span class="wname">${esc(D.WEAPONS[t].name)}</span>${[0, 1, 2, 3, 4, 5].filter(tier => tier <= lv).map(tier => forgeWBtn(t, tier, id)).join('')}</div>`).join('')}</div>` : '<p class="muted">武器倉庫を建てると作れる</p>'}
+      ${items.length ? `<div class="forge"><div class="frow">${items.map(itemBtn).join('')}</div></div>` : '<p class="muted">倉庫にない（武器倉庫で鍛冶の英雄が作る）</p>'}
+      ${lv ? `<div class="modal-actions"><button type="button" class="btn" data-action="forge-for" data-kind="weapon" data-type="${esc(w && Game.weaponFits(id, w) ? w.type : fits[0] || 'sword')}">⚒ 武器倉庫で作る</button></div>` : '<p class="muted">武器倉庫を建てると作れる</p>'}
       ${w ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="weapon">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
   }
   function equipModal(id, kind, type) {
@@ -822,15 +885,14 @@
     const fit = Game.armorFor(id);
     const items = S().items.filter(it => it.kind === kind).sort((a, b) => ((b.type === fit) - (a.type === fit)) || b.tier - a.tier);
     const cur = o.equip[kind];
-    const forgeT = Math.min(Game.maxForgeTier(), 5);
     const sel = D.ARMORS[type] ? type : (cur ? o.equip.armorType || 'mail' : fit);
     openModal(`
       <h2 id="modal-title">${D.EQUIP_KINDS[kind].icon} ${esc(nameOf(id))}の${D.EQUIP_KINDS[kind].name}</h2>
-      <p class="effect">いま: <b>${cur ? esc(Game.armorName({ tier: cur, type: o.equip.armorType })) : 'なし'}</b>${cur ? ` <small class="muted">${esc(armorEffect(cur, o.equip.armorType || 'mail'))}</small>` : ''}</p>
+      <p class="effect">いま: <b>${cur ? esc(Game.armorName(Game.armorOf(id))) : 'なし'}</b>${cur ? ` <small class="muted">${esc(armorEffect(cur, o.equip.armorType || 'mail', o.equip.armorQ))}${itemNote(Game.armorOf(id)) ? '・' + esc(itemNote(Game.armorOf(id))) : ''}</small>` : ''}</p>
       <p class="muted">${esc(D.CLASSES[D.heroById[id].cls].name)}に向いている防具: ${D.ARMOR_ORDER.filter(k => D.ARMORS[k].fits.includes(D.heroById[id].cls)).map(k => esc(D.ARMORS[k].name)).join('・')}</p>
       <h3>倉庫の防具 <span class="muted">${items.length}個</span></h3>
-      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm')}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail'))}</small></button>`).join('') : '<span class="muted">倉庫にない</span>'}</div></div>
-      ${forgeT ? `<h3>作る</h3>${armorTabs(sel, 'equip-atype', `data-id="${id}" data-kind="${kind}"`)}<p class="muted">${esc(D.ARMORS[sel].note)}</p><div class="forge"><div class="frow">${[1, 2, 3, 4, 5].filter(t => t <= forgeT).map(t => `<button type="button" class="btn btn-small" data-action="forge" data-kind="${kind}" data-type="${sel}" data-tier="${t}" data-id="${id}" ${Game.lack(Game.forgePrice(t)) ? 'disabled' : ''} title="${esc(armorEffect(t, sel))}">${D.EQUIP_TIERS[t].name}の${esc(D.ARMORS[sel].name)}<small>${priceText(Game.forgePrice(t))}</small></button>`).join('')}</div></div>` : '<p class="muted">武器倉庫を建てると作れる</p>'}
+      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm')}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail', it.q))}${itemNote(it) ? '・' + esc(itemNote(it)) : ''}</small></button>`).join('') : '<span class="muted">倉庫にない（武器倉庫で鍛冶の英雄が作る）</span>'}</div></div>
+      ${Game.buildingLv('armory') ? `<div class="modal-actions"><button type="button" class="btn" data-action="forge-for" data-kind="armor" data-type="${sel}">⚒ 武器倉庫で作る</button></div>` : '<p class="muted">武器倉庫を建てると作れる</p>'}
       ${cur ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="${kind}">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
   }
   /** 昇級の試練: その英雄ひとりで特別な階に挑む。勝てば昇級（素材を払う）。負けてもけがで済む */
@@ -881,33 +943,13 @@
       ${pi.reason === 'materials' ? `<p class="note">素材が足りない（${esc(lackText(pi.lack))}）</p>` : ''}
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="trial-start" data-id="${id}" ${pi.can ? '' : 'disabled'}>試練に挑む</button></div>`, { back: () => heroDetail(id) });
   }
-  function farewellModal(id, receiverId, traitIndex) {
+  function farewellModal(id) {
     const h = D.heroById[id];
-    const o = Game.owned(id);
-    traitIndex = traitIndex || 0;
-    const others = Game.ownedList().filter(x => x !== id);
-    if (!others.length) { toast('最後の一人は送り出せません'); return; }
-    const trait = o.traits[traitIndex];
-    const canFuse = Game.canFuse();
-    let preview = '', cost = 0;
-    if (canFuse && receiverId && trait) {
-      const p = Game.inheritPreview(receiverId, trait);
-      const rn = nameOf(receiverId);
-      cost = Game.inheritCost(trait);
-      preview = p.mode === 'merge' ? `${esc(rn)}: ${D.TRAITS[p.id].name} Lv${p.from} → Lv${p.lv}` : p.mode === 'add' ? `${esc(rn)}: ＋${D.TRAITS[p.id].name} Lv${p.lv}` : `${esc(rn)}: ${D.TRAITS[p.replaced].name} → ${D.TRAITS[p.id].name} Lv${p.lv}`;
-    }
-    const enough = S().gold >= cost;
+    if (!Game.ownedList().some(x => x !== id)) { toast('最後の一人は送り出せません'); return; }
     openModal(`
       <h2 id="modal-title">${esc(h.name)}を送り出す <span class="muted">✦+${Game.farewellShards(id)}</span></h2>
-      <p class="muted">二度と戻らない。装備は倉庫に戻る。</p>
-      ${canFuse ? `<h3>特性を受け継がせる</h3>
-      <div class="seg" role="group" aria-label="受け継がせる特性">${o.traits.map((t, i) => `<button type="button" data-action="fw" data-id="${id}" data-r="${receiverId || ''}" data-i="${i}" aria-pressed="${i === traitIndex}">${esc(D.TRAITS[t.id].name)} ${['Ⅰ', 'Ⅱ', 'Ⅲ'][t.lv - 1]}</button>`).join('')}</div>
-      <div class="roster" style="margin-top:8px">
-        <button type="button" class="hero-card ${!receiverId ? 'picked' : ''}" data-action="fw" data-id="${id}" data-r="" data-i="${traitIndex}" aria-pressed="${!receiverId}"><span class="he big">✕</span><span class="hn">なし</span></button>
-        ${others.map(x => `<button type="button" class="hero-card r${Game.owned(x).star} ${receiverId === x ? 'picked' : ''}" data-action="fw" data-id="${id}" data-r="${x}" data-i="${traitIndex}" aria-pressed="${receiverId === x}"><span class="he">${SP.faceImg(x)}</span><span class="hn">${esc(nameOf(x))}</span></button>`).join('')}
-      </div>
-      ${preview ? `<p class="note">${preview}　🪙${num(cost)}</p>` : ''}` : '<p class="muted">合成所を建てると特性を受け継がせられる</p>'}
-      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="fw-do" data-id="${id}" data-r="${canFuse ? receiverId || '' : ''}" data-i="${traitIndex}" ${enough ? '' : 'disabled'}>送り出す</button></div>`, { back: () => heroDetail(id) });
+      <p class="muted">二度と戻らない。装備は倉庫に戻る。星のかけらを残していく（倉庫で昇級石にできる）。</p>
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="fw-do" data-id="${id}">送り出す</button></div>`, { back: () => heroDetail(id) });
   }
 
   // ---------- 編成・作戦（戦略室から） ----------
@@ -1327,7 +1369,7 @@
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
         ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
-        ${(reward.loot || []).length ? `<p class="rewards center sup loot">拾った武器 ${reward.loot.map(w => SP.weaponImg(w, 'sm') + rankTag(w) + esc(Game.weaponName(w))).join('　')}</p>` : ''}
+        ${Object.keys(reward.drops || {}).length ? `<p class="rewards center sup loot">魔物の素材 ${Object.entries(reward.drops).map(([k, n]) => esc(D.MATERIALS[k].name) + '×' + n).join('　')}</p>` : ''}
         ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => D.RESOURCES[k].icon + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
@@ -1530,14 +1572,6 @@
         if ($('#modal [data-hero-detail]')) heroDetail(p.heroId); else buildingModal('plaza');
         break;
       }
-      case 'forge': {
-        const r = Game.forge(el.dataset.kind, Number(el.dataset.tier), id || null, el.dataset.type);
-        if (!r.ok) { toast(lackText(r.reason)); break; }
-        renderWallet();
-        toast(`${Game.armorName(r.item)}を作った`);
-        if (id) heroDetail(id); else buildingModal('armory');
-        break;
-      }
       case 'brew': { const r = Game.brew(el.dataset.key); if (!r.ok) { toast(r.reason === 'cap' ? 'これ以上持てない' : lackText(r.reason)); break; } renderWallet(); buildingModal('alchemy'); break; }
       case 'equip': equipModal(id, el.dataset.kind); break;
       case 'leader': if (Game.setLeader(id)) { toast(`${nameOf(id)}をリーダーにした`); Room.say && Room.say(id, 'start'); } partyModal(); break;
@@ -1547,19 +1581,30 @@
       case 'weapon': weaponModal(id); break;
       case 'armory-type': armorySel = el.dataset.type; buildingModal('armory'); break;
       case 'armory-atype': armorSel = el.dataset.type; buildingModal('armory'); break;
+      case 'forge-kind': forgeSel.kind = el.dataset.kind; forgeSel.tier = el.dataset.kind === 'weapon' ? 1 : 1; buildingModal('armory'); break;
+      case 'forge-tier': forgeSel.tier = Number(el.dataset.tier); buildingModal('armory'); break;
+      case 'forge-mat': forgeSel.mat = el.dataset.mat; buildingModal('armory'); break;
+      case 'forge-smith': forgeSel.smith = el.dataset.id; buildingModal('armory'); break;
+      case 'forge-for': forgeSel.kind = el.dataset.kind; if (el.dataset.kind === 'weapon') armorySel = el.dataset.type; else armorSel = el.dataset.type; buildingModal('armory'); break;
+      case 'forge-go': {
+        const r = Game.forgeItem(forgeSel.kind, forgeSel.kind === 'weapon' ? armorySel : armorSel, forgeSel.tier, forgeSel.mat, forgeSel.smith);
+        if (!r.ok) { toast(lackText(r.reason)); break; }
+        renderWallet();
+        buildingModal('armory', `${nameOf(r.smith)}が「${r.item.name}」を作った${r.smithUp ? `（${r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった'}）` : ''}`);
+        break;
+      }
+      case 'synth': {
+        const r = Game.synth(el.dataset.key, Number(el.dataset.n));
+        if (!r.ok) { toast(lackText(r.reason)); break; }
+        renderWallet();
+        buildingModal('storage', `${D.MATERIALS[r.key].name}を ${r.n}個 作った`);
+        break;
+      }
       case 'equip-atype': equipModal(id, el.dataset.kind, el.dataset.type); break;
       case 'weapon-list': weaponListModal(el.dataset.from); break;
       case 'starter': {
         if (Game.claimStarter(id, el.dataset.type)) { toast(`${nameOf(id)}が木の${D.WEAPONS[el.dataset.type].name}を受け取った`); refreshHome(); }
         heroDetail(id);
-        break;
-      }
-      case 'forge-w': {
-        const r = Game.forgeWeapon(el.dataset.type, Number(el.dataset.tier), id || null);
-        if (!r.ok) { toast(r.reason === 'armory' ? '武器倉庫のレベルが足りない' : lackText(r.reason)); break; }
-        renderWallet();
-        toast(`${Game.weaponName(r.item)}を作った${id ? `（${nameOf(id)}が持った）` : ''}`);
-        if (id) weaponModal(id); else buildingModal('armory');
         break;
       }
       case 'equip-set': Game.equip(id, Number(el.dataset.uid)); refreshHome(); heroDetail(id); break;
@@ -1579,14 +1624,13 @@
       case 'card': cardModal.skip = false; openModal(`<h2 id="modal-title" class="center">カード</h2>${cardHTML(id)}`, { back: el.dataset.from === 'zukan' ? zukanModal : () => heroDetail(id) }); break;
       case 'zukan': zukanModal(); break;
       case 'card-next': closeModal(); break;
-      case 'farewell': farewellModal(id, null, 0); break;
-      case 'fw': farewellModal(id, el.dataset.r || null, Number(el.dataset.i)); break;
+      case 'farewell': farewellModal(id); break;
       case 'fw-do': {
         const name = nameOf(id);
-        const r = Game.farewell(id, el.dataset.r || null, Number(el.dataset.i));
+        const r = Game.farewell(id);
         if (!r.ok) { toast(r.reason === 'gold' ? '金貨が足りません' : r.reason === 'last' ? '最後の一人は送り出せません' : '送り出せません'); break; }
         modalOnClose = null; closeModal(); refreshHome();
-        toast(`${name}は故郷へ帰った（✦+${r.shards}）${r.inherit ? `・${nameOf(r.inherit.receiver)}が「${D.TRAITS[r.inherit.id].name}」を受け継いだ` : ''}`);
+        toast(`${name}は故郷へ帰った（✦+${r.shards}）`);
         break;
       }
       case 'toggle-party': {

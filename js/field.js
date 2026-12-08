@@ -984,6 +984,7 @@
         if (g) { g.gesture = { pose: 'point', t: 0.9 }; number(e.from, '薬を渡す', 'heal'); }
         break;
       }
+      case 'drop': { const M = D.MATERIALS[e.mat]; if (M) { number(e.id, (M.icon || '◆') + M.name + (e.n > 1 ? ' ×' + e.n : ''), 'drop'); fxAtUnit('pickups/collect-burst', e.id, 0.5, 1 / 24); } break; }   // 第54版: 魔物の素材
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
     }

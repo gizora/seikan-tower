@@ -13,12 +13,12 @@
   const IMG = 'img/base/';
   // 施設の絵の大きさ（Lv1〜5 の [幅, 高さ]。tests/cut_facilities.py が作った tests/base_meta.json から）
   // [幅, 高さ, 土台の円の中心の高さ（絵の上から）]。Lv5 の幅を空き地に合わせて縮めた大きさ（tests/base_meta.json から）
-  const FAC = {"dorm":[[187,164,106],[193,187,129],[240,262,188],[255,272,196],[300,321,232]],"gate":[[93,59,29],[183,152,80],[195,217,144],[199,278,167],[250,368,246]],"fusion":[[111,94,59],[131,145,105],[186,212,147],[211,286,215],[250,372,289]],"armory":[[170,158,108],[192,181,126],[208,209,149],[227,250,182],[260,296,211]],"training":[[155,109,60],[196,134,74],[261,179,96],[287,236,142],[400,302,179]],"dock":[[131,121,65],[171,190,144],[219,231,158],[234,339,235],[300,409,236]],"alchemy":[[130,135,88],[150,173,120],[180,252,178],[230,282,188],[270,385,271]]};   // 錬金場は Lv ごとの幅で、表示する大きさのまま切り出している（引き伸ばさない）
+  const FAC = {"dorm":[[187,164,106],[193,187,129],[240,262,188],[255,272,196],[300,321,232]],"gate":[[93,59,29],[183,152,80],[195,217,144],[199,278,167],[250,368,246]],"storage":[[111,94,59],[131,145,105],[186,212,147],[211,286,215],[250,372,289]],"armory":[[170,158,108],[192,181,126],[208,209,149],[227,250,182],[260,296,211]],"training":[[155,109,60],[196,134,74],[261,179,96],[287,236,142],[400,302,179]],"dock":[[131,121,65],[171,190,144],[219,231,158],[234,339,235],[300,409,236]],"alchemy":[[130,135,88],[150,173,120],[180,252,178],[230,282,188],[270,385,271]]};   // 錬金場は Lv ごとの幅で、表示する大きさのまま切り出している（引き伸ばさない）
   // 平らな施設（英雄が中に入って歩く）。重なりの順番では地面として扱う
   const FLAT = { training: 1 };
   // ---------- 施設の位置（第25版の修正: 建物の土台の円の中心 = 土台の絵の空き地の中心。どの Lv でも空き地の真ん中に建つ） ----------
   const PLOTS = {
-    dorm: { x: 1090, y: 488 }, fusion: { x: 1565, y: 560 }, armory: { x: 1330, y: 722 }, alchemy: { x: 1062, y: 852 },
+    dorm: { x: 1090, y: 488 }, storage: { x: 1565, y: 560 }, armory: { x: 1330, y: 722 }, alchemy: { x: 1062, y: 852 },
     training: { x: 1150, y: 1252 }, gate: { x: 1816, y: 868 }, dock: { x: 1728, y: 1398 },       // 召喚所は土台の魔法陣の台の上。発着場は下の門から伸びる石の桟橋の先
     farm: { x: 459, y: 854 }, lumber: { x: 694, y: 641 }, mine: { x: 2083, y: 598 },
   };
@@ -41,7 +41,7 @@
   const EDGES = [['R', 'C1'], ['C1', 'K1'], ['K1', 'C2'], ['K1', 'K2'], ['K2', 'K3'], ['K3', 'F'], ['K3', 'K4'], ['K4', 'A'], ['C2', 'DM'], ['DM', 'W1'], ['W1', 'WG'], ['C2', 'GP'], ['GP', 'GS'], ['GS', 'A'], ['GS', 'AL'], ['WG', 'FA'], ['WG', 'L'], ['A', 'P'], ['P', 'G'], ['G', 'G2'], ['G2', 'ME'], ['ME', 'MI'], ['P', 'M'], ['M', 'TR'], ['P', 'S'], ['S', 'DK']];
   const ADJ = {};
   for (const [a, b] of EDGES) { (ADJ[a] = ADJ[a] || []).push(b); (ADJ[b] = ADJ[b] || []).push(a); }
-  const NODE_OF = { fusion: 'F', mine: 'MI', alchemy: 'AL', lumber: 'L', dorm: 'DM', armory: 'A', farm: 'FA', gate: 'G', training: 'TR', dock: 'DK', plaza: 'P', rift: 'R', memorial: 'M' };
+  const NODE_OF = { storage: 'F', mine: 'MI', alchemy: 'AL', lumber: 'L', dorm: 'DM', armory: 'A', farm: 'FA', gate: 'G', training: 'TR', dock: 'DK', plaza: 'P', rift: 'R', memorial: 'M' };
   const rnd = (a, b) => a + Math.random() * (b - a);
   const chance = (p) => Math.random() < p;
 
@@ -216,7 +216,7 @@
     let art = '';
     if (lv > 0 && FAC[key]) {
       const n = Math.min(5, lv), F = foot(key, n);
-      art = `<image class="bm-fac" href="${IMG}fac_${key}_${n}.webp" x="${-F.w / 2}" y="${(-F.dy).toFixed(1)}" width="${F.w}" height="${F.h}"/>`;
+      art = `<image class="bm-fac" href="${IMG}fac_${key === 'storage' ? 'fusion' : key}_${n}.webp" x="${-F.w / 2}" y="${(-F.dy).toFixed(1)}" width="${F.w}" height="${F.h}"/>`;
     } else if (lv === 0) art = lotArt(key);
     e.innerHTML = art + `<title>${name} ${lv ? 'Lv' + lv : '未建設'}</title>`;
     e.classList.toggle('lv0', lv === 0);
@@ -290,7 +290,7 @@
     if (info.activity === 'rest') { if (chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
     // ふだん: 建っている施設をのぞいて回る
     const opts2 = [['plaza', 3]];
-    for (const k of ['armory', 'alchemy', 'fusion', 'dock', 'gate', 'training', 'farm', 'lumber', 'mine', 'dorm']) if (built(k)) opts2.push([k, 1]);
+    for (const k of ['armory', 'alchemy', 'storage', 'dock', 'gate', 'training', 'farm', 'lumber', 'mine', 'dorm']) if (built(k)) opts2.push([k, 1]);
     opts2.push(['rift', 1]);
     if (fallenShown) opts2.push(['memorial', 1]);
     const tot = opts2.reduce((a, b) => a + b[1], 0);
@@ -315,7 +315,7 @@
   }
 
   const ICONS = { proposal: ['!', '#ffd040'], quarrel: ['怒', '#ff5a5a'], injured: ['✚', '#ff8a8a'], hungry: ['腹', '#ffb070'], sleep: ['Z', '#a8c8ff'], rest: ['…', '#ffffff'], plaza: ['♪', '#ffffff'], sit: ['♪', '#ffffff'], talk: ['…', '#ffffff'], eat: ['♪', '#ffe0a0'],
-    'visit-armory': ['⚒', '#e8e8f0'], 'visit-alchemy': ['⚗', '#8affc8'], 'visit-fusion': ['✦', '#d8b8ff'], 'visit-dock': ['☁', '#ffffff'], 'visit-gate': ['✧', '#ffe08a'], 'visit-rift': ['？', '#d8b8ff'], 'visit-dorm': ['⌂', '#ffffff'], mourn: ['…', '#c8d0e0'] };
+    'visit-armory': ['⚒', '#e8e8f0'], 'visit-alchemy': ['⚗', '#8affc8'], 'visit-storage': ['📦', '#f0d8a8'], 'visit-dock': ['☁', '#ffffff'], 'visit-gate': ['✧', '#ffe08a'], 'visit-rift': ['？', '#d8b8ff'], 'visit-dorm': ['⌂', '#ffffff'], mourn: ['…', '#c8d0e0'] };
   function setIcon(h, key) {
     if (h.iconKey === key) return;
     h.iconKey = key;
@@ -323,7 +323,7 @@
     const spec = ICONS[key];
     ic.innerHTML = spec ? `<g class="ch-pop"><ellipse cx="0" cy="-74" rx="11" ry="10" fill="rgba(20,22,30,.78)" stroke="#fff" stroke-width="1.2"/><path d="M-3,-65 L0,-60 L3,-65 Z" fill="rgba(20,22,30,.78)"/><text x="0" y="-70" text-anchor="middle" font-size="12" font-weight="800" fill="${spec[1]}">${spec[0]}</text></g>` : '';
   }
-  const PROD_TEXT = { farm: '+食料', lumber: '+木材', mine: '+石材' };
+  const PROD_TEXT = { farm: '+食料', lumber: '+木材', mine: '+鉱石', armory: '⚒鍛冶' };
   function popup(x, y, text, color) {
     const e = mk('text', { class: 'bm-popup', x: x.toFixed(0), y: (y - 70).toFixed(0), 'text-anchor': 'middle', fill: color || '#fff8d0' }, layers.fx);
     e.textContent = text;

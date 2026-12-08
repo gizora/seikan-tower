@@ -16,11 +16,12 @@
   // 第10版: だれでも★1から。★ごとのレベルの上限まで育てると、素材を払い「試練」を突破して昇級できる（★6 Lv99 まで）
   // cost: 次の★へ昇級する素材 / trial: 試練の階（その英雄ひとりで挑む）
   const STARS = {
-    1: { mult: 1.0,  maxLv: 10, cost: { shards: 30, wood: 60 },                 trial: 3 },
-    2: { mult: 1.12, maxLv: 25, cost: { shards: 80, wood: 120, ore: 40 },       trial: 17 },
-    3: { mult: 1.25, maxLv: 40, cost: { shards: 200, ore: 150, mana: 20 },      trial: 33 },
-    4: { mult: 1.4,  maxLv: 60, cost: { shards: 450, ore: 300, mana: 60 },      trial: 52 },
-    5: { mult: 1.6,  maxLv: 80, cost: { shards: 900, ore: 500, mana: 150 },     trial: 74 },
+    // 第54版: 昇級には昇級石（倉庫で星のかけら 10 個から作る）を使う
+    1: { mult: 1.0,  maxLv: 10, cost: { ascend: 3, wood: 60 },                  trial: 3 },
+    2: { mult: 1.12, maxLv: 25, cost: { ascend: 8, wood: 120, ore: 40 },        trial: 17 },
+    3: { mult: 1.25, maxLv: 40, cost: { ascend: 20, ore: 150, mana: 20 },       trial: 33 },
+    4: { mult: 1.4,  maxLv: 60, cost: { ascend: 45, silver: 60, mana: 60 },     trial: 52 },
+    5: { mult: 1.6,  maxLv: 80, cost: { ascend: 90, mithril: 60, mana: 150 },   trial: 74 },
     6: { mult: 1.8,  maxLv: 99, cost: null },
   };
   const MAX_STAR = 6;
@@ -149,7 +150,7 @@
   ];
   const HANDMADE_ONLY = true;          // true: 召喚で出るのは ROSTER の英雄だけ（テストでは false にして自動の英雄も使う）
   // 新しい英雄がいないときに召喚で出るもの（武器と物資）
-  const GACHA_MATERIAL = { weapon: 0.4, res: 0.45, shards: 0.15, rare: 0.12, res_amount: { ore: [30, 90], mana: [8, 30], wood: [60, 160], stone: [50, 140] }, shards_amount: [20, 60] };
+  const GACHA_MATERIAL = { weapon: 0, res: 0.6, shards: 0.4, rare: 0, res_amount: { ore: [30, 90], silver: [10, 30], mana: [8, 30], wood: [60, 160], stone: [50, 140] }, shards_amount: [20, 60] };   // 第54版: 武器は出ない（鍛冶で作る）
 
   const HEROES = [
     // ★3
@@ -508,8 +509,7 @@
     join:   { name: '次の戦いへの参加', trust: 6, desc: '編成に入る（いっぱいなら一番弱い英雄と交代）' },
     tactic: { name: '作戦の変更',       trust: 4, desc: '作戦をこの英雄の考えに変える' },
     feast:  { name: '宴会',             trust: 3, desc: '食料を使い、待機室の全員の信頼度が上がる' },
-    potion: { name: '薬の補充',         trust: 3, desc: '金貨を払い、薬を1つ作る', need: 'alchemy' },
-    forge:  { name: '装備の新調',       trust: 4, desc: '金貨を払い、この英雄に新しい装備を作る', need: 'armory' },
+    potion: { name: '薬の補充',         trust: 3, desc: '金貨を払い、初級ポーションを1つ作る', need: 'alchemy' },
   };
   // 戦闘中の提案
   const BATTLE_PROPOSALS = {
@@ -544,17 +544,17 @@
     plaza:    { name: '広場',     icon: '⛲', start: 1, desc: '英雄が集まって過ごす。仲が深まり、提案が出やすくなる' },
     training: { name: '訓練所',   icon: '🎯', start: 1, desc: '訓練した英雄の能力が上がる（才能がないと上がらない）' },
     strategy: { name: '作戦の間', icon: '🗺️', start: 0, desc: '時空の隙間（塔への門）のそばの部屋。細かい作戦が使え、命令を出しやすくなる' },
-    fusion:   { name: '合成所',   icon: '⚗️', start: 0, desc: '送り出す英雄の特性を受け継がせる。費用が下がる' },
-    armory:   { name: '武器倉庫', icon: '⚔️', start: 0, desc: '装備を作る。良い装備を作れるようになる' },
-    alchemy:  { name: '錬金場',   icon: '🧪', start: 0, desc: '薬を作る。持っていける数が増える' },
+    storage:  { name: '倉庫',     icon: '📦', start: 1, desc: '物資と素材をためておく。星のかけらから昇級石を、鉱石から鋼塊などを合成する。レベルが上がるとたくさんためられる' },   // 第54版: 合成所の代わり
+    armory:   { name: '武器倉庫', icon: '⚔️', start: 0, desc: '鍛冶の英雄が、鉱石と魔物の素材で武器と防具を作る。良い素材を扱えるようになる' },
+    alchemy:  { name: '錬金場',   icon: '🧪', start: 0, desc: 'ポーションを作る。持っていける数が増え、上のポーションを作れるようになる' },
   };
   // 第6版: 物資を作る施設（城壁の外側に広げた陣地に建つ）
   BUILDINGS.farm =   { name: '畑',     icon: '🌾', start: 1, prod: true, desc: '食料を作る。働く英雄が多いほど増える' };
   BUILDINGS.lumber = { name: '製材所', icon: '🪵', start: 1, prod: true, desc: '木材を作る。建設に使う' };
-  BUILDINGS.mine =   { name: '採掘場', icon: '⛏️', start: 0, prod: true, desc: '石材を掘る。ときどき鉱石と魔石も出る（装備と薬に使う）' };
+  BUILDINGS.mine =   { name: '採掘場', icon: '⛏️', start: 0, prod: true, desc: '石材と鉱石を掘る。レベルが上がると銀・ミスリル・星鉄の鉱石も出る。魔石と、召喚に使う魔晶石もときどき出る' };
   // 第19版: 飛行船で別の島へ（曜日のダンジョン）
   BUILDINGS.dock =   { name: '飛行船発着場', icon: '⛵', start: 1, desc: '飛行船で別の島へ渡る（曜日のダンジョン）。持ち帰る物資と、1日に行ける回数が増える' };
-  const BUILDING_ORDER = ['gate', 'dorm', 'plaza', 'training', 'strategy', 'fusion', 'armory', 'alchemy', 'farm', 'lumber', 'mine', 'dock'];
+  const BUILDING_ORDER = ['gate', 'dorm', 'plaza', 'training', 'strategy', 'storage', 'armory', 'alchemy', 'farm', 'lumber', 'mine', 'dock'];
   const DOCK_MULT = [0, 1, 1.15, 1.3, 1.5, 1.75];    // 曜日のダンジョンで持ち帰る物資
   const DOCK_TRIES = [0, 3, 3, 4, 4, 5];              // 1日に行ける回数
   const PROD_BUILDINGS = ['farm', 'lumber', 'mine'];
@@ -569,23 +569,28 @@
     food: { name: '食料',       icon: '🍞', short: '食' },
     wood: { name: '木材',       icon: '🪵', short: '木' },
     stone: { name: '石材',      icon: '🧱', short: '石' },
-    ore:  { name: '鉱石',       icon: '🪨', short: '鉱' },
+    ore:  { name: '鉄鉱石',     icon: '🪨', short: '鉄' },
+    silver: { name: '銀鉱石',   icon: '🥈', short: '銀' },        // 第54版: 鉱石を素材ごとに分けた
+    mithril: { name: 'ミスリル鉱石', icon: '💠', short: 'ミ' },
+    starIron: { name: '星鉄鉱石', icon: '🌠', short: '星' },
     mana: { name: '魔石',       icon: '🔮', short: '魔' },
   };
-  const RES_KEYS = ['food', 'wood', 'stone', 'ore', 'mana'];
-  const START_RES = { food: 120, wood: 80, stone: 40, ore: 20, mana: 10 };
+  const RES_KEYS = ['food', 'wood', 'stone', 'ore', 'silver', 'mithril', 'starIron', 'mana'];
+  const START_RES = { food: 120, wood: 80, stone: 40, ore: 20, silver: 0, mithril: 0, starIron: 0, mana: 10 };
   // 1分（待機室の時間1つ）あたりにできる量 = 施設 Lv × base + 働いている英雄1人あたり worker
   const PRODUCTION = {
     farm:   { food: { base: 0.45, worker: 0.35 } },
     lumber: { wood: { base: 0.35, worker: 0.3 } },
-    mine:   { stone: { base: 0.3, worker: 0.26 }, ore: { base: 0.2, worker: 0.17 }, mana: { base: 0.06, worker: 0.05 } },
+    mine:   { stone: { base: 0.3, worker: 0.26 }, ore: { base: 0.2, worker: 0.17 }, silver: { base: 0.06, worker: 0.05, min: 2 }, mithril: { base: 0.03, worker: 0.025, min: 3 },
+              starIron: { base: 0.016, worker: 0.013, min: 4 }, mana: { base: 0.06, worker: 0.05 } },   // 第54版: min = その鉱石が出はじめる採掘場のレベル
   };
+  const MINE_GEMS = { base: 0.02, worker: 0.015 };   // 第54版: 採掘場で魔晶石（召喚の石）も少しずつ出る（1分あたり。base は採掘場のレベルを掛ける）
   const FOOD_PER_HERO = 0.04;          // 英雄1人が1分に食べる量（足りないと空腹になり、訓練で伸びず信頼度が下がる）
   const RATION_PER_HERO = 4;           // 塔へ出かけるときに持っていく食料（1人あたり）。足りないと空腹で戦う
 
   // ---------- 第6版: 陣地（城壁と見張り塔。物資で広げる） ----------
   const FORT = {
-    wall:  { name: '城壁',     icon: '🏰', max: 5, desc: '陣地を広げる。物資をためておける量が増え、生産施設のレベルの上限が上がる' },
+    wall:  { name: '城壁',     icon: '🏰', max: 5, desc: '陣地を広げる。畑・製材所・採掘場のレベルの上限が上がる' },
     tower: { name: '見張り塔', icon: '🗼', max: 5, desc: '塔の偵察。入ったときに見える範囲が広がり、Lv3 から手掛かりの場所、Lv5 から魔物の巣がはじめからわかる' },
   };
   const FORT_COST = {                  // そのレベルにするのに必要なもの
@@ -593,14 +598,14 @@
     tower: [null, { gold: 300, wood: 100 }, { gold: 800, wood: 200, stone: 80 }, { gold: 2000, wood: 400, stone: 250, ore: 40 }, { gold: 4500, wood: 800, stone: 600, ore: 120, mana: 60 }, { gold: 9000, wood: 1400, stone: 1200, ore: 300, mana: 150 }],
   };
   const FORT_REQ = [0, 0, 5, 20, 45, 70];                       // そのレベルにするのに必要なクリア階数
-  const RES_CAP = [0, 400, 900, 1800, 3500, 6000];              // 城壁のレベルごとの、物資をためておける量（種類ごと）
+  const RES_CAP = [0, 400, 900, 1800, 3500, 6000];              // 倉庫のレベルごとの、物資をためておける量（種類ごと。第54版: 城壁から倉庫へ）
   const WALL_RADIUS = [0, 19, 21.5, 24, 26.5, 29];               // 待機室の城壁の大きさ（立体の表示）
 
   // ---------- 第6版: 曜日のダンジョン（現実の曜日で入れる場所が変わる。1日に3回まで） ----------
   const DAILY = [
     { day: 0, name: '黄金の回廊',   icon: '🪙', zone: 7, reward: { gold: 900 },             desc: '金貨がたくさん手に入る' },
     { day: 1, name: '実りの森',     icon: '🍞', zone: 0, reward: { food: 260 },             desc: '食料がたくさん手に入る' },
-    { day: 2, name: '炎の坑道',     icon: '🪨', zone: 5, reward: { ore: 200 },              desc: '鉱石がたくさん手に入る' },
+    { day: 2, name: '炎の坑道',     icon: '🪨', zone: 5, reward: { ore: 160, silver: 40, mithril: 8 }, desc: '鉄・銀・ミスリルの鉱石が手に入る' },
     { day: 3, name: '魔石の泉',     icon: '🔮', zone: 6, reward: { mana: 70 },              desc: '魔石がたくさん手に入る' },
     { day: 4, name: '古代樹の森',   icon: '🪵', zone: 3, reward: { wood: 220, stone: 160 }, desc: '木材と石材がたくさん手に入る' },
     { day: 5, name: '星屑の聖堂',   icon: '✨', zone: 8, reward: { shards: 40, gems: 60 },  desc: '星のかけらと魔晶石が手に入る' },
@@ -620,8 +625,7 @@
   const GATE_RATE3 = [0, 0.05, 0.06, 0.07, 0.08, 0.09];
   const PLAZA_CHANCE = [0.3, 0.45, 0.55, 0.65, 0.75, 0.85];       // 戦闘のあとに提案が出る確率
   const PLAZA_MAX = [2, 3, 3, 4, 4, 5];                           // ためておける提案の数
-  const FUSION_COST = [0, 1, 0.85, 0.7, 0.55, 0.4];               // 合成の費用の倍率
-  const POTION_CAP = [0, 4, 6, 8, 10, 12];                        // 薬を持っていける数（合計）
+  const POTION_CAP = [0, 4, 6, 8, 10, 12];                        // ポーションを持っていける数（合計）
   const TACTIC_UNLOCK = { stance: 0, retreat: 1, target: 2, healLine: 3, skill: 4, perHero: 5 };
   const CMD_COST = [6, 5, 4, 4, 3, 2];
   const BASE_NAMES = ['灰色の灯台', '銀の鐘', '名もなき港', '月影の宿', '星屑の庭', '風見の塔', '琥珀の家', '白樺の館', '夜明けの砦', '黄昏の宿場', '迷い星の巣', '静かな方舟'];
@@ -629,11 +633,11 @@
   // ---------- 装備（武器倉庫で作る。倒れた英雄の装備は一緒に失われる） ----------
   const EQUIP_TIERS = [
     null,
-    { name: '鉄',       atk: 0.08, def: 0.08, hp: 0.06, cost: 200, ore: 25 },
-    { name: '鋼',       atk: 0.16, def: 0.16, hp: 0.12, cost: 600, ore: 70 },
-    { name: '銀',       atk: 0.25, def: 0.25, hp: 0.18, cost: 1500, ore: 160 },
-    { name: 'ミスリル', atk: 0.35, def: 0.35, hp: 0.25, cost: 3500, ore: 350, mana: 30 },
-    { name: '星鉄',     atk: 0.5,  def: 0.5,  hp: 0.35, cost: 8000, ore: 700, mana: 80 },
+    { name: '鉄',       atk: 0.08, def: 0.08, hp: 0.06, cost: 200 },
+    { name: '鋼',       atk: 0.16, def: 0.16, hp: 0.12, cost: 600 },
+    { name: '銀',       atk: 0.25, def: 0.25, hp: 0.18, cost: 1500 },
+    { name: 'ミスリル', atk: 0.35, def: 0.35, hp: 0.25, cost: 3500 },
+    { name: '星鉄',     atk: 0.5,  def: 0.5,  hp: 0.35, cost: 8000 },
   ];
   const EQUIP_KINDS = { weapon: { name: '武器', icon: '🗡️' }, armor: { name: '防具', icon: '🛡️' } };
 
@@ -676,26 +680,101 @@
   const ARMOR_ORDER = ['mail', 'plate', 'leather', 'robe'];
   // 素材（0 = 木。1〜5 は防具と同じ段階）
   const WEAPON_TIERS = [
-    { name: '木',       rank: 'F', atk: 0,    gold: 0,    wood: 20 },
-    { name: '鉄',       rank: 'E', atk: 0.08, gold: 200,  wood: 10, ore: 25 },
-    { name: '鋼',       rank: 'D', atk: 0.16, gold: 600,  wood: 15, ore: 70 },
-    { name: '銀',       rank: 'C', atk: 0.25, gold: 1500, wood: 20, ore: 160 },
-    { name: 'ミスリル', rank: 'B', atk: 0.35, gold: 3500, wood: 30, ore: 350, mana: 30 },
-    { name: '星鉄',     rank: 'A', atk: 0.5,  gold: 8000, wood: 40, ore: 700, mana: 80 },
-    { name: 'オリハルコン', rank: 'S', atk: 0.85, noForge: true },   // 第15版: 武器倉庫では作れない。81階から上で拾う
+    { name: '木',       rank: 'F', atk: 0 },
+    { name: '鉄',       rank: 'E', atk: 0.08 },
+    { name: '鋼',       rank: 'D', atk: 0.16 },
+    { name: '銀',       rank: 'C', atk: 0.25 },
+    { name: 'ミスリル', rank: 'B', atk: 0.35 },
+    { name: '星鉄',     rank: 'A', atk: 0.5 },
+    { name: 'オリハルコン', rank: 'S', atk: 0.85 },   // 第54版: 倉庫でオリハルコン塊を合成し、極の鍛冶の英雄が作る
   ];
-  const WEAPON_S_FROM = 80;                         // S ランクの武器が落ちはじめる階（0 から数える。80 = 81階）
-  const WEAPON_S_RATE = 0.1;                        // 81階から上で拾う武器が S になる確率（ボス階は必ず S）
+  // ---------- 第54版: 鍛冶（武器倉庫で、鍛冶の術を持つ英雄が、鉱石＋魔物の素材で作る） ----------
+  //   need = 素材ごとに要るもの（その素材の鉱石＋α）。mats = 魔物の素材をいくつ使うか。smith = 要る鍛冶の級（-1 = 覚えかけでよい・0 下級・1 中級・2 上級・3 極）
+  const FORGE_NEED = [
+    { need: { wood: 20 },                                       mats: 0, smith: -1 },
+    { need: { gold: 100, wood: 10, ore: 25 },                   mats: 1, smith: -1 },
+    { need: { gold: 300, wood: 15, steel: 3 },                  mats: 2, smith: 0 },
+    { need: { gold: 800, wood: 20, silver: 40 },                mats: 2, smith: 1 },
+    { need: { gold: 1800, wood: 30, mithril: 50, mana: 30 },    mats: 3, smith: 2 },
+    { need: { gold: 4000, wood: 40, starIron: 60, mana: 80 },   mats: 3, smith: 2 },
+    { need: { gold: 8000, wood: 50, orichalcum: 3, mana: 120 }, mats: 4, smith: 3 },
+  ];
+  // 防具の種類ごとの、鉱石の量の倍率と、魔物の素材の追加（革鎧とローブは鉱石が少なく、素材を多く使う）
+  const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
+  // 作った装備の質（鍛冶の腕で決まる）。m = 素材の強さに掛ける倍率
+  const QUALITY = [{ name: '粗い', m: 0.9 }, { name: '', m: 1 }, { name: '良質', m: 1.1 }, { name: '上質', m: 1.2 }, { name: '極上', m: 1.35 }];
+  const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 武器倉庫で 1 分働くごと
+  // 魔物の素材の系統。fx = 素材の質（grade）1 つあたりの効き目
+  const MAT_FAMS = {
+    fang:    { name: '牙・爪', fx: { crit: 0.01 },  text: (g) => '会心+' + g + '%' },
+    bone:    { name: '骨',     fx: { atk: 0.02 },   text: (g) => '攻撃+' + g * 2 + '%' },
+    hide:    { name: '皮',     fx: { hp: 0.03 },    text: (g) => 'HP+' + g * 3 + '%' },
+    scale:   { name: '鱗・殻', fx: { def: 0.03 },   text: (g) => '守り+' + g * 3 + '%' },
+    spirit:  { name: '霊気',   fx: { cd: 0.02 },    text: (g) => '技の待ち時間-' + g * 2 + '%' },
+    feather: { name: '羽',     fx: { spd: 0.015 },  text: (g) => '速さ+' + Math.round(g * 1.5 * 10) / 10 + '%' },
+  };
+  // 魔物の素材（塔の中で魔物を倒すと落とす）と、倉庫で合成するもの。pre = 装備の名前に使う言葉
+  const MATERIALS = {
+    goblinClaw:   { name: 'ゴブリンの爪',   fam: 'fang',    grade: 1, pre: '鬼爪' },
+    wolfFang:     { name: '狼の牙',         fam: 'fang',    grade: 1, pre: '狼牙' },
+    cursedCharm:  { name: '呪いの護符',     fam: 'spirit',  grade: 1, pre: '呪符' },
+    oldBone:      { name: '古びた骨',       fam: 'bone',    grade: 1, pre: '古骨' },
+    orcHide:      { name: 'オークの皮',     fam: 'hide',    grade: 2, pre: '剛皮' },
+    ghostMist:    { name: '霊の霧',         fam: 'spirit',  grade: 2, pre: '霊霧' },
+    snowPelt:     { name: '雪狼の毛皮',     fam: 'hide',    grade: 2, pre: '雪狼' },
+    golemCore:    { name: 'ゴーレムの石核', fam: 'scale',   grade: 2, pre: '岩核' },
+    gargoyleWing: { name: '石像の翼',       fam: 'feather', grade: 2, pre: '石翼' },
+    cursedBone:   { name: '死霊騎士の骨',   fam: 'bone',    grade: 3, pre: '死霊' },
+    impHorn:      { name: 'インプの角',     fam: 'fang',    grade: 3, pre: '炎角' },
+    lavaCore:     { name: '溶岩の核',       fam: 'scale',   grade: 3, pre: '溶岩' },
+    seaScale:     { name: '海の鱗',         fam: 'scale',   grade: 3, pre: '海鱗' },
+    harpyFeather: { name: 'ハーピーの羽',   fam: 'feather', grade: 3, pre: '疾風' },
+    skyCrystal:   { name: '天空の結晶',     fam: 'spirit',  grade: 4, pre: '天晶' },
+    starSand:     { name: '星の砂',         fam: 'spirit',  grade: 4, pre: '星砂' },
+    ruinShard:    { name: '滅びの欠片',     fam: 'fang',    grade: 5, pre: '混沌' },
+    ruinCrystal:  { name: '滅びの結晶',     fam: 'scale',   grade: 5, pre: '滅晶' },
+    // ボスの素材
+    kingTusk:     { name: 'ゴブリン王の牙', fam: 'fang',    grade: 3, pre: '王牙', boss: true },
+    dragonBone:   { name: '竜の骨',         fam: 'bone',    grade: 4, pre: '竜骨', boss: true },
+    witchTear:    { name: '氷の魔女の涙',   fam: 'spirit',  grade: 4, pre: '氷涙', boss: true },
+    ogreHide:     { name: 'オーガの剛皮',   fam: 'hide',    grade: 5, pre: '鬼神', boss: true },
+    shadowGem:    { name: '影の結晶',       fam: 'spirit',  grade: 5, pre: '影晶', boss: true },
+    giantHeart:   { name: '巨人の心臓石',   fam: 'scale',   grade: 5, pre: '巨神', boss: true },
+    serpentScale: { name: '海竜の鱗',       fam: 'scale',   grade: 6, pre: '海竜', boss: true },
+    angelFeather: { name: '天使の羽',       fam: 'feather', grade: 6, pre: '天翼', boss: true },
+    heroBlade:    { name: '勇者の折れた剣', fam: 'bone',    grade: 6, pre: '勇者', boss: true },
+    eaterEye:     { name: '星喰らいの瞳',   fam: 'spirit',  grade: 6, pre: '星喰', boss: true },
+    // 倉庫で合成するもの（装備の「＋α」には使わない）
+    steel:        { name: '鋼塊',           made: true },
+    orichalcum:   { name: 'オリハルコン塊', made: true },
+    ascend:       { name: '昇級石',         made: true },
+  };
+  // 魔物 → 落とす素材
+  const ENEMY_DROPS = {
+    goblin: 'goblinClaw', wolf: 'wolfFang', shaman: 'cursedCharm', skeleton: 'oldBone', orc: 'orcHide', ghost: 'ghostMist', iceWolf: 'snowPelt',
+    golem: 'golemCore', gargoyle: 'gargoyleWing', deathKnight: 'cursedBone', imp: 'impHorn', lavaGolem: 'lavaCore', drowned: 'seaScale', harpy: 'harpyFeather',
+    sentinel: 'skyCrystal', starling: 'starSand', chaosShard: 'ruinShard', despairShard: 'ruinShard', grudgeShard: 'ruinShard',
+    chaosCrystal: 'ruinCrystal', despairCrystal: 'ruinCrystal', grudgeCrystal: 'ruinCrystal',
+    goblinKing: 'kingTusk', boneDragon: 'dragonBone', iceWitch: 'witchTear', ogre: 'ogreHide', shadowKnight: 'shadowGem', fireGiant: 'giantHeart',
+    seaSerpent: 'serpentScale', steelAngel: 'angelFeather', fallenHero: 'heroBlade', starEater: 'eaterEye',
+  };
+  const DROP_RATE = 0.45;            // ふつうの魔物が素材を落とす確率（ボスは必ず 2 つ）
+  // 倉庫での合成。lv = 要る倉庫のレベル
+  const SYNTH = {
+    ascend:     { from: { shards: 10 },                                   lv: 1, desc: '英雄の★の昇級に使う' },
+    steel:      { from: { ore: 12, wood: 6 },                             lv: 1, desc: '鋼の装備に使う' },
+    orichalcum: { from: { starIron: 30, ruinCrystal: 2, mana: 20 },       lv: 4, desc: 'オリハルコンの装備に使う' },
+  };
   const WEAPON_UNFIT = { atk: 0.85, bonus: 0.6 };   // 合わない武器: 攻撃 ×0.85、武器の強さは 6 割。スキルは使えない
   const UNARMED_ATK = 0.6;                          // 素手: 攻撃 ×0.6。スキルは使えない
   const RARE_WEAPON_NAMES = ['古王の', '風切りの', '月影の', '紅蓮の', '霜の', '雷鳴の', '聖なる', '黒鉄の', '星詠みの', '獅子の', '竜殺しの', '夜明けの'];
-  const LOOT = { corpse: 0.35, firstClear: 0.2, rare: 0.15 };   // 亡骸のそばで見つかる・初めての突破で拾う・名のある武器の割合
 
   // ---------- 薬（錬金場で作る。戦闘中、英雄が自分で使う） ----------
   const POTIONS = {
-    styptic: { name: '止血薬', icon: '🩹', cures: 'bleed', cost: 80,  mana: 4, lv: 1, desc: '出血を止める' },
-    calm:    { name: '鎮静薬', icon: '🌿', cures: 'fear',  cost: 80,  mana: 4, lv: 2, desc: '恐怖をしずめる' },
-    heal:    { name: '回復薬', icon: '🧪', cures: null,    cost: 150, mana: 8, lv: 3, desc: 'HP が減ったら 40% 回復（慎重な英雄は早め、勇敢な英雄は粘ってから飲む。仲間思いの英雄は倒れそうな仲間に渡す）' },
+    // 第54版: ポーションは初級・中級・上級の 3 つ（どれも HP を回復）。慎重な英雄は早め、勇敢な英雄は粘ってから飲む。仲間思いの英雄は倒れそうな仲間に渡す
+    lesser: { name: '初級ポーション', icon: '🧪', heal: 0.25, cost: 60,  mana: 3,  lv: 1, desc: 'HP を 25% 回復' },
+    mid:    { name: '中級ポーション', icon: '⚗️', heal: 0.45, cost: 150, mana: 8,  lv: 3, desc: 'HP を 45% 回復' },
+    high:   { name: '上級ポーション', icon: '🍷', heal: 0.7,  cost: 400, mana: 20, lv: 5, desc: 'HP を 70% 回復' },
   };
 
   // ---------- 第5版: 才能・訓練・仲・時間 ----------
@@ -718,6 +797,7 @@
     sword:  { name: '剣術' }, axe: { name: '斧術' }, shield: { name: '盾術' }, dagger: { name: '短剣術' },
     bow: { name: '弓術' }, magic: { name: '魔術' }, holy: { name: '神聖術' }, fist: { name: '体術' },
     spear: { name: '槍術' },   // 第52版
+    smith: { name: '鍛冶', craft: true },   // 第54版: 武器と防具を作る腕（戦いでは使わない）
   };
   const WEAPON_ART = { sword: 'sword', greatsword: 'sword', axe: 'axe', fork: 'axe', shield: 'shield', daggers: 'dagger', bow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic',
     katana: 'sword', spear: 'spear', mace: 'holy', knuckle: 'fist', crossbow: 'bow', tome: 'holy' };   // 第52版: 鎚矛と聖典で神聖術、籠手で体術を磨ける
@@ -749,7 +829,7 @@
   //   SKILL_TALENT はその術に使う能力の才能（— C B A S）ごとの倍率。才能 S（凄まじい才能）の英雄だけは速く伸びる
   const SKILL_GROWTH = 0.35;
   const SKILL_TALENT = [0.6, 0.8, 1, 1.4, 2.6];
-  const ART_STAT = { sword: 'str', axe: 'str', shield: 'vit', spear: 'str', fist: 'str', dagger: 'agi', bow: 'agi', magic: 'int', holy: 'int' };
+  const ART_STAT = { sword: 'str', axe: 'str', shield: 'vit', spear: 'str', fist: 'str', dagger: 'agi', bow: 'agi', magic: 'int', holy: 'int', smith: 'agi' };
   const ART_SIDE = 0.25;                               // 第52版: 近くで戦う英雄は、殴る・蹴るで体術の練度も少したまる（武器の術の 25%。訓練所でも）
   // 技（戦いの中で閃いて覚える。極限ほど閃きやすい）。art: その術の武器を持っていると使える
   const TECHS = {
@@ -884,8 +964,9 @@
     TACTICS, DEFAULT_TACTICS, GACHA, FAREWELL_SHARDS, PARTY_SIZE, START_GEMS, START_GOLD,
     ZONES, FLOORS_PER_ZONE, WORLD_NAME, LANDS, STATUS, ACTIONS, PROPOSALS, BATTLE_PROPOSALS,
     DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
-    PLAZA_CHANCE, PLAZA_MAX, FUSION_COST, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
-    WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_S_FROM, WEAPON_S_RATE, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES, LOOT,
+    PLAZA_CHANCE, PLAZA_MAX, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
+    WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
+    FORGE_NEED, ARMOR_NEED, QUALITY, SMITH_EXP, MAT_FAMS, MATERIALS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
