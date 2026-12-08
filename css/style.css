@@ -966,3 +966,104 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .mat-list .mat { display: block; padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); font-size: 13px; }
 .mat-list .mat small { display: block; color: var(--muted); font-size: 11px; }
 .prod-row.locked { opacity: .5; }
+
+/* ---------- 第56版: 見やすく（鍛冶場・倉庫・持っている武器と防具） ---------- */
+:root { --muted: #aec0d8; }
+.modal-card small { font-size: max(11.5px, .8em); }
+h3.fstep { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 16px 0 8px; font-size: 15px; color: #e8f4ff; }
+h3.fstep > i { font-style: normal; display: inline-grid; place-items: center; min-width: 24px; height: 24px; padding: 0 4px; border-radius: 12px; background: linear-gradient(135deg, var(--cyan), var(--violet)); color: #06101e; font-size: 13px; font-weight: 800; }
+h3.fstep .muted { font-weight: 400; font-size: 12.5px; }
+.fnote { margin: 6px 2px 0; font-size: 13px; color: var(--muted); }
+/* 作るものの札（いちばん上・いま選んでいる装備） */
+.forge-card { display: grid; grid-template-columns: 72px 1fr; gap: 6px 12px; align-items: center; padding: 12px; border-radius: 10px; border: 1px solid rgba(255, 210, 120, .45); background: linear-gradient(180deg, rgba(255, 210, 120, .1), rgba(255, 210, 120, .03)); }
+.forge-card .fc-icon { grid-row: span 1; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 10px; background: rgba(0, 0, 0, .35); border: 1px solid rgba(255, 210, 120, .3); }
+.forge-card .fc-icon img, .forge-card .fc-icon canvas, .forge-card .fc-icon .wicon { width: 60px; height: 60px; image-rendering: pixelated; }
+.forge-card .fc-name { display: flex; align-items: center; gap: 6px; font-size: 18px; color: #ffe3a6; line-height: 1.3; }
+.forge-card p { margin: 3px 0 0; }
+.forge-card .fc-eff { font-size: 14px; color: #fff; font-weight: 700; }
+.forge-card .fc-eff em { font-style: normal; margin-left: 8px; color: #9fffc8; }
+.forge-card .fc-fit { font-size: 12.5px; color: var(--muted); }
+.forge-card .cost-chips { grid-column: 1 / -1; }
+.forge-card .fc-go { grid-column: 1 / -1; min-height: 48px; font-size: 16px; }
+.forge-card .fc-go small { display: block; font-size: 12px; font-weight: 400; }
+.cost-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.cchip { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px 4px 6px; border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .16); font-size: 13px; }
+.cchip i { font-style: normal; font-size: 16px; }
+.cchip .cn { color: var(--muted); font-size: 12px; }
+.cchip b { font-family: var(--mono); font-size: 14px; color: #fff; }
+.cchip b small { color: var(--muted); font-weight: 400; }
+.cchip.lack { background: rgba(255, 90, 110, .14); border-color: rgba(255, 90, 110, .6); }
+.cchip.lack b { color: #ff9aa8; }
+/* 鉱石の札 */
+.tcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.tcard { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 9px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); }
+.tcard b { font-size: 15px; }
+.tcard small { font-size: 11.5px; color: #9fffc8; }
+.tcard.off small { color: var(--muted); }
+.tcard.off b { color: var(--muted); }
+.tcard.on { border-color: var(--gold); background: rgba(255, 211, 106, .16); box-shadow: 0 0 0 1px var(--gold) inset; }
+/* 魔物の素材の札 */
+.mtiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.mtile { display: grid; grid-template-columns: 34px 1fr auto; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 7px 10px; border-radius: 9px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); text-align: left; font-size: 13px; }
+.mtile > i { grid-row: span 2; font-style: normal; font-size: 26px; text-align: center; }
+.mtile > b { font-size: 13.5px; line-height: 1.3; }
+.mtile > .mn { font-family: var(--mono); font-size: 15px; font-weight: 700; color: #fff; }
+.mtile > small { grid-column: 2 / -1; color: #9fffc8; font-size: 12px; }
+button.mtile.on { border-color: var(--gold); background: rgba(255, 211, 106, .16); box-shadow: 0 0 0 1px var(--gold) inset; }
+/* 倉庫: 合成の札・物資の札 */
+.recipes { display: grid; gap: 8px; }
+.recipe { display: grid; grid-template-columns: 96px 1fr; gap: 6px 12px; align-items: center; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); }
+.recipe.off { opacity: .6; }
+.rc-out { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 1px; }
+.rc-out i { font-style: normal; font-size: 30px; line-height: 1.1; }
+.rc-out b { font-size: 14px; }
+.rc-out small { color: var(--muted); }
+.rc-desc { margin: 0 0 2px; font-size: 13px; color: var(--muted); }
+.rc-btns { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+.rc-btns .btn { min-width: 110px; min-height: 38px; font-size: 14px; }
+.rc-lock { grid-column: 1 / -1; text-align: right; color: var(--muted); font-size: 13px; }
+.rtiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; }
+.rtile { position: relative; display: grid; grid-template-columns: 26px 1fr; gap: 0 6px; padding: 7px 9px 9px; border-radius: 9px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); overflow: hidden; }
+.rtile i { grid-row: span 2; font-style: normal; font-size: 20px; align-self: center; }
+.rtile b { font-size: 12.5px; color: var(--muted); font-weight: 400; }
+.rtile span { font-family: var(--mono); font-size: 15px; font-weight: 700; }
+.rtile span small { color: var(--muted); font-weight: 400; font-size: 11.5px; }
+.rtile s { position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p); background: var(--hp); text-decoration: none; }
+.rtile.full s { background: var(--hp-low); }
+/* 持っている武器と防具 */
+.inv-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.inv-item { display: grid; grid-template-columns: 64px 1fr auto; gap: 10px; align-items: center; padding: 10px; border-radius: 10px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); }
+.inv-item.held { border-color: rgba(127, 240, 255, .45); }
+.inv-icon { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 9px; background: rgba(0, 0, 0, .35); }
+.inv-icon img, .inv-icon canvas, .inv-icon .wicon { width: 54px; height: 54px; image-rendering: pixelated; }
+.inv-name { display: flex; align-items: center; gap: 6px; font-size: 15.5px; }
+.inv-body p { margin: 2px 0 0; }
+.inv-eff { font-size: 13.5px; font-weight: 700; }
+.inv-eff em { font-style: normal; font-weight: 400; color: #9fffc8; margin-left: 8px; }
+.inv-meta { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 12.5px; }
+.inv-who { display: inline-flex; align-items: center; gap: 4px; color: #bfefff; }
+.inv-who img, .inv-who canvas { width: 20px; height: 20px; image-rendering: pixelated; }
+.inv-who.store { color: var(--muted); }
+.inv-heroes { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.inv-heroes .chip { display: inline-flex; align-items: center; gap: 4px; }
+.inv-heroes .chip img, .inv-heroes .chip canvas { width: 22px; height: 22px; image-rendering: pixelated; }
+@media (max-width: 480px) { .forge-card { grid-template-columns: 60px 1fr; } .forge-card .fc-icon { width: 60px; height: 60px; } .recipe { grid-template-columns: 80px 1fr; } }
+/* 第56版: 塔の一覧の任務の名前・階の画面の札 */
+.tf .tm { flex: none; font-size: 11.5px; font-weight: 700; padding: 0 7px; border-radius: 4px; background: rgba(6, 12, 26, .72); color: #e8f4ff; border: 1px solid rgba(255, 255, 255, .22); line-height: 18px; }
+.tf .tm.unknown { color: var(--muted); }
+.ftags { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
+.ftag { display: inline-flex; align-items: center; padding: 4px 10px; border-radius: 6px; font-size: 13.5px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .16); }
+.ftag.mission { font-size: 16px; font-weight: 800; padding: 5px 14px; background: linear-gradient(135deg, rgba(111, 227, 255, .22), rgba(169, 139, 255, .22)); border-color: var(--edge-hi); color: #fff; }
+.ftag.mission.unknown { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .25); color: var(--muted); }
+.ftag.boss { border-color: rgba(255, 211, 106, .6); color: var(--gold); }
+.ftag.done { color: #9fffc8; border-color: rgba(79, 240, 160, .45); }
+details.story-box summary { cursor: pointer; font-size: 13.5px; color: #ffe0b0; list-style: none; }
+details.story-box summary::-webkit-details-marker { display: none; }
+details.story-box summary::before { content: '▸ '; }
+details.story-box[open] summary::before { content: '▾ '; }
+details.story-box:not([open]) { padding: 6px 10px; }
+/* 第56版: 宿舎で寝ている印 */
+.bm-zzz text { font: 900 30px system-ui, sans-serif; fill: #dbe8ff; stroke: #2a3a6a; stroke-width: 4px; paint-order: stroke; animation: bm-zzz 2.4s ease-in-out infinite; }
+.bm-zzz .z2 { font-size: 24px; animation-delay: .4s; }
+.bm-zzz .z3 { font-size: 18px; animation-delay: .8s; }
+@keyframes bm-zzz { 0%, 100% { opacity: .25; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }

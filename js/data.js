@@ -545,7 +545,7 @@
     training: { name: '訓練所',   icon: '🎯', start: 1, desc: '訓練した英雄の能力が上がる（才能がないと上がらない）' },
     strategy: { name: '作戦の間', icon: '🗺️', start: 0, desc: '時空の隙間（塔への門）のそばの部屋。細かい作戦が使え、命令を出しやすくなる' },
     storage:  { name: '倉庫',     icon: '📦', start: 1, desc: '物資と素材をためておく。星のかけらから昇級石を、鉱石から鋼塊などを合成する。レベルが上がるとたくさんためられる' },   // 第54版: 合成所の代わり
-    armory:   { name: '武器倉庫', icon: '⚔️', start: 0, desc: '鍛冶の英雄が、鉱石と魔物の素材で武器と防具を作る。良い素材を扱えるようになる' },
+    armory:   { name: '鍛冶場', icon: '⚒️', start: 0, desc: '鍛冶の英雄が、鉱石と魔物の素材で武器と防具を作る。良い素材を扱えるようになる' },
     alchemy:  { name: '錬金場',   icon: '🧪', start: 0, desc: 'ポーションを作る。持っていける数が増え、上のポーションを作れるようになる' },
   };
   // 第6版: 物資を作る施設（城壁の外側に広げた陣地に建つ）
@@ -630,7 +630,7 @@
   const CMD_COST = [6, 5, 4, 4, 3, 2];
   const BASE_NAMES = ['灰色の灯台', '銀の鐘', '名もなき港', '月影の宿', '星屑の庭', '風見の塔', '琥珀の家', '白樺の館', '夜明けの砦', '黄昏の宿場', '迷い星の巣', '静かな方舟'];
 
-  // ---------- 装備（武器倉庫で作る。倒れた英雄の装備は一緒に失われる） ----------
+  // ---------- 装備（鍛冶場で作る。倒れた英雄の装備は一緒に失われる） ----------
   const EQUIP_TIERS = [
     null,
     { name: '鉄',       atk: 0.08, def: 0.08, hp: 0.06, cost: 200 },
@@ -641,7 +641,7 @@
   ];
   const EQUIP_KINDS = { weapon: { name: '武器', icon: '🗡️' }, armor: { name: '防具', icon: '🛡️' } };
 
-  // ---------- 武器（第7版: 召喚したときは素手。はじめの1本はもらえる。武器倉庫で作る・塔で拾う） ----------
+  // ---------- 武器（第7版: 召喚したときは素手。はじめの1本はもらえる。鍛冶場で作る・塔で拾う） ----------
   // classes: この武器が合う職業（合うと強く、スキルも使える）。mod: 種類ごとのくせ
   const WEAPONS = {
     sword:      { name: '剣',     classes: ['swordsman', 'warrior'], mod: {} },
@@ -688,7 +688,7 @@
     { name: '星鉄',     rank: 'A', atk: 0.5 },
     { name: 'オリハルコン', rank: 'S', atk: 0.85 },   // 第54版: 倉庫でオリハルコン塊を合成し、極の鍛冶の英雄が作る
   ];
-  // ---------- 第54版: 鍛冶（武器倉庫で、鍛冶の術を持つ英雄が、鉱石＋魔物の素材で作る） ----------
+  // ---------- 第54版: 鍛冶（鍛冶場で、鍛冶の術を持つ英雄が、鉱石＋魔物の素材で作る） ----------
   //   need = 素材ごとに要るもの（その素材の鉱石＋α）。mats = 魔物の素材をいくつ使うか。smith = 要る鍛冶の級（-1 = 覚えかけでよい・0 下級・1 中級・2 上級・3 極）
   const FORGE_NEED = [
     { need: { wood: 20 },                                       mats: 0, smith: -1 },
@@ -703,15 +703,15 @@
   const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
   // 作った装備の質（鍛冶の腕で決まる）。m = 素材の強さに掛ける倍率
   const QUALITY = [{ name: '粗い', m: 0.9 }, { name: '', m: 1 }, { name: '良質', m: 1.1 }, { name: '上質', m: 1.2 }, { name: '極上', m: 1.35 }];
-  const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 武器倉庫で 1 分働くごと
+  const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 鍛冶場で 1 分働くごと
   // 魔物の素材の系統。fx = 素材の質（grade）1 つあたりの効き目
   const MAT_FAMS = {
-    fang:    { name: '牙・爪', fx: { crit: 0.01 },  text: (g) => '会心+' + g + '%' },
-    bone:    { name: '骨',     fx: { atk: 0.02 },   text: (g) => '攻撃+' + g * 2 + '%' },
-    hide:    { name: '皮',     fx: { hp: 0.03 },    text: (g) => 'HP+' + g * 3 + '%' },
-    scale:   { name: '鱗・殻', fx: { def: 0.03 },   text: (g) => '守り+' + g * 3 + '%' },
-    spirit:  { name: '霊気',   fx: { cd: 0.02 },    text: (g) => '技の待ち時間-' + g * 2 + '%' },
-    feather: { name: '羽',     fx: { spd: 0.015 },  text: (g) => '速さ+' + Math.round(g * 1.5 * 10) / 10 + '%' },
+    fang:    { icon: '🦷', name: '牙・爪', fx: { crit: 0.01 },  text: (g) => '会心+' + g + '%' },
+    bone:    { icon: '🦴', name: '骨',     fx: { atk: 0.02 },   text: (g) => '攻撃+' + g * 2 + '%' },
+    hide:    { icon: '🐾', name: '皮',     fx: { hp: 0.03 },    text: (g) => 'HP+' + g * 3 + '%' },
+    scale:   { icon: '🐚', name: '鱗・殻', fx: { def: 0.03 },   text: (g) => '守り+' + g * 3 + '%' },
+    spirit:  { icon: '👻', name: '霊気',   fx: { cd: 0.02 },    text: (g) => '技の待ち時間-' + g * 2 + '%' },
+    feather: { icon: '🪶', name: '羽',     fx: { spd: 0.015 },  text: (g) => '速さ+' + Math.round(g * 1.5 * 10) / 10 + '%' },
   };
   // 魔物の素材（塔の中で魔物を倒すと落とす）と、倉庫で合成するもの。pre = 装備の名前に使う言葉
   const MATERIALS = {
@@ -745,10 +745,11 @@
     heroBlade:    { name: '勇者の折れた剣', fam: 'bone',    grade: 6, pre: '勇者', boss: true },
     eaterEye:     { name: '星喰らいの瞳',   fam: 'spirit',  grade: 6, pre: '星喰', boss: true },
     // 倉庫で合成するもの（装備の「＋α」には使わない）
-    steel:        { name: '鋼塊',           made: true },
-    orichalcum:   { name: 'オリハルコン塊', made: true },
-    ascend:       { name: '昇級石',         made: true },
+    steel:        { name: '鋼塊',           made: true, icon: '🔩' },
+    orichalcum:   { name: 'オリハルコン塊', made: true, icon: '🌟' },
+    ascend:       { name: '昇級石',         made: true, icon: '🔶' },
   };
+  for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '◆';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
   // 魔物 → 落とす素材
   const ENEMY_DROPS = {
     goblin: 'goblinClaw', wolf: 'wolfFang', shaman: 'cursedCharm', skeleton: 'oldBone', orc: 'orcHide', ghost: 'ghostMist', iceWolf: 'snowPelt',

@@ -13,7 +13,7 @@
   const IMG = 'img/base/';
   // 施設の絵の大きさ（Lv1〜5 の [幅, 高さ]。tests/cut_facilities.py が作った tests/base_meta.json から）
   // [幅, 高さ, 土台の円の中心の高さ（絵の上から）]。Lv5 の幅を空き地に合わせて縮めた大きさ（tests/base_meta.json から）
-  const FAC = {"mine":[[254,159,85],[270,197,116],[293,235,146],[310,292,192],[340,325,212]],"dorm":[[187,164,106],[193,187,129],[240,262,188],[255,272,196],[300,321,232]],"gate":[[93,59,29],[183,152,80],[195,217,144],[199,278,167],[250,368,246]],"storage":[[111,94,59],[131,145,105],[186,212,147],[211,286,215],[250,372,289]],"armory":[[170,158,108],[192,181,126],[208,209,149],[227,250,182],[260,296,211]],"training":[[155,109,60],[196,134,74],[261,179,96],[287,236,142],[400,302,179]],"dock":[[131,121,65],[171,190,144],[219,231,158],[234,339,235],[300,409,236]],"alchemy":[[130,135,88],[150,173,120],[180,252,178],[230,282,188],[270,385,271]]};   // 錬金場は Lv ごとの幅で、表示する大きさのまま切り出している（引き伸ばさない）
+  const FAC = {"mine":[[254,159,85],[270,197,116],[293,235,146],[310,292,192],[340,325,212]],"dorm":[[187,164,106],[193,187,129],[240,262,188],[255,272,196],[300,321,232]],"gate":[[93,59,29],[183,152,80],[195,217,144],[199,278,167],[250,368,246]],"storage":[[169,143,96],[172,153,106],[217,195,134],[231,232,170],[290,284,204]],"armory":[[189,146,92],[208,168,113],[228,186,128],[260,221,154],[300,268,192]],"training":[[155,109,60],[196,134,74],[261,179,96],[287,236,142],[400,302,179]],"dock":[[131,121,65],[171,190,144],[219,231,158],[234,339,235],[300,409,236]],"alchemy":[[130,135,88],[150,173,120],[180,252,178],[230,282,188],[270,385,271]]};   // 錬金場は Lv ごとの幅で、表示する大きさのまま切り出している（引き伸ばさない）
   // 平らな施設（英雄が中に入って歩く）。重なりの順番では地面として扱う
   const FLAT = { training: 1 };
   // ---------- 施設の位置（第25版の修正: 建物の土台の円の中心 = 土台の絵の空き地の中心。どの Lv でも空き地の真ん中に建つ） ----------
@@ -216,7 +216,7 @@
     let art = '';
     if (lv > 0 && FAC[key]) {
       const n = Math.min(5, lv), F = foot(key, n);
-      art = `<image class="bm-fac" href="${IMG}fac_${key === 'storage' ? 'fusion' : key}_${n}.webp" x="${-F.w / 2}" y="${(-F.dy).toFixed(1)}" width="${F.w}" height="${F.h}"/>`;
+      art = `<image class="bm-fac" href="${IMG}fac_${key}_${n}.webp" x="${-F.w / 2}" y="${(-F.dy).toFixed(1)}" width="${F.w}" height="${F.h}"/>`;
     } else if (lv === 0) art = lotArt(key);
     e.innerHTML = art + `<title>${name} ${lv ? 'Lv' + lv : '未建設'}</title>`;
     e.classList.toggle('lv0', lv === 0);
@@ -272,7 +272,8 @@
     if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; return { x: (h.x + o.x) / 2 + (h.x < o.x ? -16 : 16), y: (h.y + o.y) / 2, act: 'quarrel', node: nearestNode(o.x, o.y) }; }
     const r = routine();
     const P = PLOTS;
-    if (r === 'sleep' || info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: info.injured ? 'sit' : 'sleep', node: 'DM' };
+    if (r === 'sleep' && !info.injured) return { x: PLOTS.dorm.x + rnd(-14, 14), y: PLOTS.dorm.y + DORM_DOOR, act: 'sleep', node: 'DM' };   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る
+    if (info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: 'sit', node: 'DM' };
     if (r === 'meal') { const b = BENCHES[me % BENCHES.length]; return { x: b.x + (me >= 4 ? 10 : 0), y: b.y - 2, act: 'eat', node: 'P' }; }
     if (info.activity === 'social') {
       const mate = ids.find(id => id !== h.id && heroes[id].info && heroes[id].info.activity === 'social' && (!heroes[id].partner || heroes[id].partner === h.id));
@@ -408,6 +409,18 @@
   }
 
   // ---------- 毎フレーム ----------
+  const DORM_DOOR = 34;   // 第56版: 宿舎の絵の中心から戸口までの下向きの距離
+  let zzzEl = null;
+  /** 第56版: 宿舎の中で誰かが寝ていれば、屋根の上に Zzz */
+  function updateZzz() {
+    const n = Object.values(heroes).filter(h => h.arrived === 'sleep' && !h.moving).length;
+    if (!n) { if (zzzEl) { zzzEl.remove(); zzzEl = null; } return; }
+    if (!zzzEl && layers && layers.fx) {
+      const p = PLOTS.dorm;
+      zzzEl = mk('g', { class: 'bm-zzz', transform: `translate(${p.x + 40},${p.y - 190})` }, layers.fx);
+      zzzEl.innerHTML = '<text class="z1" x="0" y="0">Z</text><text class="z2" x="22" y="-26">z</text><text class="z3" x="40" y="-48">z</text>';
+    }
+  }
   function frame(now) {
     if (!running) return;
     raf = requestAnimationFrame(frame);
@@ -421,6 +434,8 @@
     if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
     updateBubbles(dt);
     frame.nightT = (frame.nightT || 0) - dt;
+    frame.zT = (frame.zT || 0) - dt;
+    if (frame.zT <= 0) { frame.zT = 1; updateZzz(); }
     if (frame.nightT <= 0) { frame.nightT = 5; const n = nightLevel(); layers.night.setAttribute('opacity', (n * 0.12).toFixed(2)); container.classList.toggle('bm-is-night', n > 0.5); }   // 第32版: 夜も明るく（前は 0.45 で、夜に遊ぶとずっと暗かった）
   }
   // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
@@ -493,8 +508,8 @@
       img.setAttribute('x', (-w / 2).toFixed(1)); img.setAttribute('y', -HERO_H); img.setAttribute('width', w.toFixed(1)); img.setAttribute('height', HERO_H);
     }
     h.el.classList.toggle('sel', !!h.selected);
-    const hidden = h.arrived === 'sleep' && !h.moving;              // 寝るときは宿舎の中へ
-    h.el.style.opacity = hidden ? '0.25' : '';
+    const hidden = h.arrived === 'sleep' && !h.moving;              // 寝るときは宿舎の中へ（第56版: 外に薄く残さず、見えなくする）
+    h.el.style.display = hidden ? 'none' : '';
     const shake = info.quarrel ? Math.sin(t * 30) * 1.2 : 0;
     h.el.setAttribute('transform', `translate(${(h.x + shake).toFixed(1)},${h.y.toFixed(1)})`);
     h.el.__y = h.y;

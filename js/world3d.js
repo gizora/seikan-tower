@@ -466,6 +466,7 @@
       /** 第36版: 色味 { saturation, contrast, tint: [r,g,b], lift: [r,g,b] } */
       setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); if (g.vignette != null) u.vignette.value = g.vignette; if (g.filmic != null) u.filmic.value = g.filmic; if (g.shadowTint) u.shadowTint.value.set(...g.shadowTint); if (g.highTint) u.highTint.value.set(...g.highTint); },
       setBloom(v) { if (bloom) bloom.strength = v; },
+      setTilt(k) { if (world._tilt0 === undefined) world._tilt0 = opts.tiltAmount; opts.tiltAmount = k == null ? world._tilt0 : k; resize(); },   // 第56版: ぼかしの強さ（null で元に戻す）
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
     function loop(now) {

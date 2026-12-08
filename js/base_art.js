@@ -173,7 +173,7 @@
         cyl(0, -100, 20, 70, C.st2, C.st1) + rect(-9, -150, 18, 22, '#2a2420', { rx: 8 }) + ell(0, -138, 7, 7, C.gold) + path('M-25,-170 L0,-214 L25,-170 Z', C.sla) + rect(-8, 0, 16, 23, C.wd3, { rx: 3, class: 'door' }) +
         tree(-80, 52, 0.7) + tree(80, 52, 0.7) + ell(-30, 48, 6, 4, '#ff8ab0') + ell(30, 48, 6, 4, '#ffd04a') + ell(0, 52, 6, 4, '#ff8ab0') + flag(-95, -84, C.sla) + flag(95, -84, C.sla);
     },
-    // 武器倉庫
+    // 鍛冶場
     armory(lv) {
       if (lv === 0) return stake(170, 90);
       let s = pad(190, 100, '#a9a294');

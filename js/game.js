@@ -141,7 +141,7 @@
       base: { name: randomBaseName(), buildings: startBuildings() },
       heroTactics: {},                              // 英雄ごとの「狙う敵」（戦略室 Lv5）
       proposals: [],                                // 英雄からの提案（待機所）
-      items: [],                                    // 武器倉庫にある装備 [{ uid, kind, tier }]
+      items: [],                                    // 鍛冶場にある装備 [{ uid, kind, tier }]
       potions: { lesser: 0, mid: 0, high: 0 },      // 錬金場で作ったポーション（第54版: 初級・中級・上級）
       mats: {},                                     // 第54版: 魔物の素材と、倉庫で合成したもの（鋼塊・オリハルコン塊・昇級石）
       nextUid: 1,
@@ -479,7 +479,7 @@
       const trainLv = this.buildingLv('training');
       const places = {};
       const prodBuilt = D.PROD_BUILDINGS.filter(k => this.buildingLv(k) > 0);
-      const workPlaces = prodBuilt.concat(this.buildingLv('armory') > 0 ? ['armory'] : []);   // 第54版: 武器倉庫で鍛冶をする
+      const workPlaces = prodBuilt.concat(this.buildingLv('armory') > 0 ? ['armory'] : []);   // 第54版: 鍛冶場で鍛冶をする
       const workers = {};
       for (const id of ids) {
         const h = s.heroes[id];
@@ -982,7 +982,7 @@
       this.save();
       return true;
     },
-    // ---------- 第54版: 鍛冶（武器倉庫で、鍛冶の術を持つ英雄が、鉱石＋魔物の素材で作る） ----------
+    // ---------- 第54版: 鍛冶（鍛冶場で、鍛冶の術を持つ英雄が、鉱石＋魔物の素材で作る） ----------
     /** 鍛冶の級（-2 = 鍛冶を知らない・-1 = 覚えかけ・0 下級〜3 極）と Lv */
     smithRank(id) {
       const h = this.owned(id);
@@ -996,7 +996,7 @@
       return Object.keys(this.state.heroes).filter(id => this.smithRank(id).r >= -1 && !(this.owned(id).injured > 0))
         .sort((a, b) => { const A = this.smithRank(a), B = this.smithRank(b); return B.r - A.r || B.lv - A.lv || (B.progress || 0) - (A.progress || 0); });
     },
-    /** 作るのに要るもの { need: 費用, mats: 魔物の素材の数, smith: 要る鍛冶の級, armory: 要る武器倉庫のレベル } */
+    /** 作るのに要るもの { need: 費用, mats: 魔物の素材の数, smith: 要る鍛冶の級, armory: 要る鍛冶場のレベル } */
     forgeNeed(kind, type, tier) {
       const F = D.FORGE_NEED[tier];
       if (!F) return null;
@@ -1062,7 +1062,7 @@
       return item;
     },
 
-    // ---------- 装備（武器倉庫） ----------
+    // ---------- 装備（鍛冶場） ----------
     maxForgeTier() { return this.buildingLv('armory'); },
     /** 第52版: 防具の名前（「鋼の重鎧」など）。it は倉庫の防具か { tier, type } */
     armorName(it) { return it && it.tier ? (it.name || `${D.EQUIP_TIERS[it.tier].name}の${D.ARMORS[armorType(it.type)].name}`) : 'なし'; },

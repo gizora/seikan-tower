@@ -305,6 +305,7 @@
   function buildTerrain() {
     const map = ex.map;
     selfLit = 0; stageTheme = null;
+    if (world.setTilt) world.setTilt(null);
     if (map.castle && castleDef()) { buildCastle(); return; }
     const sk = stageKey(map);
     if (sk) { buildStage(sk); return; }
@@ -380,6 +381,7 @@
     for (let i = 0; i < exp.length; i += 7) sum += exp[i];
     if (!force && sum === lastExplored) return;
     lastExplored = sum;
+    if (!tileIndex) return;                                  // 第56版: 城の中（7階の防衛）はタイルの地面がない。ここで止まって画面が真っ暗になっていた
     const map = ex.map, W = map.w, Hh = map.h;
     const dark = terrainMesh ? MEADOW_DARK : new THREE.Color(0.16, 0.16, 0.22);
     const c = new THREE.Color();
@@ -586,6 +588,11 @@
     world.sun.color.set(0xffe8c0); world.sun.intensity = 1.5; world.hemi.intensity = 0.85;
     world.hemi.color.set(0xc8dcff); world.hemi.groundColor.set(0x4a5a30);
     setLook('meadow');
+    // 第56版: 城の中は白っぽく、ぼやけて見づらかった → 光とにじみを弱め、ぼかしをほぼなくし、くっきりさせる
+    world.sun.intensity = 1.1; world.hemi.intensity = 0.62;
+    if (world.setBloom) world.setBloom(0.12);
+    if (world.setTilt) world.setTilt(0.4);
+    world.setGrade({ saturation: 1.12, contrast: 1.14, tint: [1.02, 1.0, 0.94], lift: [0.0, 0.0, 0.0], vignette: 0.3 });
     updateFog(true);
   }
   const LORD_LOOK = { skin: '#ecc9ae', hair: '#9a9aa2', style: 'short', eye: '#2a2a2a', top: 'coat', c1: '#7a2434', c2: '#d4a640', pants: '#3a2a2a', boots: '#2a1e16', weapon: '', gear: ['cape'], cape: '#4a1424', build: 'slim', h: 1 };
