@@ -1151,12 +1151,12 @@
     const p = rec.mesh.position;
     return sheetAt(key, p.x, p.y + 0.02, p.z + 0.08, false) || fxAtUnit(oldName, id, oldDy, oldScale);
   }
-  function number(id, text, cls) {
+  function number(id, text, cls, html) {
     const rec = units[id];
     if (!rec || !layer) return;
     const el = document.createElement('span');
     el.className = 'num ' + (cls || '');
-    el.textContent = text;
+    if (html) el.innerHTML = html; else el.textContent = text;   // 第58版: 素材は絵だけ
     layer.appendChild(el);
     numbers.push({ el, id, t: 0, dx: (Math.random() - 0.5) * 20 });
   }
@@ -1270,7 +1270,7 @@
         if (g) { g.gesture = { pose: 'point', t: 0.9 }; number(e.from, '薬を渡す', 'heal'); }
         break;
       }
-      case 'drop': { const M = D.MATERIALS[e.mat]; if (M) { number(e.id, (M.icon || '◆') + M.name + (e.n > 1 ? ' ×' + e.n : ''), 'drop'); fxAtUnit('pickups/collect-burst', e.id, 0.5, 1 / 24); } break; }   // 第54版: 魔物の素材
+      case 'drop': { const M = D.MATERIALS[e.mat]; if (M) { number(e.id, (M.icon || '◆') + (e.n > 1 ? '×' + e.n : ''), 'drop', D.itemIcon(e.mat) ? D.itemIcon(e.mat) + (e.n > 1 ? '<b>×' + e.n + '</b>' : '') : null); fxAtUnit('pickups/collect-burst', e.id, 0.5, 1 / 24); } break; }   // 第54版: 魔物の素材。第58版: 名前は出さず絵だけ（まとめて結果の画面に出す）
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
     }

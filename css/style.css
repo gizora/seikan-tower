@@ -1068,3 +1068,28 @@ details.story-box:not([open]) { padding: 6px 10px; }
 .bm-zzz .z2 { font-size: 24px; animation-delay: .4s; }
 .bm-zzz .z3 { font-size: 18px; animation-delay: .8s; }
 @keyframes bm-zzz { 0%, 100% { opacity: .25; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }
+
+/* 第58版: 物資・お金・素材・ポーションの絵（img/items.webp。横 8 × 縦 6 の格子。位置は ui.js の ic() が style で渡す） */
+i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height: 1.3em; margin: 0; vertical-align: -0.32em; border-radius: 0; overflow: visible;
+  background: url(../img/items.webp) no-repeat; background-size: 800% 600%; font-style: normal; flex: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)); }
+.res i.ii::after { content: none; }
+.res-bar { row-gap: 14px; }                       /* 第58版: 2 段に折り返したとき、上の段の「+n/時」に下の段が重ならないように */
+[data-action=brew] i.ii { width: 1.7em; height: 1.7em; vertical-align: -0.55em; margin-right: 2px; }
+/* 第58版: 塔の中で拾った素材は絵だけ浮かぶ（名前は結果の画面にまとめて出す） */
+.num.drop { background: none; border: 0; padding: 0; font-size: 13px; color: #ffe6a8; display: inline-flex; align-items: center; gap: 1px; }
+.num.drop i.ii { width: 40px; height: 40px; vertical-align: middle; filter: drop-shadow(0 0 4px rgba(255, 220, 140, .85)) drop-shadow(0 2px 2px rgba(0, 0, 0, .6)); }
+.num.drop b { font-family: var(--mono); font-weight: 900; }
+.loot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin: 8px 0; }
+.loot-grid .lg-title { grid-column: 1 / -1; margin: 0; text-align: center; font-size: 12px; color: #c8f4ff; }
+.loot-grid .lg-it { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; align-items: center; gap: 0 6px; padding: 5px 8px; border-radius: 9px; background: rgba(255, 255, 255, .05); border: 1px solid var(--edge); }
+.loot-grid .lg-it i.ii { grid-row: span 2; width: 30px; height: 30px; }
+.loot-grid .lg-it b { font-size: 11.5px; line-height: 1.25; }
+.loot-grid .lg-it em { font-style: normal; font-family: var(--mono); font-weight: 800; font-size: 13px; color: #fff; }
+/* 第58版: スキルの説明はタップで開く */
+.skill-list .sk[data-action] { cursor: pointer; }
+.skill-list .sk[data-action]:focus-visible { outline: 2px solid #8fd4ff; outline-offset: 2px; }
+.skill-list .sk .sk-desc { display: none; }
+.skill-list .sk.open .sk-desc { display: block; padding: 4px 0 2px; }
+.skill-list .sk[data-action] .sk-n::after { content: "▾"; display: inline-block; margin-left: 6px; font-size: 10px; color: #8fa2c0; transition: transform .15s; }
+.skill-list .sk.open .sk-n::after { transform: rotate(180deg); }
+@media (hover: hover) { .skill-list .sk[data-action]:hover { border-color: var(--edge-2); } }

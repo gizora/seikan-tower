@@ -272,7 +272,7 @@
     if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; return { x: (h.x + o.x) / 2 + (h.x < o.x ? -16 : 16), y: (h.y + o.y) / 2, act: 'quarrel', node: nearestNode(o.x, o.y) }; }
     const r = routine();
     const P = PLOTS;
-    if (r === 'sleep' && !info.injured) return { x: PLOTS.dorm.x + rnd(-14, 14), y: PLOTS.dorm.y + DORM_DOOR, act: 'sleep', node: 'DM' };   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る
+    if (r === 'sleep' && !info.injured) { const d = dormDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act: 'sleep', node: 'DM' }; }   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る（第58版: 絵の扉の前）
     if (info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: 'sit', node: 'DM' };
     if (r === 'meal') { const b = BENCHES[me % BENCHES.length]; return { x: b.x + (me >= 4 ? 10 : 0), y: b.y - 2, act: 'eat', node: 'P' }; }
     if (info.activity === 'social') {
@@ -304,6 +304,7 @@
     if (key === 'dock') return { x: N.DK[0] + rnd(-50, 40), y: N.DK[1] + rnd(-10, 10), act: 'visit-dock', node: 'DK' };
     if (key === 'training') return { x: PLOTS.training.x + rnd(-140, 140), y: PLOTS.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (key === 'farm' || key === 'lumber' || key === 'mine') return Object.assign(spotFor(h, { activity: 'work', work: key }), {});
+    if (key === 'dorm') { const d = dormDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act: 'visit-dorm', node: 'DM' }; }   // 第58版: 家に入る
     return { x: nd[0] + rnd(-36, 36), y: nd[1] + rnd(-4, 8), act: 'visit-' + key, node: NODE_OF[key] };
   }
   function planRoute(h, sp) {
@@ -367,7 +368,7 @@
     updateBubbles.idle = (updateBubbles.idle || rnd(8, 16)) - dt;
     if (updateBubbles.idle <= 0) {
       updateBubbles.idle = rnd(22, 40);
-      const awake = Object.values(heroes).filter(h => h.arrived !== 'sleep' && !h.id.startsWith('demo'));
+      const awake = Object.values(heroes).filter(h => h.arrived !== 'sleep' && !h.inState && !h.id.startsWith('demo'));   // 第58版: 建物の中の英雄はしゃべらない
       if (awake.length) { const h = awake[Math.floor(Math.random() * awake.length)]; const hr = clockHour(); say(h.id, hr >= 6 && hr < 9 ? 'morning' : 'idle'); }
     }
   }
@@ -409,7 +410,9 @@
   }
 
   // ---------- 毎フレーム ----------
-  const DORM_DOOR = 34;   // 第56版: 宿舎の絵の中心から戸口までの下向きの距離
+  // 第58版: 宿舎の絵（Lv1〜5）の扉の前。宿舎の中心からのずれ（マップの単位 = 絵の 1 ドット）。英雄はここまで歩き、後ろを向いて中へ入る
+  const DORM_DOORS = [[24, 26], [33, 23], [-2, 4], [22, 9], [22, 12]];
+  function dormDoor() { const n = Math.max(1, Math.min(5, levels.dorm || 1)), o = DORM_DOORS[n - 1]; return { x: PLOTS.dorm.x + o[0], y: PLOTS.dorm.y + o[1] }; }
   let zzzEl = null;
   /** 第56版: 宿舎の中で誰かが寝ていれば、屋根の上に Zzz */
   function updateZzz() {
@@ -455,15 +458,24 @@
       if (n !== before || p !== want) layers.objs.insertBefore(h, before);
     }
   }
+  // 第58版: 宿舎（家）には、扉の前で後ろを向いて中へ入る。中にいるあいだは見えず、タップもできない。出るときは前を向いて出てくる
+  const ENTER_ACTS = { sleep: 1, 'visit-dorm': 1 };
+  const DOOR_T = 0.8, DOOR_STEP = 12;   // 入る・出るのにかかる秒数と、そのあいだに奥へ進む距離
   function stepHero(h, dt) {
     const info = h.info || {};
     if (h.wait > 0) h.wait -= dt;
     if (!h.route.length && h.tx == null && h.wait <= 0) {
       const sp = spotFor(h, info);
-      if (sp) planRoute(h, sp); else h.wait = rnd(2, 4);
+      if (sp && h.inState === 'in' && sp.act === h.dest) h.wait = rnd(14, 26);          // 同じ建物にいるなら、中にいたまま
+      else if (sp) { planRoute(h, sp); if (h.inState === 'in') { h.inState = 'out'; h.doorT = 0; } }
+      else h.wait = rnd(2, 4);
+    }
+    if (h.inState === 'enter' || h.inState === 'out') {
+      h.doorT += dt;
+      if (h.doorT >= DOOR_T) { if (h.inState === 'enter') { h.inState = h.route.length ? 'out' : 'in'; h.doorT = 0; } else h.inState = null; }
     }
     h.moving = false;
-    if (h.route.length) {
+    if (h.route.length && !h.inState) {
       const p = h.route[0];
       const dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
       const speed = 80;
@@ -499,6 +511,10 @@
     else if (h.arrived === 'sit') pose = ap('sit', 'idle0');
     else if (h.arrived === 'mourn') pose = ap('kneel', 'hurt');
     else if (h.arrived === 'talk') pose = ap(Math.floor(t * 1.3 + ph) % 2 ? 'talk1' : 'talk0', 'idle0');
+    if (h.inState === 'enter' || h.inState === 'out') {            // 第58版: 戸口で後ろを向いて入る／前を向いて出てくる
+      const wk = 'walk' + (Math.floor(t * 8 + ph) % 4), want = (h.inState === 'enter' ? 'b' : 'f') + wk;
+      pose = art && SP.artPoses(defId(h.id)).indexOf(want) >= 0 ? want : wk;
+    }
     if (h.pose !== pose) {
       h.pose = pose;
       const u = heroUrl(h.id, pose);
@@ -508,11 +524,15 @@
       img.setAttribute('x', (-w / 2).toFixed(1)); img.setAttribute('y', -HERO_H); img.setAttribute('width', w.toFixed(1)); img.setAttribute('height', HERO_H);
     }
     h.el.classList.toggle('sel', !!h.selected);
-    const hidden = h.arrived === 'sleep' && !h.moving;              // 寝るときは宿舎の中へ（第56版: 外に薄く残さず、見えなくする）
-    h.el.style.display = hidden ? 'none' : '';
+    // 第58版: 建物の中にいるあいだは見えず、タップもできない（入る・出るときは薄くなりながら奥へ／手前へ）
+    const fin = h.inState === 'enter' ? Math.min(1, h.doorT / DOOR_T) : h.inState === 'out' ? 1 - Math.min(1, h.doorT / DOOR_T) : h.inState === 'in' ? 1 : 0;
+    h.el.style.display = h.inState === 'in' ? 'none' : '';
+    h.el.style.opacity = fin > 0 && fin < 1 ? (1 - fin).toFixed(2) : '';
+    h.el.style.pointerEvents = h.inState ? 'none' : '';
+    if (h.inState && h.selected) h.selected = false;
     const shake = info.quarrel ? Math.sin(t * 30) * 1.2 : 0;
-    h.el.setAttribute('transform', `translate(${(h.x + shake).toFixed(1)},${h.y.toFixed(1)})`);
-    h.el.__y = h.y;
+    h.el.setAttribute('transform', `translate(${(h.x + shake).toFixed(1)},${(h.y - DOOR_STEP * fin).toFixed(1)})`);
+    h.el.__y = h.inState ? h.y + 100 : h.y;   // 第58版: 戸口で入る・出るあいだは、建物の絵より手前に描く（戸口は絵の中にあるので、ふつうに並べると建物に隠れる）
     const flip = h.el.querySelector('.ch-flip');
     const fs = h.face < 0 ? 'scale(-1,1)' : '';
     if (flip.__f !== fs) { flip.setAttribute('transform', fs); flip.__f = fs; }
@@ -522,6 +542,7 @@
   function arrive(h, info) {
     h.tx = null;
     h.arrived = h.dest;
+    if (ENTER_ACTS[h.dest]) { h.inState = 'enter'; h.doorT = 0; }   // 第58版
     h.wait = info.quarrel ? 1 : rnd(6, 12);
     if (['sleep', 'eat', 'talk', 'sit', 'work', 'train'].includes(h.dest)) h.wait = rnd(14, 26);
     const k = { eat: 'eat', train: 'train', work: 'work', sit: 'rest', sleep: 'night' }[h.dest];
@@ -556,7 +577,8 @@
     resize() { applyCam(); },
     is2D() { return true; },
     setView2D() { /* 第19版: 待機所はいつも2Dのマップ */ },
-    setTime(hour) { hourOverride = hour; for (const h of Object.values(heroes)) { h.route = []; h.tx = null; h.wait = 0; h.arrived = null; } frame.nightT = 0; },
+    setTime(hour, keep) { hourOverride = hour; for (const h of Object.values(heroes)) { if (keep) { h.wait = 0; continue; } h.route = []; h.tx = null; h.wait = 0; h.arrived = null; h.inState = null; h.doorT = 0; }   // 第58版: keep なら、今いる場所から次へ（建物の中の英雄は出てくる）
+      frame.nightT = 0; },
     /** 塔から帰ってきた: 編成の英雄は時空の隙間の前に現れ（勝てば喜ぶ）、ほかの英雄は手を振って迎える */
     welcomeBack(partyIds, win) {
       Object.values(heroes).forEach((h, i) => {
@@ -581,7 +603,7 @@
     setDemo(on) { demo = !!on; sync(); },
     // テスト用
     camInfo() { return { x: cam.x, y: cam.y, z: cam.z }; },
-    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null })); },
+    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null, inState: h.inState || null, pose: h.pose || null })); },
     /** テスト用: 英雄の画面の位置（隠れていれば、寄ってそこを真ん中に） */
     screenPos(id) {
       const h = heroes[id];

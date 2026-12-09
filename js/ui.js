@@ -24,6 +24,13 @@
   const lackName = (r) => LACK[r] || (D.RESOURCES[r] && D.RESOURCES[r].name) || (D.MATERIALS[r] && D.MATERIALS[r].name) || '';
   const lackText = (r) => lackName(r) ? `${lackName(r)}が足りません` : r === 'nosmith' ? '鍛冶のできる英雄がいません' : r === 'mat' ? '「＋α」の魔物の素材を選んでください' : r === 'floor' ? 'まだ解放されていません' : r === 'wall' ? '城壁のレベルを上げてください' : r === 'max' ? '最大です' : 'できません';
   const resNum = (k) => Math.floor(S().res[k] || 0);
+  // 第58版: 物資・お金・素材・ポーションの絵（img/items.webp。並びは D.ITEM_ICONS）。絵のないものは絵文字
+  const ICON_AT = {}; D.ITEM_ICONS.keys.forEach((k, i) => { ICON_AT[k] = i; });
+  const ICON_EMOJI = { gold: '🪙', shards: '✦', gems: '💎' };
+  function ic(k) {
+    if (ICON_AT[k] === undefined) return ICON_EMOJI[k] || (D.RESOURCES[k] || D.MATERIALS[k] || D.POTIONS[k] || {}).icon || '◆';
+    return D.itemIcon(k);
+  }
   /** 報酬の表（gold / gems / shards / 物資）を短い文にする */
   function rewardText(rw) {
     const out = [];
@@ -108,8 +115,15 @@
     $('#res-bar').innerHTML = D.RES_KEYS.map(k => {
       const v = resNum(k);
       const rate = Math.round(prodRate[k] || 0);
-      return `<span class="res ${v >= cap ? 'full' : ''} ${k === 'food' && S().hungry ? 'empty' : ''}" title="${D.RESOURCES[k].name}（1時間に ${rate >= 0 ? '+' : ''}${rate}）"><span aria-hidden="true">${D.RESOURCES[k].icon}</span><span class="sr-only">${D.RESOURCES[k].name}</span><b>${num(v)}</b><em class="rate ${rate < 0 ? 'neg' : ''}">${rate >= 0 ? '+' : ''}${rate}/時</em><i style="--p:${Math.min(1, v / cap)}"></i></span>`;
+      return `<span class="res ${v >= cap ? 'full' : ''} ${k === 'food' && S().hungry ? 'empty' : ''}" title="${D.RESOURCES[k].name}（1時間に ${rate >= 0 ? '+' : ''}${rate}）"><span aria-hidden="true">${ic(k)}</span><span class="sr-only">${D.RESOURCES[k].name}</span><b>${num(v)}</b><em class="rate ${rate < 0 ? 'neg' : ''}">${rate >= 0 ? '+' : ''}${rate}/時</em><i style="--p:${Math.min(1, v / cap)}"></i></span>`;
     }).join('');
+    // 第58版: 物資の列が 2 段に折り返すと「英雄 n/12」の行に重なるので、重なるときは下へずらす
+    const wl = document.querySelector('.wallet');
+    if (bi && wl) {
+      bi.style.top = '';
+      const a = wl.getBoundingClientRect(), b = bi.getBoundingClientRect();
+      if (a.height && b.height && b.top < a.bottom + 14 && b.left < a.right && a.left < b.right) bi.style.top = Math.round(a.bottom + 16) + 'px';
+    }
   }
 
   // ---------- モーダル（パネル） ----------
@@ -237,7 +251,7 @@
       case 'storage': return `物資 ${num(D.RES_CAP[lv])}まで`;
       case 'armory': return `${D.EQUIP_TIERS[lv].name}まで`;
       case 'alchemy': return `ポーション ${D.POTION_CAP[lv]}個・${Object.values(D.POTIONS).filter(p => p.lv <= lv).map(p => p.name.replace('ポーション', '')).join('・')}`;
-      case 'farm': case 'lumber': case 'mine': return Object.entries(D.PRODUCTION[key]).filter(([, p]) => !p.min || lv >= p.min).map(([r, p]) => `${D.RESOURCES[r].icon}+${Math.round(p.base * lv * 60 * 10) / 10}/時`).join(' ') + (key === 'mine' ? ` 💎+${Math.round(D.MINE_GEMS.base * lv * 60 * 10) / 10}/時` : '');
+      case 'farm': case 'lumber': case 'mine': return Object.entries(D.PRODUCTION[key]).filter(([, p]) => !p.min || lv >= p.min).map(([r, p]) => `${ic(r)}+${Math.round(p.base * lv * 60 * 10) / 10}/時`).join(' ') + (key === 'mine' ? ` ${ic('gems')}+${Math.round(D.MINE_GEMS.base * lv * 60 * 10) / 10}/時` : '');
       default: return '';
     }
   }
@@ -253,7 +267,7 @@
     const def = D.BUILDINGS[key];
     const lv = Game.buildingLv(key);
     let body = '';
-    if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">🔮 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 💎' + num(S().gems)}</small></button></div>
+    if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">🔮 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 ' + ic('gems') + num(S().gems)}</small></button></div>
       <p class="muted center small">★3 の英雄が出る確率 ${Math.round(D.GATE_RATE3[Math.max(1, lv)] * 100)}%・英雄 ${Object.keys(S().heroes).length} / ${Game.dormCap ? Game.dormCap() : D.DORM_CAP[Game.buildingLv('dorm')]}人</p>`;
     else if (key === 'dock') { const dd = Game.dailyToday(); body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="daily">⛵ 飛行船で出発（曜日のダンジョン）<small>${D.DAY_NAMES[new Date().getDay()]}曜日・${dd.icon}${esc(dd.name)}・今日あと${Game.dailyTriesLeft()}回</small></button></div>
       <p class="muted center small">持ち帰る物資 ×${D.DOCK_MULT[lv]}・1日 ${D.DOCK_TRIES[lv]}回</p>` : '<p class="muted center">建てると、飛行船で別の島へ渡れる（曜日のダンジョン）</p>'; }
@@ -265,7 +279,7 @@
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = armoryHTML();
     else if (key === 'alchemy' && lv) body = `<h3>ポーションを作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
-      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
+      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
     else if (key === 'storage') body = storageHTML();
     openModal(`
       <h2 id="modal-title">${key === 'strategy' ? '🌀 時空の隙間' : def.icon + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
@@ -282,7 +296,7 @@
   function smithText(id) { const R = Game.smithRank(id); return R.r >= 0 ? `${D.ART_RANKS[R.r].name}鍛冶 Lv${R.lv}` : `鍛冶 覚えかけ ${R.progress || 0}/${D.ART_LEARN}`; }
   // 第56版: 見やすく ── 要るものを「持っている数 / 要る数」のチップで（足りないものは赤）
   const haveOf = (k) => k === 'gold' ? S().gold : k === 'shards' ? S().shards : k === 'gems' ? S().gems : D.RES_KEYS.includes(k) ? resNum(k) : Game.matCount(k);
-  const iconOf = (k) => k === 'gold' ? '🪙' : k === 'shards' ? '✦' : k === 'gems' ? '💎' : D.RESOURCES[k] ? D.RESOURCES[k].icon : D.MATERIALS[k] ? D.MATERIALS[k].icon : '◆';
+  const iconOf = ic;   // 第58版: 絵
   const nameOfThing = (k) => k === 'gold' ? '金貨' : k === 'shards' ? '星のかけら' : k === 'gems' ? '魔晶石' : D.RESOURCES[k] ? D.RESOURCES[k].name : D.MATERIALS[k] ? D.MATERIALS[k].name : k;
   function costChips(need) {
     return `<div class="cost-chips">${Object.entries(need).filter(([, v]) => v > 0).map(([k, v]) => {
@@ -335,7 +349,7 @@
       ${stepH('3', '鉱石', '良い鉱石ほど強い')}
       <div class="tcards">${tiers.map(tierBtn).join('')}</div>
       ${N.mats ? `${stepH('4', '＋α 魔物の素材', `${N.mats}個つかう・種類で少し強くなる`)}
-      ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k], n = Game.matCount(k); return `<button type="button" class="mtile ${k === forgeSel.mat ? 'on' : ''}" data-action="forge-mat" data-mat="${k}" aria-pressed="${k === forgeSel.mat}" ${n < N.mats ? 'disabled' : ''}><i>${M.icon}</i><b>${esc(M.name)}</b><span class="mn">×${n}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></button>`; }).join('')}</div>`
+      ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k], n = Game.matCount(k); return `<button type="button" class="mtile ${k === forgeSel.mat ? 'on' : ''}" data-action="forge-mat" data-mat="${k}" aria-pressed="${k === forgeSel.mat}" ${n < N.mats ? 'disabled' : ''}><i>${ic(k)}</i><b>${esc(M.name)}</b><span class="mn">×${n}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></button>`; }).join('')}</div>`
         : '<p class="note">魔物の素材がない（塔の中で魔物を倒すと手に入る）</p>'}` : ''}
       <div class="modal-actions"><button type="button" class="btn" data-action="inventory">🗡️ 持っている武器と防具（武器 ${nW}・防具 ${nA}）</button><button type="button" class="btn" data-action="weapon-list" data-from="armory">📖 種類の一覧</button></div>`;
   }
@@ -345,16 +359,16 @@
     const synth = Object.entries(D.SYNTH).map(([k, R]) => {
       const max = Game.synthMax(k), M = D.MATERIALS[k];
       return `<div class="recipe ${Game.canSynth(k) ? '' : 'off'}">
-        <div class="rc-out"><i>${M.icon}</i><b>${esc(M.name)}</b><small>持っている ${Game.matCount(k)}</small></div>
+        <div class="rc-out"><i>${ic(k)}</i><b>${esc(M.name)}</b><small>持っている ${Game.matCount(k)}</small></div>
         <div class="rc-in"><p class="rc-desc">${esc(R.desc)}</p>${costChips(R.from)}</div>
         ${Game.canSynth(k) ? `<div class="rc-btns"><button type="button" class="btn btn-small btn-gold" data-action="synth" data-key="${k}" data-n="1" ${max >= 1 ? '' : 'disabled'}>1つ作る</button><button type="button" class="btn btn-small" data-action="synth" data-key="${k}" data-n="${Math.max(1, max)}" ${max >= 2 ? '' : 'disabled'}>まとめて ${max}</button></div>` : `<span class="rc-lock">🔒 倉庫Lv${R.lv}</span>`}
       </div>`;
     }).join('');
     const mats = Object.keys(D.MATERIALS).filter(k => D.MATERIALS[k].fam && Game.matCount(k) > 0).sort((a, b) => D.MATERIALS[a].grade - D.MATERIALS[b].grade);
-    const res = D.RES_KEYS.map(k => { const v = resNum(k); return `<div class="rtile ${v >= cap ? 'full' : ''}"><i>${D.RESOURCES[k].icon}</i><b>${esc(D.RESOURCES[k].name)}</b><span>${num(v)}<small>/${num(cap)}</small></span><s style="--p:${Math.min(100, v / cap * 100)}%"></s></div>`; }).join('');
+    const res = D.RES_KEYS.map(k => { const v = resNum(k); return `<div class="rtile ${v >= cap ? 'full' : ''}"><i>${ic(k)}</i><b>${esc(D.RESOURCES[k].name)}</b><span>${num(v)}<small>/${num(cap)}</small></span><s style="--p:${Math.min(100, v / cap * 100)}%"></s></div>`; }).join('');
     return `<h3 class="fstep"><i>⚗</i>合成</h3><div class="recipes">${synth}</div>
       <h3 class="fstep"><i>🦴</i>魔物の素材<span class="muted">塔で魔物を倒すと手に入る・装備の「＋α」に使う</span></h3>
-      ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k]; return `<div class="mtile"><i>${M.icon}</i><b>${esc(M.name)}</b><span class="mn">×${Game.matCount(k)}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></div>`; }).join('')}</div>` : '<p class="note">まだない（塔の中で魔物を倒すと手に入る）</p>'}
+      ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k]; return `<div class="mtile"><i>${ic(k)}</i><b>${esc(M.name)}</b><span class="mn">×${Game.matCount(k)}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></div>`; }).join('')}</div>` : '<p class="note">まだない（塔の中で魔物を倒すと手に入る）</p>'}
       <h3 class="fstep"><i>📦</i>物資<span class="muted">種類ごとに ${num(cap)} までためておける</span></h3>
       <div class="rtiles">${res}</div>`;
   }
@@ -400,9 +414,9 @@
     if (!lv) return `<p class="muted">建てると${Object.keys(per).map(r => D.RESOURCES[r].name).join('と')}を作れる</p>`;
     const workers = Game.workersAt(key);
     const cap = Game.resCap();
-    const rows = Object.entries(per).map(([r, p]) => `<div class="prod-row ${p.min && lv < p.min ? 'locked' : ''}"><span class="pi">${D.RESOURCES[r].icon}</span><span>${D.RESOURCES[r].name}<b>${num(resNum(r))}</b><small>/ ${num(cap)}</small></span>
+    const rows = Object.entries(per).map(([r, p]) => `<div class="prod-row ${p.min && lv < p.min ? 'locked' : ''}"><span class="pi">${ic(r)}</span><span>${D.RESOURCES[r].name}<b>${num(resNum(r))}</b><small>/ ${num(cap)}</small></span>
       <i class="meter"><b style="width:${Math.min(100, resNum(r) / cap * 100)}%"></b></i><em>${p.min && lv < p.min ? `Lv${p.min}から` : `+${Math.round((p.base * lv + p.worker * workers.length) * 60 * 10) / 10}/時`}</em></div>`).join('')
-      + (key === 'mine' ? `<div class="prod-row"><span class="pi">💎</span><span>魔晶石（召喚の石）<b>${num(S().gems)}</b></span><i class="meter"></i><em>+${Math.round((D.MINE_GEMS.base * lv + D.MINE_GEMS.worker * workers.length) * 60 * 10) / 10}/時</em></div>` : '');
+      + (key === 'mine' ? `<div class="prod-row"><span class="pi">${ic('gems')}</span><span>魔晶石（召喚の石）<b>${num(S().gems)}</b></span><i class="meter"></i><em>+${Math.round((D.MINE_GEMS.base * lv + D.MINE_GEMS.worker * workers.length) * 60 * 10) / 10}/時</em></div>` : '');
     return `<div class="prod">${rows}</div>
       <p class="muted">働いている英雄 ${workers.length ? workers.map(id => faceHTML(id)).join('') : 'なし'}</p>
       <p class="muted">働く英雄が多いほど、たくさん作れる（城壁 Lv${Game.fortLv('wall')} まで上げられる）</p>
@@ -428,7 +442,7 @@
   function suppliesModal() {
     const cap = Game.resCap();
     const ph = Game.productionPerHour();
-    const rows = D.RES_KEYS.map(k => `<div class="prod-row"><span class="pi">${D.RESOURCES[k].icon}</span><span>${D.RESOURCES[k].name}<b>${num(resNum(k))}</b><small>/ ${num(cap)}</small></span>
+    const rows = D.RES_KEYS.map(k => `<div class="prod-row"><span class="pi">${ic(k)}</span><span>${D.RESOURCES[k].name}<b>${num(resNum(k))}</b><small>/ ${num(cap)}</small></span>
       <i class="meter"><b style="width:${Math.min(100, resNum(k) / cap * 100)}%"></b></i><em class="${ph[k] < 0 ? 'neg' : ''}">${ph[k] >= 0 ? '+' : ''}${Math.round(ph[k])}/時</em></div>`).join('');
     openModal(`<h2 id="modal-title">📦 物資</h2>
       ${S().hungry ? '<p class="note">食料が尽きている。英雄は空腹で、訓練しても伸びず、信頼度が下がっていく</p>' : ''}
@@ -554,7 +568,7 @@
       ${(() => { const m = missionOf(i); return `<div class="ftags"><span class="ftag mission ${m && m.known ? '' : 'unknown'}">任務：${m && m.known ? esc(m.name) : '？？？'}</span>${m && !m.known ? `<span class="ftag">🔍 手掛かり ${m.need} 点でわかる</span>` : ''}${bossKey ? '<span class="ftag boss">👑 ボス</span>' : ''}<span class="ftag">敵 Lv${f.lv}</span>${i < S().cleared ? '<span class="ftag done">✓ クリア済み</span>' : ''}</div>`; })()}
       ${storyBoxHTML(i)}
       ${i >= D.ABYSS.from ? `<p class="note abyss-note">◆ ${esc(D.ABYSS.name)}: <b>覚醒した英雄</b>と<b>S ランクの武器</b>でないと、攻撃がほとんど通らない</p>` : ''}
-      <p class="rewards">報酬　🪙${num(Math.round(floorGold(i) * rm))}　✦${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　💎${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
+      <p class="rewards">報酬　${ic('gold')}${num(Math.round(floorGold(i) * rm))}　${ic('shards')}${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　${ic('gems')}${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
       ${partyBoxHTML()}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="party">編成</button>
@@ -631,8 +645,8 @@
       <div class="portal-card"><div class="portal" aria-hidden="true"><i></i><i></i><i></i></div>
         ${s.freePull ? `<div class="pull-row one"><button type="button" class="btn btn-gold big free-pull" data-action="pull" data-n="1">はじめての召喚<small>無料</small></button></div><p class="gacha-info">まずは1人、英雄を呼ぼう</p>` : ''}
         <div class="pull-row" ${s.freePull ? 'hidden' : ''}>
-          <button type="button" class="btn" data-action="pull" data-n="1" ${s.gems < D.GACHA.cost1 ? 'disabled' : ''}>1回<small>💎${D.GACHA.cost1}</small></button>
-          <button type="button" class="btn btn-gold" data-action="pull" data-n="10" ${s.gems < D.GACHA.cost10 ? 'disabled' : ''}>10回<small>💎${num(D.GACHA.cost10)}</small></button>
+          <button type="button" class="btn" data-action="pull" data-n="1" ${s.gems < D.GACHA.cost1 ? 'disabled' : ''}>1回<small>${ic('gems')}${D.GACHA.cost1}</small></button>
+          <button type="button" class="btn btn-gold" data-action="pull" data-n="10" ${s.gems < D.GACHA.cost10 ? 'disabled' : ''}>10回<small>${ic('gems')}${num(D.GACHA.cost10)}</small></button>
         </div>
         <p class="gacha-info">${D.HANDMADE_ONLY ? `まだ会っていない英雄 ${Game.unsummonedCount()}人` : `★3 ${Math.round(r[3] * 100)}%・天井まで ${Game.pityLeft()}`}・宿舎 ${Object.keys(s.heroes).length}/${Game.dormCap()}</p>
       </div>
@@ -656,7 +670,7 @@
     const best = Math.max(...res.map(r => r.rarity || 0));
     const cards = res.map((r, i) => {
       if (r.material) {
-        const body = r.material === 'weapon' ? SP.weaponImg(r.item, 'big') : r.material === 'res' ? `<span class="mat">${D.RESOURCES[r.res].icon}</span>` : '<span class="mat">✦</span>';
+        const body = r.material === 'weapon' ? SP.weaponImg(r.item, 'big') : r.material === 'res' ? `<span class="mat">${ic(r.res)}</span>` : `<span class="mat">${ic('shards')}</span>`;
         const name = r.material === 'weapon' ? r.name : r.material === 'res' ? `${D.RESOURCES[r.res].name} +${num(r.amount)}` : `星のかけら +${num(r.amount)}`;
         return `<div class="pull-card mat-card ${r.material === 'weapon' && r.item.name ? 'r3' : 'r1'}" style="animation-delay:${i * 0.1}s"><span class="tag mt">${r.material === 'weapon' ? '武器' : '物資'}</span><span class="pe">${body}</span><span class="pn">${esc(name)}</span></div>`;
       }
@@ -842,20 +856,22 @@
   /** 第39版: 保有スキルの一覧（術は Lv、技はランクと Lv。Lv10 からは進化までの目盛り） */
   /** 第57版: 術の説明（どの武器で伸びて、何に効くか） */
   function artDesc(art) {
-    if (art === 'smith') return '武器と防具を作る腕。鍛冶場で作るほど伸び、上がるほど質のよい装備ができる（戦いでは使わない）';
+    if (art === 'smith') return '武器と防具を作る腕。鍛冶場で作るほど伸び、上がるほど質のよい装備ができる';
     const ws = Object.keys(D.WEAPON_ART).filter(w => D.WEAPON_ART[w] === art && D.WEAPONS[w]).map(w => D.WEAPONS[w].name);
-    if (art === 'fist') return '素手・' + ws.join('・') + 'で戦うと伸びる（近くで戦う英雄も少しずつ伸びる）。上がるほど攻撃が強くなる';
+    if (art === 'fist') return '素手・' + ws.join('・') + 'で戦うと伸びる。上がるほど攻撃が強くなる';
     return (ws.length ? ws.join('・') + 'で' : '') + '戦うと伸びる。上がるほど攻撃が強くなる';
   }
   function skillListHTML(id) {
+    // 第58版: 説明はふだん閉じておき、スキルをタップすると開く
+    const TAP = 'data-action="sk-toggle" role="button" tabindex="0" aria-expanded="false"';
     const desc = (t) => t ? `<small class="sk-desc">${esc(t)}</small>` : '';
     const bar = (p, cls) => `<i class="sk-bar ${cls || ''}"><b style="width:${Math.round(p * 100)}%"></b></i>`;
     const gift = (art) => Game.skillGifted(id, art) ? '<em class="sk-gift" title="この術に使う能力の才能が S。スキルが速く伸びる">才能 S</em>' : '';   // 第52版
     const arts = Game.arts(id).map(a => a.rank < 0
-      ? `<li class="sk art learning"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
-      : `<li class="sk art"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
-    const techs = Game.techs(id).map(t => `<li class="sk tech" title="${esc(t.desc)}"><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc + (t.art && D.ARTS[t.art] ? `（${D.ARTS[t.art].name}の武器を持つと使える）` : ""))}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
-    return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない（戦いの中で閃く）</li>'}</ul>`;
+      ? `<li class="sk art learning" ${TAP}><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
+      : `<li class="sk art" ${TAP}><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
+    const techs = Game.techs(id).map(t => `<li class="sk tech" ${TAP}><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc)}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
+    return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない</li>'}</ul>`;
   }
   /** 第39版: 英雄をタップしたときの画面（イラスト・レベル・能力値・保有スキルだけ。ほかは「くわしく」） */
   function heroCard(id, note) {
@@ -1049,7 +1065,7 @@
         <button type="button" class="rowbtn ${row}" data-action="row" data-id="${id}" aria-label="${esc(nameOf(id))}: ${row === 'front' ? '前衛' : '後衛'}">${row === 'front' ? '前' : '後'}</button>
         <button type="button" class="leadbtn ${lead ? 'on' : ''}" data-action="leader" data-id="${id}" aria-pressed="${lead}" aria-label="${esc(nameOf(id))}をリーダーにする">👑</button></div>`;
     }).join('');
-    const pots = Object.entries(D.POTIONS).filter(([k]) => s.potions[k] > 0).map(([k, d]) => `${d.icon}${s.potions[k]}`);
+    const pots = Object.entries(D.POTIONS).filter(([k]) => s.potions[k] > 0).map(([k]) => `${ic(k)}${s.potions[k]}`);
     const bad = Game.badPairs().filter(b => s.party.includes(b.a) && s.party.includes(b.b) && b.rel <= D.QUARREL.betrayLine);
     openModal(`
       <h2 id="modal-title">📜 編成 <span class="muted">⚔ ${num(Game.partyPower())}</span></h2>
@@ -1432,7 +1448,7 @@
         ${(e.betrayals || []).length ? `<p class="note">⚔ ${e.betrayals.map(b => `${esc(nameOf(b.by))}が${esc(nameOf(b.victim))}を裏切った`).join('、')}</p>` : ''}
         ${mvp}${lost}${upsHTML}
         ${grow.length ? `<p class="muted center grow">成長: ${grow.join(' / ')}</p>` : ''}
-        <p class="rewards center">${reward.gold ? '🪙+' + num(reward.gold) + '　' : ''}${reward.shards ? '✦+' + num(reward.shards) + '　' : ''}${reward.gems ? '💎+' + num(reward.gems) : ''}</p>
+        <p class="rewards center">${reward.gold ? ic('gold') + '+' + num(reward.gold) + '　' : ''}${reward.shards ? ic('shards') + '+' + num(reward.shards) + '　' : ''}${reward.gems ? ic('gems') + '+' + num(reward.gems) : ''}</p>
         ${reward.awakened ? `<p class="note gold awk-note">✦ ${esc(nameOf(reward.awakened.id))}は覚醒した ── 性格の力「${esc(reward.awakened.power.name)}」（${esc(reward.awakened.power.desc)}）</p>` : ''}
         ${Object.keys(reward.effort || {}).length ? `<p class="rewards center sup">努力 ${Object.entries(reward.effort).map(([hid, n]) => `${esc(nameOf(hid))} +${n}`).join('・')}</p>` : ''}
         ${reward.promoted ? `<p class="note gold">✨ ${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった ──「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
@@ -1440,8 +1456,8 @@
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
         ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
-        ${Object.keys(reward.drops || {}).length ? `<p class="rewards center sup loot">魔物の素材 ${Object.entries(reward.drops).map(([k, n]) => esc(D.MATERIALS[k].name) + '×' + n).join('　')}</p>` : ''}
-        ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => D.RESOURCES[k].icon + '+' + num(sup[k])).join('　')}</p>` : ''}
+        ${Object.keys(reward.drops || {}).length ? `<div class="loot-grid" aria-label="手に入れた魔物の素材"><p class="lg-title">手に入れた魔物の素材</p>${Object.entries(reward.drops).map(([k, n]) => `<span class="lg-it">${ic(k)}<b>${esc(D.MATERIALS[k].name)}</b><em>×${n}</em></span>`).join('')}</div>` : ''}
+        ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => ic(k) + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
         <div class="modal-actions">
@@ -1564,6 +1580,7 @@
     const id = el.dataset.id;
     switch (a) {
       case 'close': closeModal(); break;
+      case 'sk-toggle': { const open = el.classList.toggle('open'); el.setAttribute('aria-expanded', String(open)); break; }   // 第58版
       case 'back': { const b = modalBack; if (b) b(); break; }
       case 'help': showIntro(); break;
       case 'logout':
@@ -1743,6 +1760,7 @@
   $('#x-retreat').addEventListener('click', () => EX.retreat());
   $('#x-order').addEventListener('click', () => { EX.orderMode = !EX.orderMode; EX.updateOrderMode(); toast(EX.orderMode ? '指示: 地面をタップすると全員がそこへ向かう' : 'おまかせ: 英雄が自分で動く'); });
   document.addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('[data-action=sk-toggle]')) { e.preventDefault(); e.target.click(); return; }   // 第58版: スキルの説明を開く
     if (e.key === 'Escape' && EX.cmd && $('#modal').hidden) { e.preventDefault(); EX.closeCmd(); return; }
     if (e.key === 'Escape' && !$('#modal').hidden) { if ($('#modal').dataset.locked) return; e.preventDefault(); closeModal(); }
   });

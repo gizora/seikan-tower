@@ -751,6 +751,8 @@
     ascend:       { name: '昇級石',         made: true, icon: '🔶' },
   };
   for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '◆';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
+  // 第58版: 物資・お金・素材・ポーションの絵（ユーザーが Gemini で描いた絵を tests/cut_icons.py で img/items.webp にまとめた。1 つ 96 ドット、横 8 つ）
+  const ITEM_ICONS = { cols: 8, rows: 6, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye"] };
   // 魔物 → 落とす素材
   const ENEMY_DROPS = {
     goblin: 'goblinClaw', wolf: 'wolfFang', shaman: 'cursedCharm', skeleton: 'oldBone', orc: 'orcHide', ghost: 'ghostMist', iceWolf: 'snowPelt',
@@ -970,7 +972,7 @@
     DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
-    FORGE_NEED, ARMOR_NEED, QUALITY, SMITH_EXP, MAT_FAMS, MATERIALS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
+    FORGE_NEED, ARMOR_NEED, QUALITY, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
@@ -978,6 +980,8 @@
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
+    /** 第58版: 物資・素材・ポーションの絵の HTML（img/items.webp の 1 マス。css の i.ii）。絵がないキーは '' */
+    itemIcon: (k) => { const i = ITEM_ICONS.keys.indexOf(k); if (i < 0) return ''; const c = ITEM_ICONS.cols, r = ITEM_ICONS.rows; return `<i class="ii" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
     MISSION_NAMES, missionDesc, STORY: STORY_API.STORY, floorStory: STORY_API.floorStory, clueNeedAt: STORY_API.clueNeedAt,
     heroById: Object.fromEntries(HEROES.concat(ROSTER).map(h => [h.id, h])),
   };
