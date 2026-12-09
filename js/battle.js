@@ -460,7 +460,10 @@
   const FORT_R = 5;
   const KEEP_MUL = 1.15, WALL_MUL = 0.5;
   const LORD_MUL = 0.5, GATE_MUL = 0.6;          // 第50版: 城主の体力・南の門の耐久（拠点の耐久に対する倍率）
-  const TOWN_GATE_MUL = 0.75, TAKE_TIME = 30;    // 第57版: 町の門の耐久（拠点の耐久に対する倍率）・宝を手に取るのにかかる秒数
+  const TOWN_GATE_MUL = 1.4;    // 第57版: 町の門の耐久（拠点の耐久に対する倍率）。第62版: 0.75 → 1.4（打って出るあいだ、門が持ちこたえるように）
+  // 第62版: 町の防衛は、2 分の準備（英雄の配置・柵と罠）→ 全 6 波（最後の波に隊長）。柵は魔物の足を止め、罠は踏んだ魔物のまわりを吹き飛ばす
+  const TOWN_PREP = 120, TOWN_WAVES = 6, TOWN_CAP = 10;
+  const TOWN_WORK = { fence: { name: '柵', cost: { wood: 30 }, max: 6 }, trap: { name: '罠', cost: { stone: 25 }, max: 4 } };
   /** 第50版: 城の南の門。門の通り道は、門が破られるまで魔物だけ通れない。inside は城の中（門を閉じたまま城主から歩いて行けるマス） */
   function buildCastleGate(map, c, o, hp) {
     const { w, h } = map;
@@ -653,7 +656,7 @@
     this.timeLimit = opts.timeLimit || 0;          // 第40版: 塔の階・曜日のダンジョンは時間制限なし（大地図だけ、時間になったら帰還）
     // 第50版: 物語で城が決まっている防衛の階は、城の中へ転送される（城の地図を使う）
     const story0 = (!opts.floor && !opts.trial && !this.region && !opts.mission && D.floorStory) ? D.floorStory(opts.floorIndex) : null;
-    // 第57版: 物語の防衛の階（7・27・47階）は、城壁に囲まれた町（makeTownDef）。町の奥の宝を持ち出せば達成
+    // 第57版: 物語の防衛の階（7・27・47階）は、城壁に囲まれた町（makeTownDef）。第62版: 準備のあと門から打って出て、全 6 波を退ければ達成
     let castle = opts.castle ? CASTLES[opts.castle] : null;
     if (!castle && story0 && story0.kind === 'defend') { castle = makeTownDef(opts.floorIndex, opts.seed || 1); CASTLES[castle.key] = castle; }
     this.castle = castle || null;
@@ -738,12 +741,13 @@
     this.defense = null;
     this.fort = null;
     if (kind === 'defend' && castle && castle.town) {
-      // 第57版: 町の防衛。守る相手はいない（英雄が全滅したら負け）。町の奥の宝を手に取り（TAKE_TIME 秒）、転送の灯まで持ち帰れば達成
+      // 第62版: 町の防衛。準備のあと、門から打って出て全 6 波を退ければ達成。門が破られ、魔物が神殿の宝にたどり着いたら負け
       const lv = this.floor.lv;
       const mult = this.enemyMult * (this.abyss ? D.ABYSS.atk : 1);
       const o = { id: 900, name: this.mission.names.treasure || '町の宝', x: castle.lord[0], y: castle.lord[1], lv, fence: 0, tower: 0, trap: 0, lost: false, treasure: true, hp: 1, maxHp: 1 };
       this.outposts = [];
-      this.defense = { o, started: false, left: 0, spawnT: 0, wave: 0, done: false, castle: true, town: true, take: 0, need: TAKE_TIME, runner: null };
+      this.defense = { o, started: false, prep: TOWN_PREP, prepNoted: false, left: 0, spawnT: 0, wave: 0, waves: TOWN_WAVES, done: false, castle: true, town: true, works: [], workDef: TOWN_WORK };
+      this.fenceGrid = new Int32Array(map.w * map.h);
       this.fort = buildCastleGate(map, castle, o, Math.round(FORT.hp(lv, 1) * TOWN_GATE_MUL * mult));
       this.fort.town = true;
     } else if (kind === 'defend' && castle) {
@@ -1457,53 +1461,163 @@
     }
     return false;
   };
-  /** 第57版: 町の防衛。はじめから群れが南の門に押し寄せる。宝のそばに英雄がいるあいだ、手に取るのが進む（近くに魔物がいると遅い） */
+  /** 第62版: 町の防衛。はじめの 2 分は準備（群れは来ない・命令はいつでも出せて、みんな従う）。そのあと全 6 波。最後の波は隊長が率いる */
   P.updateTown = function (dt) {
     const d = this.defense, o = d.o;
     if (!d.started) {
-      if (this.time < 1.5) return false;
-      d.started = true; d.spawnT = 1;
-      const h = this.aliveHeroes()[0];
-      if (!this.mission.revealed && h) this.revealMission(h, `${this.mission.names.ward || '町'}に着いた`);
-      this.note(`魔物の群れが南の門に押し寄せてくる。町の奥の${o.name}を持ち出せ`, 'mission');
-      this.emit({ type: 'raid', id: o.id, name: o.name });
+      if (!d.prepNoted) {
+        d.prepNoted = true;
+        const h = this.aliveHeroes()[0];
+        if (!this.mission.revealed && h) this.revealMission(h, `${this.mission.names.ward || '町'}に着いた`);
+        this.note(`群れが来るまで準備の時間（${Math.round(d.prep / 60)}分）。英雄を配置し、門の前に柵と罠を置け`, 'mission');
+        this.emit({ type: 'townPrep', left: d.prep });
+      }
+      this.cmdCharge = this.cmdCost;
+      d.prep -= dt;
+      if (d.prep > 0) return false;
+      this.startTown();
       return false;
     }
-    d.spawnT -= dt;
-    if (d.spawnT <= 0 && this.aliveEnemies().filter(e => e.raid === o).length < WALL_CAP) {
-      d.spawnT = this.abyss ? 12 : 9; d.wave++;
-      const pool = (D.ZONES[this.map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
-      const n = this.abyss ? Math.min(4, 1 + Math.ceil(d.wave / 2)) : Math.min(WALL_WAVE_MAX, 2 + Math.ceil(d.wave / 2));
-      const host = { id: 'ward' + d.wave, lv: this.floor.lv, units: [], cleared: true, raid: true };
-      const ids = [];
-      for (let i = 0; i < n; i++) { const spot = this.raidSpot(o); const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], spot.x, spot.y, host); e.home = null; e.raid = o; host.units.push(e); ids.push(e.id); }
-      this.emit({ type: 'spawn', ids });
-      this.note(`魔物の群れが南の門に押し寄せてきた（第${d.wave}波）`, 'mission');
+    this.updateWorks();
+    const raiders = this.aliveEnemies().filter(e => e.raid === o);
+    if (raiders.some(e => this.dist(e, o) < 1.6)) {
+      o.lost = true; d.done = true;
+      this.note(`魔物が${o.name}にたどり着いた。町を守りきれなかった`, 'down');
+      this.emit({ type: 'raidEnd', id: o.id, ok: false });
+      return 'lost';
     }
-    const near = this.aliveHeroes().filter(h => this.dist(h, o) < 1.6);
-    if (near.length) {
-      const foes = this.aliveEnemies().some(e => this.dist(e, o) < 2);
-      if (!d.takeNoted) { d.takeNoted = true; this.note(`${near[0].name}が${o.name}に手を伸ばした`, 'mission'); }
-      d.take = Math.min(d.need, d.take + dt * (foes ? 0.4 : 1));
-    }
-    if (d.take >= d.need) {
-      d.done = true; o.taken = true;
-      const c = near[0] || this.aliveHeroes()[0];
-      d.carrier = c ? c.id : null;
-      for (const e of this.aliveEnemies()) if (e.raid === o) { e.raid = null; e.home = { x: Math.round(e.x), y: Math.round(e.y) }; if (c) e.target = c; }
-      this.note(`${c ? c.name + 'が' : ''}${o.name}を手に入れた。転送の灯まで持ち帰れ`, 'mission');
+    if (d.wave < d.waves) {
+      if (!raiders.length && d.spawnT > 3) d.spawnT = 3;      // 群れを倒しきったら、すぐ次の波（3 秒だけ息をつける）
+      d.spawnT -= dt;
+      if (d.spawnT <= 0 && raiders.length < TOWN_CAP) this.townWave();
+    } else if (!raiders.length) {
+      d.done = true;
+      this.note(`群れを退けた。${o.name}は守られた`, 'mission');
       this.emit({ type: 'raidEnd', id: o.id, ok: true });
       return true;
     }
     return false;
   };
-  /** 第57版: 町の防衛で、宝を取りに行く英雄（いちばん速い英雄。倒れたら次の英雄） */
-  P.townRunner = function () {
+  /** 第62版: 準備を終えて、群れが来はじめる（準備完了のボタン・2 分たったとき） */
+  P.startTown = function () {
     const d = this.defense;
-    if (!d || !d.town || d.done) return null;
-    let r = d.runner && this.heroes.find(h => h.id === d.runner && h.alive);
-    if (!r) { const alive = this.aliveHeroes(); r = alive.slice().sort((a, b) => b.spd - a.spd)[0] || null; d.runner = r ? r.id : null; if (r) this.note(`${r.name}が${d.o.name}を取りに向かう`, 'mission'); }
-    return r;
+    if (!d || !d.town || d.started || d.done) return false;
+    d.prep = 0; d.started = true; d.spawnT = 1;
+    this.note(`魔物の群れが南の門に押し寄せてくる（全${d.waves}波）。門から打って出て、群れを退けろ`, 'mission');
+    this.emit({ type: 'raid', id: d.o.id, name: d.o.name });
+    return true;
+  };
+  P.townWave = function () {
+    const d = this.defense, o = d.o;
+    d.spawnT = this.abyss ? 18 : 16; d.wave++;
+    const pool = (D.ZONES[this.map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
+    const n = this.abyss ? Math.min(5, 2 + Math.ceil(d.wave / 2)) : Math.min(7, 3 + Math.ceil(d.wave / 2));      // 4・4・5・5・6・6 体（＋最後に隊長）
+    const host = { id: 'ward' + d.wave, lv: this.floor.lv, units: [], cleared: true, raid: true };
+    const ids = [];
+    for (let i = 0; i < n; i++) { const spot = this.raidSpot(o); const e = this.spawnEnemy(pool[Math.floor(this.rng() * pool.length)], spot.x, spot.y, host); e.home = null; e.raid = o; host.units.push(e); ids.push(e.id); }
+    let cap = null;
+    if (d.wave === d.waves) {          // 最後の波は、いちばん頑丈な魔物が隊長になって率いる
+      const key = pool.slice().sort((p, q) => (D.ENEMIES[q].hp || 0) - (D.ENEMIES[p].hp || 0))[0];
+      const spot = this.raidSpot(o);
+      cap = this.spawnEnemy(key, spot.x, spot.y, host);
+      cap.home = null; cap.raid = o; cap.elite = true; cap.captain = true; cap.name = cap.name + 'の隊長';
+      cap.maxHp = cap.hp = Math.round(cap.maxHp * 3.2); cap.atk = Math.round(cap.atk * 1.35); cap.def = Math.round(cap.def * 1.15);
+      host.units.push(cap); ids.push(cap.id);
+    }
+    this.emit({ type: 'spawn', ids });
+    this.note(cap ? `${cap.name}が群れを率いて現れた！（最後の波 ${d.wave}/${d.waves}）` : `魔物の群れが南の門に押し寄せてきた（第${d.wave}波/${d.waves}）`, cap ? 'warn' : 'mission');
+  };
+  /** 第62版: 柵と罠を置ける場所（門の外の前、8 マス以内） */
+  P.workSpotOk = function (x, y) {
+    const F = this.fort, W = this.map.w, g = F && F.gateAt;
+    if (!g || x < 1 || y < 1 || x >= W - 1 || y >= this.map.h - 1) return false;
+    const i = y * W + x;
+    if (!passable(this.map.tiles[i]) || F.mask[i] || F.inside[i]) return false;
+    return y > g.y && y <= g.y + 8 && Math.abs(x - g.x - 0.5) <= 7.5;
+  };
+  /** 第62版: 柵（横に 3 マス）・罠を置く。準備のあいだだけ。費用は画面の側で払う */
+  P.placeWork = function (kind, x, y) {
+    const d = this.defense, def = TOWN_WORK[kind];
+    if (!d || !d.town || d.started || d.done) return { ok: false, reason: 'time' };
+    if (!def) return { ok: false, reason: 'kind' };
+    x = Math.round(x); y = Math.round(y);
+    if (d.works.filter(w => w.kind === kind).length >= def.max) return { ok: false, reason: 'max' };
+    if (!this.workSpotOk(x, y)) return { ok: false, reason: 'place' };
+    const W = this.map.w;
+    let tiles = [{ x, y }];
+    if (kind === 'fence') tiles = [-1, 0, 1].map(k => ({ x: x + k, y })).filter(q => this.workSpotOk(q.x, q.y) && !this.fenceGrid[q.y * W + q.x]);
+    if (!tiles.some(q => q.x === x) || d.works.some(w => w.tiles.some(q => q.x === x && q.y === y))) return { ok: false, reason: 'taken' };
+    const mult = this.enemyMult * (this.abyss ? D.ABYSS.atk : 1);
+    const hp = kind === 'fence' ? Math.max(30, Math.round(FORT.hp(this.floor.lv, 1) * 0.22 * mult)) : 1;
+    const w = { id: 1000 + d.works.length, kind, name: def.name, x, y, tiles, hp, maxHp: hp, used: false, broken: false };
+    d.works.push(w);
+    if (kind === 'fence') for (const q of tiles) this.fenceGrid[q.y * W + q.x] = w.id;
+    this.emit({ type: 'work', id: w.id, kind, x, y });
+    return { ok: true, work: w };
+  };
+  /** 第62版: 罠を踏んだ魔物のまわり（1.8 マス）を吹き飛ばす。ふつうの魔物は体力の 4 割、隊長・ボスは 1 割ちょっと */
+  P.updateWorks = function () {
+    const d = this.defense;
+    for (const w of d.works) {
+      if (w.kind !== 'trap' || w.used) continue;
+      if (!this.aliveEnemies().some(e => Math.hypot(e.x - w.x, e.y - w.y) < 0.8)) continue;
+      w.used = true;
+      this.emit({ type: 'trap', id: w.id, x: w.x, y: w.y });
+      let n = 0;
+      for (const e of this.aliveEnemies()) {
+        if (Math.hypot(e.x - w.x, e.y - w.y) >= 1.8) continue;
+        const amount = Math.max(1, Math.round(e.maxHp * (e.elite || e.boss ? 0.12 : 0.4)));
+        e.hp = Math.max(0, e.hp - amount); n++;
+        this.emit({ type: 'hit', from: null, to: e.id, amount, kind: 'trap' });
+        if (e.hp <= 0) this.kill(e, null);
+      }
+      this.note(`罠が弾けた！（魔物${n}体を巻きこんだ）`, 'mission');
+    }
+  };
+  /** 第62版: 魔物のすぐそばにある、壊れていない柵 */
+  P.fenceNear = function (u) {
+    if (!this.fenceGrid) return null;
+    const W = this.map.w, x0 = Math.round(u.x), y0 = Math.round(u.y);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const x = x0 + dx, y = y0 + dy;
+      if (x < 0 || y < 0 || x >= W || y >= this.map.h) continue;
+      const id = this.fenceGrid[y * W + x];
+      if (id) { const w = this.defense.works.find(k => k.id === id); if (w && !w.broken) return w; }
+    }
+    return null;
+  };
+  P.breakWork = function (w) {
+    if (w.broken) return;
+    w.broken = true; w.hp = 0;
+    const W = this.map.w;
+    for (const q of w.tiles) if (this.fenceGrid[q.y * W + q.x] === w.id) this.fenceGrid[q.y * W + q.x] = 0;
+    for (const e of this.enemies) e.path = null;
+    this.note('柵が壊された', 'warn');
+    this.emit({ type: 'workBreak', id: w.id, x: w.x, y: w.y });
+  };
+  /** 第62版: 町の防衛で、英雄の持ち場。指示で動かした場所があればそこ。なければ、近接は門の外の前、弓・魔法・回復は門の中 */
+  P.townPost = function (u) {
+    if (u.post) return u.post;
+    const g = this.fort.gateAt, ranged = u.range > 2.2;
+    const list = this.heroes.filter(h => (h.range > 2.2) === ranged);
+    const k = Math.max(0, list.indexOf(u));
+    if (ranged) return { x: g.x + (k % 2), y: g.y - Math.floor(k / 2) };
+    const row = [[0, 3], [1, 3], [-1, 4], [2, 4], [0, 5], [1, 5]][k % 6];
+    return { x: g.x + row[0], y: g.y + row[1] };
+  };
+  /** 第62版: 深手を負った英雄は門の中へ下がり、傷が癒えたら持ち場へ戻る */
+  P.townRetreat = function (u, dt) {
+    const r = u.hp / u.maxHp;
+    if (u.retreat && r > 0.75) { u.retreat = false; this.note(`${u.name}が傷を癒やし、ふたたび持ち場へ向かう`, 'order', u); }
+    if (!u.retreat && r < 0.3) { u.retreat = true; this.note(`${u.name}が深手を負い、門の中へ下がった`, 'warn', u); this.emit({ type: 'flee', id: u.id }); }
+    if (!u.retreat) return false;
+    const g = this.fort.gateAt, sp = this.freeNear(g.x + (this.heroes.indexOf(u) % 2), g.y - 3);
+    u.target = null;
+    if (Math.hypot(u.x - sp.x, u.y - sp.y) > 0.8) { u.action = 'move'; this.moveToward(u, sp.x, sp.y, dt, 0.5); this.fightIfInRange(u); return true; }
+    u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.04 * dt);      // 門の中で休むと、少しずつ傷が癒える
+    u.action = 'wait';
+    this.fightIfInRange(u);
+    return true;
   };
   /** 第49版: 呪いの祭壇。英雄が近づくと魔物を呼ぶ。そばに英雄がいて、近くに魔物がいなければ、祈りが進む（5 秒で清まる） */
   const PURIFY_TIME = 5;
@@ -1657,9 +1771,10 @@
       const mk = u.side === 'enemy' ? this.fort.mask : this.fort.solid, W = this.map.w, ni = Math.round(u.y) * W + Math.round(u.x);
       const oi = Math.round(oy) * W + Math.round(ox);
       // 城のときは、壁のマス（城壁・建物）にも入らない
-      // 門が閉じているあいだは、英雄も門から外へは出られない
+      // 門が閉じているあいだは、英雄も門から外へは出られない（第62版: 町の防衛は通れる）
       if ((mk[ni] && !mk[oi]) || (this.fort.castle && !passable(this.map.tiles[ni]) && passable(this.map.tiles[oi]))
-        || (this.fort.castle && u.side !== 'enemy' && !this.fort.breached && this.inCastleHold({ x: ox, y: oy }) && !this.inCastleHold(u))) { u.x = ox; u.y = oy; u.path = null; return false; }
+        || (this.fort.castle && !this.fort.town && u.side !== 'enemy' && !this.fort.breached && this.inCastleHold({ x: ox, y: oy }) && !this.inCastleHold(u))
+        || (u.side === 'enemy' && this.fenceGrid && this.fenceGrid[ni] && this.fenceGrid[ni] !== this.fenceGrid[oi])) { u.x = ox; u.y = oy; u.path = null; return false; }   // 第62版: 町の門は英雄なら通れる（打って出る）。魔物は柵を越えられない
     }
     if (Math.abs(dx) > 0.05) u.face = dx < 0 ? -1 : 1;
     if (dd > 0.01) { u.dirX = dx / dd; u.dirY = dy / dd; }
@@ -1719,9 +1834,15 @@
     if (u.order && u.order.type === 'flee') { this.flee(u, dt); return; }
     if (u.order && u.order.type === 'move') {
       u.action = 'move';
-      if (this.moveToward(u, u.order.arg.x, u.order.arg.y, dt, 0.3)) u.order = null;
+      if (this.moveToward(u, u.order.arg.x, u.order.arg.y, dt, 0.3)) { if (this.defense && this.defense.town && !this.defense.done) u.post = { x: u.order.arg.x, y: u.order.arg.y }; u.order = null; }   // 第62版: 町の防衛では、指示で動いた場所がその英雄の持ち場になる
       this.fightIfInRange(u);
       return;
+    }
+    // 第62版: 町の防衛。準備のあいだは持ち場で待つ。群れが来たら、深手の英雄は門の中へ下がる
+    const dTown = this.defense && this.defense.town && !this.defense.done ? this.defense : null;
+    if (dTown && !u.order) {
+      if (!dTown.started) { u.target = null; const p = u.post; if (p && Math.hypot(u.x - p.x, u.y - p.y) > 0.6) { u.action = 'move'; this.moveToward(u, p.x, p.y, dt, 0.3); } else u.action = 'wait'; return; }
+      if (this.townRetreat(u, dt)) return;
     }
     // 自分の判断で逃げる（HP が少ないとき）
     const foesNear = this.visibleEnemies(u, AGGRO + 1);
@@ -1760,23 +1881,23 @@
     }
     // 第50版: 防衛中は、灯から離れすぎない（追いかけすぎたら灯へ戻る）
     const dfs = this.defense;
-    // 第57版: 町の防衛。いちばん速い英雄は宝を取りに行く（行く手をふさぐ魔物とだけ戦う）。宝のそばでは手に取るまで離れない
-    if (dfs && dfs.town && dfs.started && !dfs.done && !u.order && u === this.townRunner()) {
-      const o = dfs.o, block = foesNear.filter(f => this.dist(f, u) < 1.8);
-      if (this.dist(u, o) > 1.0) {
-        if (!block.length) { u.action = 'move'; u.target = null; this.moveToward(u, o.x, o.y, dt, 0.4); return; }
-        this.engage(u, block[0], dt); return;
-      }
-      // 宝のそばからは離れない（届く敵だけを叩く）
-      u.target = null; u.face = o.x < u.x ? -1 : 1;
-      u.action = 'wait';
-      this.fightIfInRange(u);
+    // 第62版: 町の防衛。持ち場から離れすぎない（近接は 7 マス・弓や魔法は 3 マス）。持ち場の近くの敵と戦い、敵がいなければ持ち場へ戻る
+    if (dfs && dfs.town && dfs.started && !dfs.done && !(u.order && u.order.type === 'target')) {
+      const p = this.townPost(u), ranged = u.range > 2.2, leash = ranged ? 3 : 7;
+      const far = Math.hypot(u.x - p.x, u.y - p.y);
+      if (far > leash) { u.action = 'move'; u.target = null; this.moveToward(u, p.x, p.y, dt, 0.4); this.fightIfInRange(u); return; }
+      const foes = foesNear.filter(f => Math.hypot(f.x - p.x, f.y - p.y) < leash + (ranged ? u.range : 2));
+      const t = foes.length ? this.pickTarget(u, foes) : null;
+      if (t) { this.engage(u, t, dt); return; }
+      u.target = null;
+      if (far > 0.6) { u.action = 'move'; this.moveToward(u, p.x, p.y, dt, 0.3); return; }
+      u.action = 'guard'; u.face = 1;
       return;
     }
     // 城のときは、城の中ならどこで戦ってもよい（外へ出たら城主のもとへ戻る）
-    if (dfs && dfs.started && !dfs.done && !u.order && (this.fort && this.fort.castle ? !this.inCastleHold(u) : this.dist(u, dfs.o) > (this.fort ? FORT_R + 3 : 6))) { u.action = 'move'; u.target = null; this.moveToward(u, dfs.o.x, dfs.o.y, dt, 2); this.fightIfInRange(u); return; }
+    if (dfs && !dfs.town && dfs.started && !dfs.done && !u.order && (this.fort && this.fort.castle ? !this.inCastleHold(u) : this.dist(u, dfs.o) > (this.fort ? FORT_R + 3 : 6))) { u.action = 'move'; u.target = null; this.moveToward(u, dfs.o.x, dfs.o.y, dt, 2); this.fightIfInRange(u); return; }
     // 城で門が閉じているあいだ、近くに魔物がいなければ門の内側へ向かう（扉ごしに門を叩く魔物と戦う）
-    if (dfs && dfs.started && !dfs.done && !u.order && this.fort && this.fort.castle && !this.fort.breached && !foesNear.length) {
+    if (dfs && !dfs.town && dfs.started && !dfs.done && !u.order && this.fort && this.fort.castle && !this.fort.breached && !foesNear.length) {
       const g = this.fort.gateAt, k = this.heroes.indexOf(u), gx = g.x + (k % 2 ? 1 : 0) * (this.fort.sides[0].tiles.some(t => t.x === g.x + 1) ? 1 : -1), gy = g.y - Math.floor(Math.max(0, k) / 2) * (u.range > 2 ? 2 : 1);
       if (Math.hypot(u.x - gx, u.y - gy) > 0.6) { u.action = 'move'; u.target = null; this.moveToward(u, gx, gy, dt, 0.3); this.fightIfInRange(u); return; }
     }
@@ -2086,9 +2207,9 @@
     // 第50版: 城壁の外の魔物は、壁の中の英雄に届かない（壁の上の英雄には、すぐそばなら攻撃できる）。届かなければ壁を攻める（群れ）か、あきらめる
     if (t && this.fort && !this.fort.breached && this.inFort(t, FORT_R) && !this.inFort(u, FORT_R - 1) && this.dist(u, t) > u.range + 0.3) { t = null; u.target = null; }
     // 城の門が閉じているあいだは、外の魔物は扉の内側の英雄に手が届かない（門を叩くしかない）
-    if (t && t !== taunter && this.fort && this.fort.castle && !this.fort.breached && this.inCastleHold(t) && !this.inCastleHold(u)) { t = null; u.target = null; }
+    if (t && t !== taunter && this.fort && this.fort.castle && !this.fort.breached && this.inCastleHold(t) && !this.inCastleHold(u) && (!this.fort.town || this.dist(u, t) > u.range + 0.3)) { t = null; u.target = null; }   // 第62版: 町は、門に立つ英雄にはすぐそばなら届く
     // 城壁を破って中に入った群れは、挑発されない限り、英雄にかまわず砦へ向かう
-    if (t && t !== taunter && u.raid && this.fort && this.fort.breached && this.inFort(u, FORT_R) && u.raid === (this.defense && this.defense.o)) { t = null; u.target = null; }
+    if (t && t !== taunter && u.raid && this.fort && this.fort.breached && this.inFort(u, FORT_R) && u.raid === (this.defense && this.defense.o) && !(this.fort.town && this.dist(u, t) < 2.2)) { t = null; u.target = null; }   // 第62版: 町では、すぐそばで立ちふさがる英雄とは戦う
     // 第40版: 待ち伏せ（草むらに隠れている。英雄がすぐそばに来たら、奇襲する）
     if (u.hidden) {
       let near = this.aliveHeroes().find(h => this.dist(h, u) < 2.6);
@@ -2139,6 +2260,21 @@
       u.action = 'move'; u.pace = 1.3; this.moveToward(u, p.x, p.y, dt, 0.3); u.pace = 1;
       return;
     }
+    // 第62版: 柵に行く手をふさがれた魔物は、柵を壊すまで足止め（手の届く英雄がいれば、そちらを叩く）
+    if (this.fenceGrid && !(t && this.dist(u, t) <= u.range + 0.2)) {
+      const fw = this.fenceNear(u);
+      if (fw) {
+        u.face = fw.x < u.x ? -1 : fw.x > u.x ? 1 : u.face;
+        if (u.atkT > 0) return;
+        u.atkT = 1.7 * CD * 100 / u.spd;
+        u.action = 'attack';
+        const amount = Math.max(1, Math.round(u.atk * WALL_HIT * (0.9 + 0.2 * this.rng())));
+        fw.hp = Math.max(0, fw.hp - amount);
+        this.emit({ type: 'workHit', id: fw.id, from: u.id, amount, hp: fw.hp, maxHp: fw.maxHp, x: fw.x, y: fw.y });
+        if (fw.hp <= 0) this.breakWork(fw);
+        return;
+      }
+    }
     if (t && u.boss) this.summary.bossReached = true;
     if (!t && u.raid && !u.raid.lost) {
       const o = u.raid;
@@ -2162,12 +2298,7 @@
         }
       }
       if (this.dist(u, o) > 1.3) { u.action = 'move'; this.moveToward(u, o.x, o.y, dt, 1.1); return; }
-      if (o.treasure) {                 // 第57版: 町の宝は壊せない。宝に着いたら、ふつうの魔物と同じく、いちばん近い英雄と戦う（前は宝の前で立ち止まったままだった）
-        const h = this.aliveHeroes().sort((a, b) => this.dist(a, u) - this.dist(b, u))[0];
-        u.raid = null; u.home = { x: Math.round(u.x), y: Math.round(u.y) };
-        if (h) u.target = h;
-        return;
-      }
+      if (o.treasure) { u.action = 'attack'; u.face = o.x < u.x ? -1 : 1; return; }   // 第62版: 町の宝にたどり着かれたら負け（updateTown が判定する）
       u.face = o.x < u.x ? -1 : 1;
       if (u.atkT > 0) return;
       u.atkT = 1.7 * CD * 100 / u.spd;

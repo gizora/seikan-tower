@@ -198,7 +198,24 @@
     if (inj.length) list.push(`<span class="notice inj"><span>けが ${inj.map(nameOf).map(esc).join('・')}</span></span>`);
     if (s.hungry) list.push('<button type="button" class="notice hunger" data-action="building" data-key="farm"><span>🍞 食料が尽きた。英雄たちが空腹になっている</span></button>');
     else if (D.RES_KEYS.some(k => resNum(k) >= Game.resCap())) list.push('<button type="button" class="notice full" data-action="building" data-key="storage"><span>📦 物資がいっぱい。倉庫を大きくするとたくさんためられる</span></button>');
-    $('#notices').innerHTML = list.join('');
+    // 第61版: お知らせは画面に並べず、ログアウトの横のボタン（件数つき）から一覧で見る（スマホでほかの表示と重なっていた）
+    noticeHTML = list.join('');
+    const n = list.length, btn = $('#notice-btn');
+    if (btn) {
+      const c = btn.querySelector('.nb-count');
+      c.textContent = n > 9 ? '9+' : String(n); c.hidden = !n;
+      btn.setAttribute('aria-label', n ? `お知らせ（${n}件）` : 'お知らせ（なし）');
+      btn.classList.toggle('has', n > 0);
+      if (n > lastNoticeCount) { btn.classList.remove('ping'); void btn.offsetWidth; btn.classList.add('ping'); }
+    }
+    lastNoticeCount = n;
+    const open = $('#modal-body .notice-list');
+    if (open && !$('#modal').hidden) open.innerHTML = noticeHTML || NO_NOTICE;
+  }
+  let noticeHTML = '', lastNoticeCount = 0;
+  const NO_NOTICE = '<p class="muted center">お知らせはない</p>';
+  function noticesModal() {
+    openModal(`<h2 id="modal-title">お知らせ</h2><div class="notice-list">${noticeHTML || NO_NOTICE}</div>${close}`);
   }
   function syncSoundBtn() {
     const b = $('.sound-btn');
@@ -808,7 +825,6 @@
     openModal(`<h2 id="modal-title" class="center">図鑑</h2>
       <p class="muted center small">手に入れた英雄 ${own.length}人${unmet ? `・まだ会っていない英雄 ${unmet}人` : ''}。カードをタップすると大きく見られる</p>
       ${own.length || unmet ? `<div class="zukan">${cards}${empty}</div>` : '<p class="muted center">まだ英雄がいない。召喚で呼ぼう</p>'}
-      <div class="big-actions"><button type="button" class="btn big" data-action="weapon-list" data-from="zukan">📖 武器と防具の一覧</button></div>
       ${close}`);
   }
 
@@ -1134,7 +1150,7 @@
       this.partyIds = party.map(p => p.def.id);
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
-      this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false;
+      this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
       Room.stop();
       $('#scene').hidden = true;
       $('#hud').hidden = true;
@@ -1163,7 +1179,7 @@
       Field.stop();
       const back = this.partyIds ? this.partyIds.filter(id => S().heroes[id]) : [];
       const won = !!this.lastWin;
-      this.ex = null;
+      this.ex = null; this.placeMode = null; Field.placing = null; $('#x-prep').hidden = true;
       setTimeout(() => { if (back.length || Object.keys(S().heroes).length) Room.welcomeBack(back, won); }, 300);
       this.closeCmd();
       $('#expedition').hidden = true;
@@ -1260,10 +1276,12 @@
       let text = m.revealed ? `${md.name}: ${D.missionDesc(m.kind, m.names)}` : `任務: ？？？（手掛かり ${m.clues}/${x.clueNeed || D.CLUE_NEED}）`;
       if (m.revealed && (m.kind === 'rescue' || m.kind === 'purify')) text += `（${m.progress}/${x.spots.length}）`;
       if (m.revealed && m.kind === 'defend' && x.defense && x.defense.started && !x.defense.done) text = `🛡 「${x.defense.o.name}」を守れ あと${Math.max(0, Math.ceil(x.defense.left))}秒・${x.fort && x.fort.castle ? '体力' : x.fort ? '砦' : '耐久'} ${Math.max(0, Math.ceil(x.defense.o.hp))}/${x.defense.o.maxHp}${x.fort && x.fort.castle ? `・門 ${x.fort.sides[0].broken ? '破られた' : Math.ceil(x.fort.sides[0].hp) + '/' + x.fort.sides[0].maxHp}` : x.fort ? `・城壁 ${x.fort.sides.filter(sd => !sd.broken).length}/4` : ''}`;   // 第50版: 城は城主の体力と門の耐久   // 第50版: 城壁の残り
-      if (m.revealed && m.kind === 'defend' && x.defense && x.defense.town && x.defense.started && !x.defense.done) {   // 第57版: 町の防衛は、宝を手に取る進み具合と門の耐久
+      if (m.kind === 'defend' && x.defense && x.defense.town && !x.defense.done) {   // 第62版: 町の防衛は、準備の残り時間 → 波と門の耐久
         const d = x.defense, g = x.fort.sides[0];
-        text = `🏛 町の奥の「${d.o.name}」を持ち出せ・手に取る ${Math.floor(d.take)}/${d.need}秒・門 ${g.broken ? '破られた' : Math.ceil(g.hp) + '/' + g.maxHp}`;
+        if (!d.started) { const l = Math.max(0, Math.ceil(d.prep)); text = `🛠 準備 あと${Math.floor(l / 60)}:${String(l % 60).padStart(2, '0')}・英雄の配置と、門の前に柵と罠`; }
+        else text = `🏛 第${d.wave}/${d.waves}波・魔物 ${x.aliveEnemies().filter(e => e.raid === d.o).length}体・門 ${g.broken ? '破られた！「' + d.o.name + '」を守れ' : Math.ceil(g.hp) + '/' + g.maxHp}`;
       }
+      this.renderPrep();
       if (m.revealed && m.kind === 'hunt') text += `（${m.progress}/${x.camps.length}）`;
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
@@ -1364,12 +1382,54 @@
       const x = this.ex;
       if (!x || this.ending) return;
       if (this.cmd && this.cmd.mode === 'move') { this.issue('move', { x: tx, y: ty }); return; }
+      if (this.placeMode) { this.placeWork(tx, ty); return; }
       if (this.orderMode) {
         const r = x.partyMove(tx, ty);
         if (!r.ok) { toast(r.reason === 'charge' ? '命令の準備中' : '行けない場所'); return; }
         Field.showMoveTarget(tx, ty);
         this.updateTop();
       }
+    },
+    /** 第62版: 町の防衛の準備（柵・罠のボタンと準備完了）。準備のあいだだけ出す */
+    renderPrep() {
+      const x = this.ex, box = $('#x-prep');
+      const d = x && x.defense && x.defense.town && !x.defense.started && !x.defense.done ? x.defense : null;
+      if (!d) { if (!box.hidden) { box.hidden = true; box.innerHTML = ''; this.prepKey = ''; } if (this.placeMode) { this.placeMode = null; Field.placing = null; } return; }
+      const cnt = (k) => d.works.filter(w => w.kind === k).length;
+      const key = [this.placeMode, cnt('fence'), cnt('trap'), Game.lack(d.workDef.fence.cost), Game.lack(d.workDef.trap.cost)].join('|');
+      if (key === this.prepKey && !box.hidden) return;
+      this.prepKey = key;
+      const btn = (k, icon) => { const w = d.workDef[k], n = cnt(k), full = n >= w.max; return `<button type="button" class="btn btn-small${this.placeMode === k ? ' on' : ''}" data-action="x-work" data-kind="${k}" aria-pressed="${this.placeMode === k}" ${full ? 'disabled' : ''}>${icon} ${w.name} ${costHTML(w.cost)} <small>${n}/${w.max}</small></button>`; };
+      box.innerHTML = `<span class="ph">${this.placeMode ? '光っている地面をタップして' + d.workDef[this.placeMode].name + 'を置く' : '準備: 「指示」で英雄を配置・柵は魔物の足を止め、罠は踏むと弾ける'}</span>
+        ${btn('fence', '🪵')}${btn('trap', '⚙️')}
+        <button type="button" class="btn btn-small btn-gold" data-action="x-ready">準備完了</button>`;
+      box.hidden = false;
+    },
+    toggleWork(kind) {
+      const x = this.ex;
+      if (!x || !x.defense || x.defense.started) return;
+      this.placeMode = this.placeMode === kind ? null : kind;
+      if (this.placeMode && this.orderMode) { this.orderMode = false; this.updateOrderMode(); }
+      Field.placing = this.placeMode;
+      this.renderPrep();
+    },
+    placeWork(tx, ty) {
+      const x = this.ex, d = x && x.defense, w = d && d.workDef && d.workDef[this.placeMode];
+      if (!w) return;
+      const lack = Game.lack(w.cost);
+      if (lack) { toast(`${(D.RESOURCES[lack] || D.MATERIALS[lack] || { name: lack }).name}が足りない`); return; }
+      const r = x.placeWork(this.placeMode, tx, ty);
+      if (!r.ok) { toast({ place: '門の外の、光っている場所に置ける', taken: 'そこにはもう置いてある', max: 'もう置けない', time: 'もう準備の時間は終わった' }[r.reason] || '置けない'); return; }
+      Game.pay(w.cost); Game.save();
+      if (d.works.filter(k => k.kind === this.placeMode).length >= w.max) { this.placeMode = null; Field.placing = null; }
+      this.renderPrep();
+    },
+    readyTown() {
+      const x = this.ex;
+      if (!x || !x.startTown()) return;
+      this.placeMode = null; Field.placing = null;
+      this.handle(x.step(0));
+      this.updateTop();
     },
     openCmd(uid) {
       const x = this.ex;
@@ -1603,6 +1663,7 @@
       case 'fort': fortModal(); break;
       case 'fort-build': { const r = Game.buildFort(el.dataset.key); if (!r.ok) { toast(r.reason === 'floor' ? `${r.req}階クリアで解放` : lackText(r.reason)); break; } renderWallet(); Room.refresh(); renderNotices(); fortModal(`${D.FORT[el.dataset.key].name}が Lv${r.lv} になった`); break; }
       case 'daily': dailyModal(); break;
+      case 'notices': noticesModal(); break;
       case 'daily-start': {
         const tier = Number(el.dataset.tier);
         if (EX.ex) { modalOnClose = null; $('#modal').hidden = true; EX.stop(); }
@@ -1751,6 +1812,8 @@
       case 'retreat-yes': modalOnClose = null; closeModal(); EX.paused = false; if (EX.ex) { EX.ex.retreat(); EX.handle(EX.ex.step(0)); } break;
       case 'x-unit': EX.tapUnit(el.dataset.uid); break;
       case 'x-order': EX.chooseOrder(el.dataset.type); break;
+      case 'x-work': EX.toggleWork(el.dataset.kind); break;          // 第62版: 町の防衛の準備
+      case 'x-ready': EX.readyTown(); break;
       case 'x-cancel': EX.closeCmd(); break;
       case 'xprop-yes': EX.answerProposal(true); break;
       case 'xprop-no': EX.answerProposal(false); break;
@@ -1768,7 +1831,7 @@
   $('#x-speed').addEventListener('click', () => { S().speed = S().speed >= 4 ? 1 : S().speed * 2; Game.save(); EX.updateSpeed(); toast(S().speed === 1 ? 'ふつうの速さ（英雄と一緒に歩く速さ）' : `${S().speed}倍の速さ`); });
   $('#x-tactics').addEventListener('click', () => EX.openTactics());
   $('#x-retreat').addEventListener('click', () => EX.retreat());
-  $('#x-order').addEventListener('click', () => { EX.orderMode = !EX.orderMode; EX.updateOrderMode(); toast(EX.orderMode ? '指示: 地面をタップすると全員がそこへ向かう' : 'おまかせ: 英雄が自分で動く'); });
+  $('#x-order').addEventListener('click', () => { EX.orderMode = !EX.orderMode; if (EX.orderMode && EX.placeMode) { EX.placeMode = null; Field.placing = null; EX.renderPrep(); } EX.updateOrderMode(); toast(EX.orderMode ? '指示: 地面をタップすると全員がそこへ向かう' : 'おまかせ: 英雄が自分で動く'); });
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('[data-action=sk-toggle]')) { e.preventDefault(); e.target.click(); return; }   // 第58版: スキルの説明を開く
     if (e.key === 'Escape' && EX.cmd && $('#modal').hidden) { e.preventDefault(); EX.closeCmd(); return; }

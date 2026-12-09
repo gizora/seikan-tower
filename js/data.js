@@ -942,7 +942,7 @@
     const m = MISSIONS[kind];
     if (!m) return '';
     const n = Object.assign({}, MISSION_NAMES, names || {});
-    if (kind === 'defend' && n.town) return `${n.ward}の中へ転送される。南の門から魔物の群れが押し寄せる。英雄が全滅する前に、町の奥の${n.treasure || '宝'}を持ち出せ`;   // 第57版: 町の防衛
+    if (kind === 'defend' && n.town) return `${n.ward}の中へ転送される。2分の準備（英雄の配置・柵と罠）のあと、南の門に魔物の群れが押し寄せる。門から打って出て全6波を退け、神殿の${n.treasure || '宝'}を守りぬけ`;   // 第57版: 町の防衛。第62版: 準備と打って出る形に
     if (kind === 'defend' && n.castle) return `${n.ward}の中へ転送される。南の門から押し寄せる魔物の群れから、${n.lord || '城主'}を守りぬけ（75秒）`;   // 第50版: 城の防衛
     return m.desc.replace(/\{(item|who|what|name|ward)\}/g, (_, k) => n[k]);
   }

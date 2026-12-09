@@ -744,6 +744,7 @@
       Object.values(heroes).forEach((h, i) => {
         if (partyIds.includes(h.id)) {
           h.x = N.R[0] + (i % 3 - 1) * 30; h.y = N.R[1] + 20 + Math.floor(i / 3) * 18; h.node = 'R'; h.route = []; h.tx = null; h.arrived = null; h.wait = 3;
+          h.inState = null; h.doorT = 0; h.dest = null; h.moving = false;   // 第62版: 宿舎の中にいたまま塔へ行った英雄は、戻っても「中」のままで見えなかった
           h.gesture = win ? { kind: 'cheer', t: 2.5 } : null;
           setTimeout(() => say(h.id, win ? 'victory' : 'defeat', true), 400 + i * 500);
         } else { h.gesture = { kind: 'wave', t: 2.5 }; }

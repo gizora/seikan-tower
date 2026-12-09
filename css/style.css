@@ -416,6 +416,13 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .x-cmd { bottom: calc(170px + var(--safe-b)); border: 1px solid var(--cyan); box-shadow: 0 0 18px rgba(111, 227, 255, .3); }
 .x-cmd .ch { display: flex; align-items: center; gap: 5px; font-weight: 800; margin-right: auto; }
 .x-cmd .ch small { color: #ff9ac4; }
+/* 第62版: 町の防衛の準備（柵・罠・準備完了） */
+.x-prep { position: absolute; left: 8px; right: 8px; top: calc(84px + var(--safe-t)); z-index: 11; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 8px; border-radius: 10px; background: var(--glass-strong); border: 1px solid #ffd36a; box-shadow: 0 0 18px rgba(255, 211, 106, .28); font-size: 12px; animation: sheet .2s ease; }
+.x-prep .ph { flex: 1 1 100%; font-weight: 800; color: #ffe7a8; }
+.x-prep .btn { display: inline-flex; align-items: center; gap: 4px; }
+.x-prep .btn.on { outline: 2px solid #ffd36a; outline-offset: 1px; background: rgba(255, 211, 106, .25); }
+.x-prep .btn small { opacity: .8; }
+.x-prep .cis, .x-prep .ci { font-size: 11px; }
 .expedition.order-mode .scene { box-shadow: inset 0 0 0 2px rgba(111, 227, 255, .7), inset 0 0 40px rgba(111, 227, 255, .2); }
 .banner { position: absolute; left: 0; right: 0; top: 40%; z-index: 11; text-align: center; pointer-events: none; font-size: 26px; font-weight: 900; letter-spacing: .3em; opacity: 0; }
 .banner.show { animation: banner 1.4s ease forwards; }
@@ -458,6 +465,7 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
   .tower-stack, .tower-meter { height: min(70vh, 520px); }
   .x-list { left: calc(6px + var(--safe-l)); right: auto; top: calc(84px + var(--safe-t)); bottom: calc(80px + var(--safe-b)); width: 200px; grid-template-columns: 1fr; align-content: start; padding: 0; overflow-y: auto; }
   .x-cmd { left: calc(214px + var(--safe-l)); bottom: calc(86px + var(--safe-b)); right: 64px; }
+  .x-prep { left: calc(214px + var(--safe-l)); right: 124px; top: calc(76px + var(--safe-t)); }   /* 第62版: 英雄の一覧と小さな地図のあいだ */
   .x-proposal { left: calc(214px + var(--safe-l)); right: 64px; }
   .x-cam { bottom: calc(86px + var(--safe-b)); }
   .x-log { left: calc(210px + var(--safe-l)); }
@@ -1159,3 +1167,17 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 #modal-title .bname { white-space: nowrap; display: inline-flex; align-items: center; gap: 4px; }
 #modal-title .fac-ic { width: 1.5em; height: 1.5em; margin: -6px 0; }
 .btn.big small i.ii { width: 1.35em; height: 1.35em; margin: 0 1px; vertical-align: -0.35em; }
+
+/* 第61版: お知らせのボタン（ログアウトの横）と一覧 */
+.notice-btn { position: relative; margin-left: auto; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--edge-2); background: var(--glass); color: #cfe2f6; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12); display: grid; place-items: center; }
+.notice-btn + .logout { margin-left: 0; }
+.notice-btn.has { color: #ffe08a; }
+.nb-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; box-shadow: 0 0 0 2px rgba(10, 14, 24, .85); }
+.nb-count[hidden] { display: none; }
+.notice-btn.ping { animation: nb-ping .9s ease; }
+@keyframes nb-ping { 0%, 100% { transform: none; } 20% { transform: rotate(-14deg); } 40% { transform: rotate(12deg); } 60% { transform: rotate(-8deg); } 80% { transform: rotate(4deg); } }
+.notice-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 8px; }
+.notice-list .notice { position: static; width: 100%; justify-content: flex-start; text-align: left; border-radius: 4px; padding: 8px 12px 8px 8px; animation: none; white-space: normal; line-height: 1.45; }
+.notice-list button.notice { cursor: pointer; }
+.notice-list button.notice::after { content: "›"; margin-left: auto; padding-left: 8px; font-size: 18px; opacity: .7; }
+@media (prefers-reduced-motion: reduce) { .notice-btn.ping { animation: none; } }

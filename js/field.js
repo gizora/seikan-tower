@@ -793,8 +793,10 @@
       lamps.push(p);
     }
     world.scene.add(g);
-    // 宝（祭壇の上で光って回る。手に取るあいだは上に進み具合のバー。持ち出したら、運ぶ英雄の頭の上）
+    // 宝（祭壇の上で光って回る。第62版: 魔物にたどり着かれたら負け）
     outpostObjs.push(treasureObj(ex.defense && ex.defense.o, L, stone));
+    // 第62版: 準備で置いた柵と罠・置ける場所
+    if (ex.defense && ex.defense.town) outpostObjs.push(worksObj(ex.defense));
     // 光
     world.setTimeOfDay(L.night ? 22 : 13);
     if (L.night) {
@@ -841,31 +843,62 @@
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const k = document.createElement('canvas'); k.width = k.height = 64; const x = k.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(k); })(), color: new THREE.Color(L.gemGlow), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
     glow.scale.set(1.6, 1.6, 1); world.scene.add(glow);
     const light = new THREE.PointLight(L.gem, L.night ? 2.2 : 1.2, 6, 1.6); world.scene.add(light);
-    const mk = (color) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 9; sp.layers.set(W3.CRISP); return sp; };
-    const barBg = mk(0x120a10), bar = mk(0xffd36a);
-    const icon = W3.iconSprite('✋', '#ffd36a', 0.5);
-    for (const x of [barBg, bar, icon]) { world.scene.add(x); x.visible = false; }
     return {
       o,
-      update(dt, tt, az) {
-        const d = ex.defense;
-        let px = p0.x, py = 1.15, pz = p0.z, s = 1;
-        if (o.taken) {
-          const c = d && ex.heroes.find(h => h.id === d.carrier && h.alive);
-          if (c) { const q = toWorld(c.x, c.y, ex.map); px = q.x; pz = q.z; py = heightAt(c.x, c.y) + 2.15; s = 0.6; }
-          else { item.visible = glow.visible = false; light.visible = false; }
-        }
-        item.position.set(px, py + Math.sin(tt * 2.2) * 0.08, pz); item.rotation.y = tt * 1.4; item.scale.setScalar(s);
-        glow.position.set(px, py, pz); glow.scale.setScalar(1.6 * s * (1 + Math.sin(tt * 3) * 0.08)); glow.scale.z = 1;
+      update(dt, tt) {
+        const px = p0.x, py = 1.15, pz = p0.z;
+        item.position.set(px, py + Math.sin(tt * 2.2) * 0.08, pz); item.rotation.y = tt * 1.4;
+        glow.position.set(px, py, pz); glow.scale.setScalar(1.6 * (1 + Math.sin(tt * 3) * 0.08)); glow.scale.z = 1;
         light.position.set(px, py + 0.3, pz);
-        const show = d && d.take > 0 && !o.taken;
-        barBg.visible = bar.visible = icon.visible = !!show;
-        if (show) {
-          const k = Math.min(1, d.take / d.need), bw = 1.4, hy = 2.2;
-          const off = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)).multiplyScalar(-bw / 2);
-          barBg.position.set(p0.x + off.x, hy, p0.z + off.z); barBg.scale.set(bw, 0.14, 1);
-          bar.position.copy(barBg.position); bar.scale.set(Math.max(0.001, bw * k), 0.09, 1);
-          icon.position.set(p0.x, hy + 0.42, p0.z);
+      },
+    };
+  }
+  /** 第62版: 柵（木の杭と横木。横 3 マス）と罠（鉄のとげの板）。準備のあいだは、置ける場所（門の外の前）を地面に薄く出す */
+  function worksObj(d) {
+    const g = new THREE.Group(); world.scene.add(g);
+    const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a32 }), woodDark = new THREE.MeshLambertMaterial({ color: 0x5e3a1e });
+    const iron = new THREE.MeshLambertMaterial({ color: 0x6a6e78 }), plate = new THREE.MeshLambertMaterial({ color: 0x3a3430 });
+    const postGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.95, 6), tipGeo = new THREE.ConeGeometry(0.09, 0.2, 6), railGeo = W3.boxGeo(1.02, 0.09, 0.08, 1);
+    const spikeGeo = new THREE.ConeGeometry(0.05, 0.2, 4), plateGeo = W3.boxGeo(0.7, 0.06, 0.7, 1);
+    const recs = {};
+    // 置ける場所（準備のあいだ）
+    const zone = new THREE.Group(); g.add(zone);
+    const zm = new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.14, depthWrite: false });
+    const tileGeo = new THREE.PlaneGeometry(0.92, 0.92);
+    for (let y = 0; y < ex.map.h; y++) for (let x = 0; x < ex.map.w; x++) {
+      if (!ex.workSpotOk(x, y)) continue;
+      const p = toWorld(x, y, ex.map), m = new THREE.Mesh(tileGeo, zm);
+      m.rotation.x = -Math.PI / 2; m.position.set(p.x, heightAt(x, y) + 0.03, p.z); zone.add(m);
+    }
+    function make(w) {
+      const grp = new THREE.Group(); g.add(grp);
+      if (w.kind === 'fence') {
+        for (const q of w.tiles) {
+          const p = toWorld(q.x, q.y, ex.map), h0 = heightAt(q.x, q.y);
+          for (const dx of [-0.36, 0, 0.36]) {
+            const post = new THREE.Mesh(postGeo, wood); post.position.set(p.x + dx, h0 + 0.47, p.z + (dx ? 0.04 : -0.04)); post.castShadow = true; grp.add(post);
+            const tip = new THREE.Mesh(tipGeo, woodDark); tip.position.set(post.position.x, h0 + 1.04, post.position.z); grp.add(tip);
+          }
+          for (const hy of [0.32, 0.68]) { const rail = new THREE.Mesh(railGeo, woodDark); rail.position.set(p.x, h0 + hy, p.z + 0.09); rail.castShadow = true; grp.add(rail); }
+        }
+      } else {
+        const p = toWorld(w.x, w.y, ex.map), h0 = heightAt(w.x, w.y);
+        const pl = new THREE.Mesh(plateGeo, plate); pl.position.set(p.x, h0 + 0.03, p.z); grp.add(pl);
+        for (const [dx, dz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2], [0, 0]]) { const sp = new THREE.Mesh(spikeGeo, iron); sp.position.set(p.x + dx, h0 + 0.15, p.z + dz); grp.add(sp); }
+      }
+      return { w, grp, flashT: 0 };
+    }
+    return {
+      o: d.o,
+      hit(id) { const r = recs[id]; if (r) r.flashT = 0.22; },
+      update(dt) {
+        zone.visible = !d.started && !d.done;
+        zm.opacity = (root.Field && root.Field.placing) ? 0.3 : 0.12;
+        for (const w of d.works) {
+          let r = recs[w.id];
+          if (!r) r = recs[w.id] = make(w);
+          r.grp.visible = w.kind === 'fence' ? !w.broken : !w.used;
+          if (r.flashT > 0) { r.flashT -= dt; const k = r.flashT > 0 ? 1 : 0; r.grp.position.x = k ? (Math.random() - 0.5) * 0.08 : 0; }
         }
       },
     };
@@ -1231,6 +1264,10 @@
       case 'outpost': { const o = (ex.outposts || []).find(x => x.id === e.id); if (o) addOutpostObj(o); break; }
       case 'fortHit': { const p = outpostObjs.find(x => x.o.id === e.id); if (p && p.hit) p.hit(); break; }
       case 'wallHit': { const o = fortObj && fortObj.sides.find(q => q.sd.id === e.side); if (o) { o.flashT = 0.22; if (Math.random() < 0.35) { const p = toWorld(e.x, e.y, ex.map); addFx('impacts/blunt-hit', p.x, 0.6, p.z, 1 / 30); } } break; }
+      case 'work': { const p = toWorld(e.x, e.y, ex.map); addFx('spawn/poof', p.x, 0.4, p.z, 1 / 26); break; }   // 第62版: 柵と罠
+      case 'workHit': { const wo = outpostObjs.find(x => x.hit && x.o === (ex.defense && ex.defense.o)); if (wo) wo.hit(e.id); if (Math.random() < 0.35) { const p = toWorld(e.x, e.y, ex.map); addFx('impacts/blunt-hit', p.x, 0.6, p.z, 1 / 30); } break; }
+      case 'workBreak': { const w = ex.defense && ex.defense.works.find(k => k.id === e.id); if (w) for (const q of w.tiles) { const p = toWorld(q.x, q.y, ex.map); addFx('spawn/poof', p.x, 0.5, p.z, 1 / 20); } break; }
+      case 'trap': { const p = toWorld(e.x, e.y, ex.map); addFx('explosions/small-explosion', p.x, 0.5, p.z, 1 / 22); flash(p.x, 0.8, p.z, 0xffa040, 5, 0.4, 7); break; }
       case 'wallBreak': {
         const o = fortObj && fortObj.sides.find(q => q.sd.id === e.side);
         if (o) { for (const q of o.sd.tiles) { const p = toWorld(q.x, q.y, ex.map); addFx('spawn/poof', p.x, 0.5, p.z, 1 / 18); } const gp = toWorld(o.gate.x, o.gate.y, ex.map); flash(gp.x, 1, gp.z, 0xffb070, 6, 0.6, 9); }
@@ -1519,7 +1556,7 @@
       exitObj.disc.material.color.set(m.exitOpen ? 0xc8a8ff : 0x4a3a6a);
       exitObj.disc.material.opacity = m.exitOpen ? 0.9 : 0.3;
       exitObj.group.rotation.y = az;
-      if (m.exitOpen && !exitFx) { const p = exitObj.group.position; exitFx = addFx('arcane/portal', p.x, 0.1, p.z + 0.1, 1 / 30); }
+      if (m.exitOpen && !exitFx) { const p = exitObj.group.position; exitFx = addFx('arcane/portal', p.x, 0.1, p.z + 0.1, 1 / 30); if (exitFx) exitFx.keep = true; }
     }
     if (fortObj) updateFort(dt, az);
     for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o) || !!(ex.defense && ex.defense.started && !ex.defense.done && ex.defense.o === p.o));
@@ -1529,7 +1566,8 @@
       f.update(dt);
       f.mesh.rotation.y = az;
       f.age = (f.age || 0) + dt;
-      if (f.done() || (!f.loop && f.age > 2.5)) { world.scene.remove(f.mesh); f.dispose(); fxList.splice(fxList.indexOf(f), 1); }
+      // 第62版: 繰り返す効果（怒り・祝福・眠り・聖なる盾）も、出口の渦（keep）のほかは 1.6 秒で消す。前は消えずに、出た場所にずっと残っていた
+      if (f.done() || (!f.keep && f.age > (f.loop ? 1.6 : 2.5))) { world.scene.remove(f.mesh); f.dispose(); fxList.splice(fxList.indexOf(f), 1); }
     }
     // 数字
     for (const n of numbers.slice()) {
@@ -1610,6 +1648,7 @@
   }
 
   const Field = {
+    placing: null,           // 第62版: 柵・罠を置く場所を選んでいるとき（置ける場所を濃く出す）
     mount(el, options) {
       opts = options || {};
       if (root.SlashFX && root.SlashFX.style() !== 'old') root.SlashFX.preload();
@@ -1726,6 +1765,8 @@
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },
     tileScreenPos(tx, ty) { if (!ex || !world) return null; return world.toScreen(toWorld(tx, ty, ex.map)); },
     get world() { return world; },
+    /** 第62版: 出ているエフェクト（テスト用。くり返すエフェクトが残り続けないかを見る） */
+    fxInfo() { return fxList.map(f => ({ loop: !!f.loop, keep: !!f.keep, age: f.age || 0 })); },
     /** テスト用: 今のポーズ */
     unitPoses() { return Object.values(units).map(r => ({ id: r.u.id, key: r.u.key, side: r.u.side, pose: r.pose })); },
     /** テスト用: 体と、ふちの光が見えているか（第49版: 倒れた魔物が消えるかの確認） */

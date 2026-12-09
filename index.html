@@ -22,6 +22,7 @@
     <header id="hud" class="hud">
       <div class="hud-top">
         <h1 id="world-name" class="world-name" title="待機室の名前（滅びかけた世界の名前）">…</h1>
+        <button type="button" id="notice-btn" class="notice-btn" data-action="notices" aria-label="お知らせ（なし）"><svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true"><path d="M12 3a6 6 0 0 0-6 6v3.6L4.3 15.4A1 1 0 0 0 5.2 17h13.6a1 1 0 0 0 .9-1.6L18 12.6V9a6 6 0 0 0-6-6zm-2.4 15.5a2.5 2.5 0 0 0 4.8 0z" fill="currentColor"/></svg><b class="nb-count" hidden>0</b></button>
         <button type="button" id="logout" class="logout" data-action="logout" aria-label="ログアウト"><span aria-hidden="true">⏻</span></button>
       </div>
       <div class="wallet">
@@ -31,7 +32,6 @@
         <button type="button" id="res-bar" class="res-bar" data-action="supplies" aria-label="物資（タップで詳しく）"></button>
       </div>
       <div id="base-info" class="base-info" aria-live="polite"></div>
-      <div id="notices" class="notices" aria-live="polite"></div>
       <!-- 第19版: 確認用（URL に ?debug を付けたときだけ出る） -->
       <div id="dbg" class="dbg-panel" hidden aria-label="確認用"><b>確認用</b><button type="button" data-action="dbg-res">物資を補充</button><button type="button" data-action="dbg-lv" data-lv="1">全施設 Lv1</button><button type="button" data-action="dbg-lv" data-lv="3">Lv3</button><button type="button" data-action="dbg-lv" data-lv="5">Lv5</button><button type="button" data-action="dbg-lv" data-lv="off">実際</button><button type="button" data-action="dbg-demo">見本の英雄</button></div>
       <nav class="dock" aria-label="メニュー">
@@ -70,6 +70,7 @@
       <div id="x-proposal" class="x-proposal" hidden></div>
       <div id="x-list" class="x-list" aria-label="英雄の様子"></div>
       <div id="x-cmd" class="x-cmd" hidden></div>
+      <div id="x-prep" class="x-prep" hidden aria-label="防衛の準備"></div>
       <div class="cam-tools x-cam" aria-label="視点">
         <button type="button" data-action="cam" data-v="all" aria-label="全員を映す">◎</button>
         <button type="button" data-action="cam" data-v="l" aria-label="左に回す">⟲</button>
