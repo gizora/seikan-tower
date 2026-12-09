@@ -66,20 +66,23 @@
   }
   function nightLevel() { const h = clockHour(); if (h >= 20 || h < 4.5) return 1; if (h >= 18) return (h - 18) / 2; if (h < 6.5) return 1 - (h - 4.5) / 2; return 0; }
   // 第60版: 時間帯（朝・昼・夕方・夜）。時刻ごとの空の色・景色にかける色（乗算）・灯りの強さ・星の見え方を決めて、そのあいだは混ぜる
-  //  [時, 空の上, 空の下, 景色にかぶせる色, その濃さ 0〜1, 灯り 0〜1, 星 0〜1]
+  //  [時, 空の上, 空の下, 暗さの色, 暗さ 0〜1, 灯り 0〜1, 星 0〜1, 光の色（日の差す側）, 光の色（反対側）]
+  //  第61版: 朝日・夕日は「光の色」を景色に掛け合わせる（乗算）。前は明るい色を上からかぶせていたので霧のように見えた。暗さの色はいつも暗い色にする
+  const W_ = '#ffffff';
   const SKY_KEYS = [
-    [0, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
-    [4.5, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
-    [5.5, '#2c3570', '#e0907a', '#2a2058', 0.45, 0.7, 0.4],
-    [6.5, '#7fb0e6', '#f6c4a0', '#e0806a', 0.2, 0.2, 0],
-    [7.5, '#6aaae8', '#f6e2cc', '#ffc8a0', 0.08, 0, 0],
-    [8.5, '#5fa8e8', '#eef6fc', '#ffffff', 0, 0, 0],
-    [16, '#5fa8e8', '#eef6fc', '#ffffff', 0, 0, 0],
-    [17, '#7a98d4', '#f8c88e', '#f09a40', 0.14, 0.05, 0],
-    [18, '#5a5a9c', '#f08a50', '#c0482a', 0.3, 0.35, 0.05],
-    [18.8, '#2e2c68', '#a04e60', '#24164e', 0.5, 0.75, 0.4],
-    [19.6, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
-    [24, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
+    [0, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1, W_, W_],
+    [4.5, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1, W_, W_],
+    [5.3, '#24326e', '#e8909a', '#140f3c', 0.42, 0.7, 0.3, '#ffb4c4', '#c4b4f0'],    // 夜明け: 桃色と藤色
+    [6.2, '#5aa8ec', '#ffd9a6', '#141c44', 0.1, 0.15, 0, '#ffd89c', '#fff0d4'],     // 朝日: 金色
+    [7.2, '#4fb2f4', '#eefaff', '#141c44', 0, 0, 0, '#fff4dc', '#eaf4ff'],          // さわやかな朝: ほんのり金色と澄んだ青
+    [8.5, '#5fa8e8', '#eef6fc', '#141c44', 0, 0, 0, W_, W_],
+    [16, '#5fa8e8', '#eef6fc', '#141c44', 0, 0, 0, W_, W_],
+    [17, '#78a6de', '#ffd49a', '#1a1030', 0, 0, 0, '#ffdcaa', '#ffd0a4'],
+    [17.8, '#5a68b0', '#ff9448', '#1a1030', 0.04, 0.12, 0, '#ffaa56', '#f08c5c'],   // 夕日: 橙色
+    [18.5, '#3a3a80', '#e8643e', '#160c30', 0.24, 0.5, 0.1, '#ff8a48', '#c86c68'],
+    [19.2, '#141a44', '#6a3a6a', '#0a0a30', 0.5, 0.85, 0.6, '#c08494', '#8a80b4'],
+    [19.8, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1, W_, W_],
+    [24, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1, W_, W_],
   ];
   const hex2 = (c) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
   const mixC = (a, b, f) => { const x = hex2(a), y = hex2(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * f).toString(16).padStart(2, '0')).join(''); };
@@ -88,7 +91,7 @@
     let i = 0; while (i < SKY_KEYS.length - 2 && SKY_KEYS[i + 1][0] <= h) i++;
     const a = SKY_KEYS[i], b = SKY_KEYS[i + 1], f = b[0] > a[0] ? Math.min(1, (h - a[0]) / (b[0] - a[0])) : 0;
     const L = (j) => a[j] + (b[j] - a[j]) * f;
-    return { top: mixC(a[1], b[1], f), bottom: mixC(a[2], b[2], f), tint: mixC(a[3], b[3], f), dark: L(4), lights: L(5), stars: L(6) };
+    return { top: mixC(a[1], b[1], f), bottom: mixC(a[2], b[2], f), tint: mixC(a[3], b[3], f), dark: L(4), lights: L(5), stars: L(6), sun: mixC(a[7], b[7], f), sunFar: mixC(a[8], b[8], f) };
   }
   function phaseOf(h) { return h >= 5 && h < 10 ? { key: 'morning', name: '朝', icon: '🌅' } : h >= 10 && h < 16.5 ? { key: 'day', name: '昼', icon: '☀️' } : h >= 16.5 && h < 19 ? { key: 'evening', name: '夕方', icon: '🌇' } : { key: 'night', name: '夜', icon: '🌙' }; }
   function clockText() { const h = clockHour(), p = phaseOf(h), m = Math.floor(((h % 1) + 1) % 1 * 60 + 1e-6); return p.icon + ' ' + p.name + ' ' + Math.floor(h) + ':' + String(m).padStart(2, '0'); }
@@ -115,8 +118,8 @@
   let islandImg = null, bakeSig = '', bakeUrl = null, baking = false;
   function bakeNight(s) {
     const sig = Object.keys(PLOTS).map(k => levels[k] || 0).join(',') + '|' + s.tint + '|' + s.dark.toFixed(2) + '|' + s.lights.toFixed(2);
-    if (sig === bakeSig || baking) return;
     if (!islandImg) { islandImg = new Image(); islandImg.src = IMG + 'island.webp'; }
+    if (sig === bakeSig || baking) return;
     if (!islandImg.complete || !islandImg.naturalWidth) { islandImg.onload = () => { bakeSig = ''; applyTime(); }; return; }
     bakeSig = sig;
     const cw = Math.round(W * NS_K), ch = Math.round(H * NS_K);
@@ -156,6 +159,32 @@
       layers.night.dataset.sig = sig;
     }, 'image/png');
   }
+  // 第61版: 朝日・夕日の光の色（景色に乗算する 1 枚の絵。左上が日の差す側）。島の形で切り抜く
+  let gradeSig = '', gradeUrl = null, grading = false;
+  function bakeGrade(s) {
+    const sig = s.sun + '|' + s.sunFar;
+    if (sig === gradeSig || grading) return;
+    if (!islandImg || !islandImg.complete || !islandImg.naturalWidth) return;
+    gradeSig = sig;
+    const cw = Math.round(W / 4), ch = Math.round(H / 4);
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, cw, ch);
+    gr.addColorStop(0, s.sun); gr.addColorStop(1, s.sunFar);
+    g.fillStyle = gr; g.fillRect(0, 0, cw, ch);
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(islandImg, 0, 0, cw, ch);
+    grading = true;
+    cv.toBlob((blob) => {
+      grading = false;
+      if (!blob || !layers.grade) return;
+      const url = URL.createObjectURL(blob);
+      layers.grade.setAttribute('href', url);
+      if (gradeUrl) URL.revokeObjectURL(gradeUrl);
+      gradeUrl = url;
+      layers.grade.dataset.sig = sig;
+    }, 'image/png');
+  }
   let lastSky = null;
   function applyTime() {
     if (!container || !layers.night) return;
@@ -165,7 +194,11 @@
     container.style.setProperty('--stars', s.stars.toFixed(2));
     const dark = s.dark > 0.01;
     layers.night.style.display = dark ? '' : 'none';
-    if (dark) bakeNight(skyAt(Math.round(clockHour() * 10) / 10));
+    const q = skyAt(Math.round(clockHour() * 10) / 10);
+    if (dark) bakeNight(q);
+    const lit = s.sun !== '#ffffff' || s.sunFar !== '#ffffff';
+    if (lit) { if (!islandImg) bakeNight(q); bakeGrade(q); }
+    layers.grade.style.display = lit ? '' : 'none';
     container.classList.toggle('bm-is-night', nightLevel() > 0.5);
     container.dataset.phase = phaseOf(clockHour()).key;
     const ck = document.getElementById('bi-clock');
@@ -300,11 +333,12 @@
       + TOWERS.map(([x, y]) => `<ellipse class="bm-area" data-key="fort" cx="${x}" cy="${y}" rx="48" ry="80" fill="transparent"><title>城壁と見張り塔</title></ellipse>`).join('') + '</g>';
     html += '<g class="bm-objs"></g>';
     // 第60版: 時間帯の暗さと灯り（bakeNight が描く 1 枚の絵）
+    html += `<image class="bm-grade" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" pointer-events="none" style="display:none"/>`;
     html += `<image class="bm-night" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" pointer-events="none" style="display:none"/>`;
     html += '<g class="bm-fx"></g>';
     svg.innerHTML = html;
-    layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night') };
-    bakeSig = '';
+    layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night'), grade: svg.querySelector('.bm-grade') };
+    bakeSig = ''; gradeSig = '';
     const stars = document.createElement('div'); stars.className = 'bm-sky'; stars.setAttribute('aria-hidden', 'true'); stars.innerHTML = '<i class="bm-stars"></i><i class="bm-moon"></i>'; container.insertBefore(stars, svg);
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {

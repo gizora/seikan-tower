@@ -32,16 +32,23 @@
     return D.itemIcon(k);
   }
   /** 報酬の表（gold / gems / shards / 物資）を短い文にする */
-  function rewardText(rw) {
+  /** 第61版: 費用・報酬を絵のアイコンと数で（前は絵文字の文字 costText だった） */
+  function costHTML(cost, empty) {
     const out = [];
-    if (rw.gold) out.push('🪙' + num(rw.gold));
-    if (rw.gems) out.push('💎' + num(rw.gems));
-    if (rw.shards) out.push('✦' + num(rw.shards));
-    for (const k of D.RES_KEYS) if (rw[k]) out.push(D.RESOURCES[k].icon + num(rw[k]));
-    return out.join(' ');
+    const add = (k, v, name) => out.push(`<span class="ci" title="${esc(name || '')}">${ic(k)}${num(v)}</span>`);
+    if (cost) {
+      if (cost.gold) add('gold', cost.gold, '金貨');
+      if (cost.gems) add('gems', cost.gems, '魔晶石');
+      if (cost.shards) add('shards', cost.shards, '星のかけら');
+      for (const k of D.RES_KEYS) if (cost[k]) add(k, cost[k], D.RESOURCES[k].name);
+      for (const k of Object.keys(D.MATERIALS)) if (cost[k]) add(k, cost[k], D.MATERIALS[k].name);
+    }
+    return out.length ? `<span class="cis">${out.join('')}</span>` : (empty == null ? '無料' : empty);
   }
-  /** 費用ボタンの小さい文字（金貨と物資） */
-  const priceText = (p) => Game.costText(p) || '無料';
+  // 第61版: 曜日のダンジョンの印（報酬の絵）と、施設の絵（飛行船発着場など）の小さいアイコン
+  const DAILY_ICON = { 0: 'gold', 1: 'food', 2: 'ore', 3: 'mana', 4: 'wood', 5: 'shards', 6: 'party' };
+  const dailyIcon = (d) => (DAILY_ICON[d.day] ? ic(DAILY_ICON[d.day]) : d.icon);
+  const facIcon = (key, lv) => `<img class="fac-ic" src="img/base/fac_${key}_${Math.max(1, Math.min(5, lv || 1))}.webp" alt="" aria-hidden="true">`;
   // ---------- 武器（第7版） ----------
   const qm = (q) => (D.QUALITY[q == null ? 1 : q] || D.QUALITY[1]).m;
   const weaponPct = (w) => Math.round((D.WEAPON_TIERS[w.tier].atk * qm(w.q) + (w.bonus || 0)) * 100);
@@ -258,9 +265,13 @@
   function upgradeHTML(key) {
     const lv = Game.buildingLv(key);
     const info = Game.buildInfo(key);
-    if (info.reason === 'max') return '<p class="muted center">レベル最大</p>';
-    return `<div class="upgrade"><span>${buildingEffect(key, lv)} → <b>${buildingEffect(key, info.next)}</b></span>
-      <button type="button" class="btn btn-small ${info.can ? 'btn-gold' : ''}" data-action="build" data-key="${key}" ${info.can ? '' : 'disabled'}>${lv ? 'Lv' + info.next : '建てる'}<small>${info.reason === 'floor' ? info.req + '階クリア' : info.reason === 'wall' ? '城壁Lv' + info.next + 'が必要' : esc(priceText(info.price))}</small></button></div>`;
+    if (info.reason === 'max') return '<div class="upgrade max"><span>レベル最大</span></div>';
+    // 第61版: 施設の画面の右上に。必要な素材だけを出す（足りないものは赤）。次の効果はボタンの説明（title）に
+    const lock = info.reason === 'floor' ? '🔒 ' + info.req + '階クリア' : info.reason === 'wall' ? '🔒 城壁Lv' + info.next : '';
+    const need = Object.entries(info.price || {}).filter(([, v]) => v > 0);
+    const chips = lock ? `<span class="up-lock">${lock}</span>` : need.length ? need.map(([k, v]) => `<span class="up-c ${haveOf(k) >= v ? '' : 'lack'}" title="${esc(nameOfThing(k))} ${num(haveOf(k))} / ${num(v)}">${ic(k)}${num(v)}</span>`).join('') : '<span class="up-c">無料</span>';
+    const next = String(buildingEffect(key, info.next)).replace(/<[^>]*>/g, '');
+    return `<div class="upgrade"><button type="button" class="btn btn-small up-btn ${info.can ? 'btn-gold' : ''}" data-action="build" data-key="${key}" ${info.can ? '' : 'disabled'} title="${esc((lv ? 'Lv' + info.next + 'にする: ' : '建てる: ') + next)}"><b>${lv ? '▲ Lv' + info.next : '建てる'}</b><span class="up-cost">${chips}</span></button></div>`;
   }
 
   function buildingModal(key, note) {
@@ -269,7 +280,7 @@
     let body = '';
     if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">${ic('summon')} 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 ' + ic('gems') + num(S().gems)}</small></button></div>
       <p class="muted center small">★3 の英雄が出る確率 ${Math.round(D.GATE_RATE3[Math.max(1, lv)] * 100)}%・英雄 ${Object.keys(S().heroes).length} / ${Game.dormCap ? Game.dormCap() : D.DORM_CAP[Game.buildingLv('dorm')]}人</p>`;
-    else if (key === 'dock') { const dd = Game.dailyToday(); body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="daily">⛵ 飛行船で出発（曜日のダンジョン）<small>${D.DAY_NAMES[new Date().getDay()]}曜日・${dd.icon}${esc(dd.name)}・今日あと${Game.dailyTriesLeft()}回</small></button></div>
+    else if (key === 'dock') { const dd = Game.dailyToday(); body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big dock-go" data-action="daily"><span class="big-l">${facIcon('dock', lv)}飛行船で出発</span><small>${D.DAY_NAMES[new Date().getDay()]}曜日・${dailyIcon(dd)}${esc(dd.name)}・今日あと${Game.dailyTriesLeft()}回</small></button></div>
       <p class="muted center small">持ち帰る物資 ×${D.DOCK_MULT[lv]}・1日 ${D.DOCK_TRIES[lv]}回</p>` : '<p class="muted center">建てると、飛行船で別の島へ渡れる（曜日のダンジョン）</p>'; }
     else if (D.BUILDINGS[key].prod) body = prodHTML(key);
     else if (key === 'dorm') body = heroListHTML();
@@ -279,14 +290,13 @@
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = armoryHTML();
     else if (key === 'alchemy' && lv) body = `<h3>ポーションを作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
-      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
+      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + costHTML({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
     else if (key === 'storage') body = storageHTML();
     openModal(`
-      <h2 id="modal-title">${key === 'strategy' ? ic('rift') + ' 時空の隙間' : (key === 'gate' ? ic('summon') : def.icon) + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
-      <p class="muted small bdesc">${esc(def.desc)}</p>
+      <div class="bhead"><div class="bhead-t"><h2 id="modal-title">${key === 'strategy' ? ic('rift') + ' 時空の隙間' : (key === 'gate' ? ic('summon') + ' ' : key === 'dock' ? '' : def.icon + ' ') + '<span class="bname">' + (key === 'dock' ? facIcon('dock', lv) : '') + esc(def.name) + '</span>'} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
+      <p class="muted small bdesc">${esc(def.desc)}</p></div>${upgradeHTML(key)}</div>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${body}
-      ${upgradeHTML(key)}
       ${close}`);
   }
 
@@ -431,7 +441,7 @@
     const row = (k) => {
       const def = D.FORT[k], lv = Game.fortLv(k), info = Game.fortInfo(k);
       const btn = info.reason === 'max' ? '<p class="muted center">レベル最大</p>' : `<div class="upgrade"><span>${esc(fortEffect(k, lv))} → <b>${esc(fortEffect(k, info.next))}</b></span>
-        <button type="button" class="btn btn-small ${info.can ? 'btn-gold' : ''}" data-action="fort-build" data-key="${k}" ${info.can ? '' : 'disabled'}>Lv${info.next}<small>${info.reason === 'floor' ? info.req + '階クリア' : esc(priceText(info.cost))}</small></button></div>`;
+        <button type="button" class="btn btn-small ${info.can ? 'btn-gold' : ''}" data-action="fort-build" data-key="${k}" ${info.can ? '' : 'disabled'}>Lv${info.next}<small>${info.reason === 'floor' ? info.req + '階クリア' : costHTML(info.cost)}</small></button></div>`;
       return `<section class="fort-row"><h3>${def.icon} ${def.name} <span class="muted">Lv${lv}</span></h3><p class="muted">${esc(def.desc)}</p>${btn}</section>`;
     };
     openModal(`<h2 id="modal-title">🏰 陣地</h2>
@@ -464,7 +474,7 @@
   function plazaHTML() {
     const s = S();
     const pp = (p) => ({ food: p.data.food || 0, mana: p.data.mana || 0 });   // 第57版: 金貨は使わない
-    const props = s.proposals.map(p => `<li>${faceHTML(p.heroId)}<span class="pt">${esc(Game.proposalText(p))}${p.data.mana || p.data.food ? ` <small>${Game.costText(pp(p))}</small>` : ''}</span>
+    const props = s.proposals.map(p => `<li>${faceHTML(p.heroId)}<span class="pt">${esc(Game.proposalText(p))}${p.data.mana || p.data.food ? ` <small>${costHTML(pp(p), '')}</small>` : ''}</span>
       <button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${p.id}" ${Game.lack(pp(p)) ? 'disabled' : ''}>受ける</button>
       <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${p.id}">断る</button></li>`).join('');
     const quarrels = s.quarrels.map(q => `<li><button type="button" class="btn btn-small" data-action="quarrel" data-qid="${q.id}">${esc(nameOf(q.a))}と${esc(nameOf(q.b))}の喧嘩を仲裁する</button></li>`).join('');
@@ -585,7 +595,7 @@
     const startBtn = (id, label) => `<button type="button" class="chip start-chip ${st.startAt === id ? 'on' : ''}" data-action="region-from" data-key="${key}" data-id="${id == null ? '' : id}" aria-pressed="${st.startAt === id}">${label}</button>`;
     const buildRow = (op) => Object.entries(D.REGION_BUILD).map(([k, def]) => {
       const lv = op.b[k], info = Game.regionBuildInfo(key, op.id, k);
-      return `<button type="button" class="btn btn-small build-btn" data-action="region-build" data-key="${key}" data-id="${op.id}" data-kind="${k}" ${info.can ? '' : 'disabled'} title="${esc(def.desc)}">${def.icon} ${esc(def.name)} Lv${lv}${lv >= 3 ? '' : `<small>${esc(Game.costText(info.cost))}</small>`}</button>`;
+      return `<button type="button" class="btn btn-small build-btn" data-action="region-build" data-key="${key}" data-id="${op.id}" data-kind="${k}" ${info.can ? '' : 'disabled'} title="${esc(def.desc)}">${def.icon} ${esc(def.name)} Lv${lv}${lv >= 3 ? '' : `<small>${costHTML(info.cost)}</small>`}</button>`;
     }).join('');
     openModal(`
       <h2 id="modal-title">🗺 ${esc(z.name)} <span class="muted">大地図</span></h2>
@@ -610,7 +620,7 @@
     const injured = S().party.filter(id => id && Game.isInjured(id));
     const need = ids.length * D.RATION_PER_HERO;
     return `<div class="party-faces">${S().party.map(id => faceHTML(id, id && Game.isInjured(id) ? 'inj' : '')).join('')}<span class="power">⚔ ${num(Game.partyPower())}</span></div>
-      <p class="muted">持っていく食料 🍞${need}${resNum('food') < need ? '　<span class="rel-bad">足りない（空腹で戦う・能力 -15%）</span>' : ''}${Game.fortLv('tower') ? `・見張り塔の偵察 Lv${Game.fortLv('tower')}` : ''}</p>
+      <p class="muted">持っていく食料 ${ic('food')}${need}${resNum('food') < need ? '　<span class="rel-bad">足りない（空腹で戦う・能力 -15%）</span>' : ''}${Game.fortLv('tower') ? `・見張り塔の偵察 Lv${Game.fortLv('tower')}` : ''}</p>
       ${injured.length ? `<p class="muted">けがをしている ${injured.map(nameOf).map(esc).join('・')} は行けない</p>` : ''}`;
   }
   // ---------- 第6版: 曜日のダンジョン ----------
@@ -619,15 +629,15 @@
     const left = Game.dailyTriesLeft();
     const today = new Date().getDay();
     const ids = Game.partyIds();
-    const week = D.DAILY.map(d => `<span class="wd ${d.day === today ? 'on' : ''}" title="${esc(d.name)}"><b>${D.DAY_NAMES[d.day]}</b><span aria-hidden="true">${d.icon}</span></span>`).join('');
+    const week = D.DAILY.map(d => `<span class="wd ${d.day === today ? 'on' : ''}" title="${esc(d.name)}"><b>${D.DAY_NAMES[d.day]}</b><span aria-hidden="true">${dailyIcon(d)}</span></span>`).join('');
     const tiers = D.DAILY_TIERS.map((t, i) => {
       const open = Game.dailyTierOpen(i);
       const rw = Game.dailyReward(def, i, true, 0);
       return `<button type="button" class="btn tier ${open ? '' : 'lock'}" data-action="daily-start" data-tier="${i}" ${open && left > 0 && ids.length ? '' : 'disabled'}>
-        <span class="tt">${t.name}<small>Lv${t.lv}</small></span><small>${open ? esc(rewardText(rw)) + (def.reward.exp ? `・経験値×${def.reward.exp}` : '') : '🔒 ' + t.req + '階クリア'}</small></button>`;
+        <span class="tt">${t.name}<small>Lv${t.lv}</small></span><small>${open ? costHTML(rw, '') + (def.reward.exp ? `・経験値×${def.reward.exp}` : '') : '🔒 ' + t.req + '階クリア'}</small></button>`;
     }).join('');
     openModal(`
-      <h2 id="modal-title">${def.icon} ${esc(def.name)} <span class="muted">${D.DAY_NAMES[today]}曜日</span></h2>
+      <h2 id="modal-title">${dailyIcon(def)} ${esc(def.name)} <span class="muted">${D.DAY_NAMES[today]}曜日</span></h2>
       <div class="week" role="list" aria-label="曜日ごとのダンジョン">${week}</div>
       <p class="muted">${esc(def.desc)}。任務ははじめからわかっている（魔物の巣をすべて潰す）。物資の箱を見つけると報酬が増え、負けても箱の分は持ち帰れる。</p>
       <p class="tries">今日あと <b>${left}</b> / ${Game.dailyTries()} 回</p>
@@ -927,7 +937,7 @@
         </div>
       </div>
       ${note ? `<p class="note">${note}</p>` : ''}
-      ${prop ? `<div class="prop-inline">${esc(Game.proposalText(prop))}${prop.data.mana || prop.data.food ? ` <small>${Game.costText({ mana: prop.data.mana, food: prop.data.food })}</small>` : ''}
+      ${prop ? `<div class="prop-inline">${esc(Game.proposalText(prop))}${prop.data.mana || prop.data.food ? ` <small>${costHTML({ mana: prop.data.mana, food: prop.data.food }, '')}</small>` : ''}
         <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ mana: prop.data.mana || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
@@ -1021,7 +1031,7 @@
     const st = D.STARS[o.star];
     openModal(`<h2 id="modal-title">⚔ 昇級の試練 <span class="muted">★${o.star} → ★${o.star + 1}</span></h2>
       <p>${esc(nameOf(id))}がひとりで <b>${st.trial + 1}階</b>（試練の間）に挑む。魔物の巣をすべて潰せば、★${o.star + 1}に昇級する。</p>
-      <p class="effect">素材: ${esc(priceText(st.cost))}（昇級したときに払う）・Lv上限 ${st.maxLv} → ${D.STARS[o.star + 1].maxLv}</p>
+      <p class="effect">素材: ${costHTML(st.cost)}（昇級したときに払う）・Lv上限 ${st.maxLv} → ${D.STARS[o.star + 1].maxLv}</p>
       <p class="muted">試練では倒れても死なない（負けたら、けがで少し休む）</p>
       ${pi.reason === 'materials' ? `<p class="note">素材が足りない（${esc(lackText(pi.lack))}）</p>` : ''}
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="trial-start" data-id="${id}" ${pi.can ? '' : 'disabled'}>試練に挑む</button></div>`, { back: () => heroDetail(id) });
@@ -1782,7 +1792,7 @@
   setInterval(clockTick, 5000);
 
   if (/[?&]debug/.test(location.search) && $('#dbg')) $('#dbg').hidden = false;   // 第19版: 確認用のボタン
-  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail, heroCard };
+  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail, heroCard, buildingModal };
 
   if (/^https?:$/.test(location.protocol)) {
     const link = document.createElement('link');
