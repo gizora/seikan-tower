@@ -752,7 +752,7 @@
   };
   for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '◆';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
   // 第58版: 物資・お金・素材・ポーションの絵（ユーザーが Gemini で描いた絵を tests/cut_icons.py で img/items.webp にまとめた。1 つ 96 ドット、横 8 つ）
-  const ITEM_ICONS = { cols: 8, rows: 6, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye"] };
+  const ITEM_ICONS = { cols: 8, rows: 7, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye", "tower", "rift", "party", "summon"] };
   // 魔物 → 落とす素材
   const ENEMY_DROPS = {
     goblin: 'goblinClaw', wolf: 'wolfFang', shaman: 'cursedCharm', skeleton: 'oldBone', orc: 'orcHide', ghost: 'ghostMist', iceWolf: 'snowPelt',

@@ -184,7 +184,7 @@
     const list = [];
     for (const q of s.quarrels) list.push(`<button type="button" class="notice quarrel" data-action="quarrel" data-qid="${q.id}">${faceHTML(q.a)}${faceHTML(q.b)}<span>${esc(nameOf(q.a))}と${esc(nameOf(q.b))}が喧嘩しています</span></button>`);
     if (s.proposals.length) list.push(`<button type="button" class="notice prop" data-action="building" data-key="plaza"><span class="badge">${s.proposals.length}</span><span>提案があります</span></button>`);
-    if (!Object.keys(s.heroes).length && Game.unsummonedCount() > 0) list.push(`<button type="button" class="notice summon" data-action="gacha"><span>🔮 英雄がいない。召喚で呼ぼう${s.freePull ? '（はじめの1回は無料）' : ''}</span></button>`);
+    if (!Object.keys(s.heroes).length && Game.unsummonedCount() > 0) list.push(`<button type="button" class="notice summon" data-action="gacha"><span>${ic('summon')} 英雄がいない。召喚で呼ぼう${s.freePull ? '（はじめの1回は無料）' : ''}</span></button>`);
     const inj = Object.keys(s.heroes).filter(id => s.heroes[id].injured > 0);
     const bare = Object.keys(s.heroes).filter(id => Game.canClaimStarter(id));
     if (bare.length) list.push(`<button type="button" class="notice bare" data-action="weapon" data-id="${bare[0]}"><span>✊ ${bare.map(nameOf).map(esc).slice(0, 3).join('・')}${bare.length > 3 ? ' ほか' : ''}は素手。はじめの武器を受け取ろう</span></button>`);
@@ -259,7 +259,7 @@
     const lv = Game.buildingLv(key);
     const info = Game.buildInfo(key);
     if (info.reason === 'max') return '<p class="muted center">レベル最大</p>';
-    return `<div class="upgrade"><span>${esc(buildingEffect(key, lv))} → <b>${esc(buildingEffect(key, info.next))}</b></span>
+    return `<div class="upgrade"><span>${buildingEffect(key, lv)} → <b>${buildingEffect(key, info.next)}</b></span>
       <button type="button" class="btn btn-small ${info.can ? 'btn-gold' : ''}" data-action="build" data-key="${key}" ${info.can ? '' : 'disabled'}>${lv ? 'Lv' + info.next : '建てる'}<small>${info.reason === 'floor' ? info.req + '階クリア' : info.reason === 'wall' ? '城壁Lv' + info.next + 'が必要' : esc(priceText(info.price))}</small></button></div>`;
   }
 
@@ -267,14 +267,14 @@
     const def = D.BUILDINGS[key];
     const lv = Game.buildingLv(key);
     let body = '';
-    if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">🔮 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 ' + ic('gems') + num(S().gems)}</small></button></div>
+    if (key === 'gate') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="gacha">${ic('summon')} 英雄を召喚する<small>${S().freePull ? 'はじめの1回は無料' : '召喚石 ' + ic('gems') + num(S().gems)}</small></button></div>
       <p class="muted center small">★3 の英雄が出る確率 ${Math.round(D.GATE_RATE3[Math.max(1, lv)] * 100)}%・英雄 ${Object.keys(S().heroes).length} / ${Game.dormCap ? Game.dormCap() : D.DORM_CAP[Game.buildingLv('dorm')]}人</p>`;
     else if (key === 'dock') { const dd = Game.dailyToday(); body = lv ? `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="daily">⛵ 飛行船で出発（曜日のダンジョン）<small>${D.DAY_NAMES[new Date().getDay()]}曜日・${dd.icon}${esc(dd.name)}・今日あと${Game.dailyTriesLeft()}回</small></button></div>
       <p class="muted center small">持ち帰る物資 ×${D.DOCK_MULT[lv]}・1日 ${D.DOCK_TRIES[lv]}回</p>` : '<p class="muted center">建てると、飛行船で別の島へ渡れる（曜日のダンジョン）</p>'; }
     else if (D.BUILDINGS[key].prod) body = prodHTML(key);
     else if (key === 'dorm') body = heroListHTML();
-    else if (key === 'strategy') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">🗼 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
-      <div class="big-actions">${lv ? '<button type="button" class="btn big" data-action="party">📜 編成と作戦</button>' : '<button type="button" class="btn big" data-action="party">📜 編成</button>'}</div>${lv ? '' : '<p class="muted center">作戦の間を建てると、細かい作戦が使える</p>'}`;
+    else if (key === 'strategy') body = `<div class="big-actions"><button type="button" class="btn btn-gold big" data-action="tower">${ic('tower')} 塔へ<small>${S().cleared} / ${D.FLOORS.length}階</small></button></div>
+      <div class="big-actions">${lv ? `<button type="button" class="btn big" data-action="party">${ic('party')} 編成と作戦</button>` : `<button type="button" class="btn big" data-action="party">${ic('party')} 編成</button>`}</div>${lv ? '' : '<p class="muted center">作戦の間を建てると、細かい作戦が使える</p>'}`;
     else if (key === 'plaza') body = plazaHTML();
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = armoryHTML();
@@ -282,7 +282,7 @@
       `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
     else if (key === 'storage') body = storageHTML();
     openModal(`
-      <h2 id="modal-title">${key === 'strategy' ? '🌀 時空の隙間' : def.icon + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
+      <h2 id="modal-title">${key === 'strategy' ? ic('rift') + ' 時空の隙間' : (key === 'gate' ? ic('summon') : def.icon) + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
       <p class="muted small bdesc">${esc(def.desc)}</p>
       ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${body}
@@ -516,7 +516,7 @@
       return `<button type="button" class="btn region-btn" data-action="region" data-key="${key}" ${open ? '' : 'disabled'}>🗺 ${esc(D.ZONES[R.zone].name)}の大地図<small>${open ? `試作・探索 ${st ? st.pct : 0}%` : `${R.req}階クリアで解放`}</small></button>`;
     }).join('');
     openModal(`
-      <h2 id="modal-title">🗼 塔 <span class="muted">${s.cleared} / ${N}階</span></h2>
+      <h2 id="modal-title">${ic('tower')} 塔 <span class="muted">${s.cleared} / ${N}階</span></h2>
       <div class="region-row">${regionBtns}</div>
       <div class="tower-wrap">
         <div class="tower-meter" aria-hidden="true"><i style="height:${s.cleared / N * 100}%"></i><span style="bottom:${s.cleared / N * 100}%">${s.cleared}</span></div>
@@ -641,8 +641,8 @@
     const s = S();
     const r = Game.gachaRates();
     openModal(`
-      <h2 id="modal-title">🔮 召喚</h2>
-      <div class="portal-card"><div class="portal" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h2 id="modal-title">${ic('summon')} 召喚</h2>
+      <div class="portal-card"><div class="summon-art" aria-hidden="true"><span class="sa-glow"></span><img class="sa-base" src="img/summon_base.webp" alt=""><span class="sa-gemglow"></span><img class="sa-gem" src="img/summon_gem.webp" alt=""><span class="sa-motes">${'<b></b>'.repeat(7)}</span></div>
         ${s.freePull ? `<div class="pull-row one"><button type="button" class="btn btn-gold big free-pull" data-action="pull" data-n="1">はじめての召喚<small>無料</small></button></div><p class="gacha-info">まずは1人、英雄を呼ぼう</p>` : ''}
         <div class="pull-row" ${s.freePull ? 'hidden' : ''}>
           <button type="button" class="btn" data-action="pull" data-n="1" ${s.gems < D.GACHA.cost1 ? 'disabled' : ''}>1回<small>${ic('gems')}${D.GACHA.cost1}</small></button>
@@ -1068,7 +1068,7 @@
     const pots = Object.entries(D.POTIONS).filter(([k]) => s.potions[k] > 0).map(([k]) => `${ic(k)}${s.potions[k]}`);
     const bad = Game.badPairs().filter(b => s.party.includes(b.a) && s.party.includes(b.b) && b.rel <= D.QUARREL.betrayLine);
     openModal(`
-      <h2 id="modal-title">📜 編成 <span class="muted">⚔ ${num(Game.partyPower())}</span></h2>
+      <h2 id="modal-title">${ic('party')} 編成 <span class="muted">⚔ ${num(Game.partyPower())}</span></h2>
       <div class="slots">${slots}</div>
       ${Game.leader() ? `<p class="muted">👑 リーダー: <b>${esc(nameOf(Game.leader()))}</b>（${esc(D.PERSONALITIES[D.heroById[Game.leader()].pers].name)}）。先頭を歩き、塔の中で仲間に指示を出す（まとまって進む・二手に分かれる・偵察を出す・守りを固める）</p>` : ''}
       ${bad.length ? `<p class="note">⚠ ${bad.map(b => `${esc(nameOf(b.a))}と${esc(nameOf(b.b))}`).join('、')}はとても仲が悪い（裏切りに注意）</p>` : ''}
