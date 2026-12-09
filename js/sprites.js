@@ -710,6 +710,11 @@
   // 第48版: 自分の絵（tpl.art）があればそれを使い、色は変えない。なければ元の絵（tpl.sprite）を色違い（tpl.tint）で使う
   function artKeyOf(tpl) { return tpl.art && EART[tpl.art] ? tpl.art : tpl.sprite; }
   function art3(key) { const tpl = D.ENEMIES[key]; return tpl && EART[artKeyOf(tpl)] ? EART[artKeyOf(tpl)] : null; }
+  // 第57版: 動きが 4 コマずつの魔物（idle_0〜3 など）は、前のポーズ名を 4 コマの代表のコマで引く
+  const NEWOF = { idle0: 'idle_0', idle1: 'idle_2', walk0: 'walk_0', walk1: 'walk_1', walk2: 'walk_2', walk3: 'walk_3', atk0: 'atk_1', atk1: 'atk_2',
+    cast: 'cast_1', taunt: 'taunt_1', flee: 'flee_0', leap: 'leap_1', rush: 'rush_0', howl: 'howl_1' };
+  for (const d of ['f', 'b', 'bd']) { NEWOF[d + 'idle'] = d + 'walk_0'; for (let i = 0; i < 4; i++) NEWOF[d + 'walk' + i] = d + 'walk_' + i; }
+  function poseIndex(A, pose) { let i = A.poses.indexOf(pose); if (i < 0 && NEWOF[pose]) i = A.poses.indexOf(NEWOF[pose]); return i; }
   /** 1 枚（frame×frame）。絵がまだ読めていなければ null */
   function enemyArtCanvas(key, pose) {
     const A = art3(key), tpl = D.ENEMIES[key];
@@ -717,8 +722,8 @@
     if (!A || !artReady || !enemyImg3[ak]) return null;
     const ck = 'e3:' + key + ':' + pose;
     if (cache[ck]) return cache[ck];
-    let i = A.poses.indexOf(pose);
-    if (i < 0) i = A.poses.indexOf(String(pose).replace(/\d$/, '0'));
+    let i = poseIndex(A, pose);
+    if (i < 0) i = poseIndex(A, String(pose).replace(/\d$/, '0'));
     if (i < 0) i = 0;
     const F = A.frame, c = document.createElement('canvas');
     c.width = c.height = F;
@@ -884,7 +889,7 @@
     /** 第24版: 立体のモデルから書き出した絵がある敵か（ゴブリン・骸骨の姿） */
     hasEnemyArt(key) { return !!art3(key); },
     /** 第44版: 敵の絵にそのポーズがあるか（向きの歩きの絵がある敵だけ向きを変える） */
-    enemyHasPose(key, pose) { const A = art3(key); return !!(A && A.poses.indexOf(pose) >= 0); },
+    enemyHasPose(key, pose) { const A = art3(key); return !!(A && poseIndex(A, pose) >= 0); },
     /** その敵の pose の絵（絵がまだなら null）。絵の大きさ（塔の中の単位）は enemyArtWorld */
     enemyArtCanvas,
     enemyArtWorld(key) { const A = art3(key); return A ? A.world : 0; },

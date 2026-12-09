@@ -874,6 +874,7 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 .skill-list .sk-bar b { display: block; height: 100%; background: linear-gradient(90deg, #6ad0ff, #a98bff); }
 .skill-list .sk-bar.over b { background: linear-gradient(90deg, #ffd36a, #ff8a5a); }
 .skill-list .sk-note { grid-column: 1 / -1; font-size: 11px; color: #b8c4d8; }
+.skill-list .sk-desc { grid-column: 1 / -1; font-size: 12px; line-height: 1.45; color: #c8d2e4; }   /* 第57版: スキルの説明 */
 .skill-list .sk-r { width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center; font-weight: 900; font-size: 13px; background: #3a4458; color: #fff; }
 .skill-list .sk-r.rC { background: #3a7a5a; } .skill-list .sk-r.rB { background: #3a6ab8; } .skill-list .sk-r.rA { background: #8a4ad0; } .skill-list .sk-r.rS { background: linear-gradient(135deg, #ffd36a, #ff8a3a); color: #3a2000; }
 /* 第49版: 塔の物語 */

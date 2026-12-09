@@ -68,7 +68,7 @@
 
   const toWorld = (x, y, map) => new THREE.Vector3(x - map.w / 2, 0, y - map.h / 2);
   const WALL_H = 1.1, TOWER_H = 1.75;   // 第50版: 城壁・見張り塔の高さ（英雄はその上に立つ）
-  const castleDef = () => ex && ex.map && ex.map.castle && root.GameCastles ? root.GameCastles[ex.map.castle] : null;
+  const castleDef = () => ex && ex.map && ex.map.castle ? (ex.castle || (root.GameCastles ? root.GameCastles[ex.map.castle] : null)) : null;   // 第57版: 町は戦いのたびに作る（ex.castle）
   const heightAt = (x, y) => {
     if (!ex) return 0;
     const cd = castleDef();
@@ -569,6 +569,7 @@
   }
   function buildCastle() {
     const c = castleDef(), map = ex.map;
+    if (c.town) { buildTown(c); return; }   // 第57版: 城壁に囲まれた町
     // 読み込みが終わるまでの地面（庭の緑）
     const base = new THREE.Mesh(new THREE.PlaneGeometry(map.w + 60, map.h + 60), new THREE.MeshLambertMaterial({ color: 0x5f7f3e }));
     base.rotation.x = -Math.PI / 2; base.position.y = -0.08; base.receiveShadow = true;
@@ -594,6 +595,280 @@
     if (world.setTilt) world.setTilt(0.4);
     world.setGrade({ saturation: 1.12, contrast: 1.14, tint: [1.02, 1.0, 0.94], lift: [0.0, 0.0, 0.0], vignette: 0.3 });
     updateFog(true);
+  }
+  // ---------- 第57版: 城壁に囲まれた町（7階は緑の王国の昼・27階は氷の国の夜・47階は星の都の夜） ----------
+  const TOWN_LOOK = {
+    0: { night: false, grass: ['#5f8a3e', '#56803a', '#689444', '#4f7834'], street: ['#b0a48c', '#a49880', '#bcb098'], mortar: '#7a6e5a', plaza: '#c4b89e', road: '#8a7656',
+      houseWall: ['#efe4cc', '#e8dcc0', '#f2ead6', '#e2d4b8'], roof: ['#b0483a', '#c46a3a', '#4a6a9a', '#7a5a3a'], beam: '#5a4030', wallTex: 'timber',
+      temple: '#e8e4d8', templeRoof: '#4a7a5a', towerRoof: '#8a3a32', window: '#33404e', base: 0x5f7f3e, tree: [0x3f7a34, 0x4e8a3a, 0x36702e], treeKind: 'round',
+      gem: 0x58f0a0, gemGlow: '#7affc0', bg: 0x8aa4b8 },
+    2: { night: true, grass: ['#b8c6d8', '#aebdd0', '#c4d0e0', '#a4b4c8'], street: ['#7e8a99', '#748090', '#8894a2'], mortar: '#56606e', plaza: '#909cab', road: '#9aa6b4',
+      houseWall: ['#a8b2c2', '#9aa6b8', '#b4bcca', '#8e9aae'], roof: ['#e6eef6', '#dde8f2', '#eef4fa', '#d6e2ee'], beam: '#56606e', wallTex: 'stone',
+      temple: '#b8c8dc', templeRoof: '#d4e0ee', towerRoof: '#b4c4d8', window: '#ffd27a', base: 0x9aa8bc, tree: [0x2e5a4e, 0x34624f, 0x284e46], treeKind: 'pine',
+      gem: 0x9ad8ff, gemGlow: '#c8ecff', bg: 0x1a2640, sun: 0x9ab4ff, sunI: 0.8, hemi: 0x8090c0, hemiI: 0.78, lamp: 0xffc070 },
+    4: { night: true, grass: ['#2c2a46', '#26243e', '#32304e', '#222038'], street: ['#4a4868', '#424060', '#525070'], mortar: '#2a2840', plaza: '#56547a', road: '#3a3858',
+      houseWall: ['#443c6c', '#3a3460', '#4a3a6a', '#322c54'], roof: ['#6a3a9a', '#2a6a8a', '#7a4a9a', '#3a4a8a'], beam: '#2a2440', wallTex: 'stone',
+      temple: '#4a3e78', templeRoof: '#c8a050', towerRoof: '#c8a050', window: '#9ad8ff', base: 0x24223c, tree: [0xa080ff, 0x80c0ff, 0xc090ff], treeKind: 'crystal',
+      gem: 0xffd870, gemGlow: '#fff0b0', bg: 0x120e28, sun: 0xb0a0ff, sunI: 0.75, hemi: 0x6a5aa8, hemiI: 0.72, lamp: 0xc0a8ff },
+  };
+  const townLook = (z) => TOWN_LOOK[z] || TOWN_LOOK[z <= 1 ? 0 : z <= 3 ? 2 : 4];
+  function pixTex(cv, rep) {
+    const tex = new THREE.CanvasTexture(cv);
+    tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false;
+    if (rep) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace; else tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+  /** 切妻屋根（x の向きに長い。0 番は屋根の面、1 番は三角の妻壁） */
+  function gableGeo(L, Wd, Hr) {
+    const a = L / 2, b = Wd / 2, s = Math.hypot(b, Hr);
+    const pos = [], uv = [];
+    const quad = (p, q) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...p[i]); uv.push(...q[i]); } };
+    quad([[-a, 0, b], [a, 0, b], [a, Hr, 0], [-a, Hr, 0]], [[0, 0], [L, 0], [L, s], [0, s]]);
+    quad([[a, 0, -b], [-a, 0, -b], [-a, Hr, 0], [a, Hr, 0]], [[0, 0], [L, 0], [L, s], [0, s]]);
+    pos.push(-a, 0, -b, -a, 0, b, -a, Hr, 0, a, 0, b, a, 0, -b, a, Hr, 0); uv.push(0, 0, 1, 0, 0.5, 1, 0, 0, 1, 0, 0.5, 1);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.addGroup(0, 12, 0); g.addGroup(12, 6, 1);
+    g.computeVertexNormals();
+    return g;
+  }
+  function buildTown(c) {
+    const map = ex.map, L = townLook(c.zone), W = c.w, H = c.h;
+    let sd = 17; const rr = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; };
+    const pick = (a) => a[Math.floor(rr() * a.length)];
+    const g = new THREE.Group();
+    const add = (geo, mat, x, y, z, ry) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (ry) m.rotation.y = ry; m.castShadow = true; m.receiveShadow = true; g.add(m); return m; };
+    const at = (x, y) => toWorld(x, y, map);
+    // 地面（1 マス 16 ドット: 草・雪・夜の土。石畳の通りと広場）
+    const P = 16, cv = document.createElement('canvas'); cv.width = W * P; cv.height = H * P;
+    const cx = cv.getContext('2d');
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      cx.fillStyle = L.grass[0]; cx.fillRect(x * P, y * P, P, P);
+      for (let k = 0; k < 7; k++) { cx.fillStyle = pick(L.grass); cx.fillRect(x * P + Math.floor(rr() * 15), y * P + Math.floor(rr() * 14), 1, 2); }
+    }
+    const isPlaza = (x, y) => x >= c.plaza.x && x < c.plaza.x + c.plaza.w && y >= c.plaza.y && y < c.plaza.y + c.plaza.h;
+    for (const q of c.streets) {
+      const out = q.y > c.box.Y1;
+      cx.fillStyle = L.mortar; cx.fillRect(q.x * P, q.y * P, P, P);
+      if (out) { cx.fillStyle = L.road; cx.fillRect(q.x * P, q.y * P, P, P); for (let k = 0; k < 6; k++) { cx.fillStyle = L.mortar; cx.fillRect(q.x * P + Math.floor(rr() * 15), q.y * P + Math.floor(rr() * 15), 2, 1); } continue; }
+      // 石畳: 4 × 4 の石を少しずらして敷く
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) {
+        const ox = (r % 2) * 2;
+        cx.fillStyle = isPlaza(q.x, q.y) ? L.plaza : pick(L.street);
+        cx.fillRect(q.x * P + ((k * 4 + ox) % P), q.y * P + r * 4, 3, 3);
+      }
+    }
+    // 神殿の前のくぼみ（宝の祭壇の床）はじゅうたん
+    cx.fillStyle = c.zone === 0 ? '#8a2a32' : c.zone === 2 ? '#3a5a8a' : '#6a3a9a';
+    cx.fillRect(16 * P + 3, 7 * P, P * 2 - 6, P * 3);
+    if (c.zone === 4) { cx.fillStyle = '#fff0b0'; for (const q of c.streets) if (rr() < 0.08) cx.fillRect(q.x * P + Math.floor(rr() * 14), q.y * P + Math.floor(rr() * 14), 1, 1); }   // 石畳に星のかけら
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshLambertMaterial({ map: pixTex(cv) }));
+    ground.rotation.x = -Math.PI / 2;
+    const gc = at((W - 1) / 2, (H - 1) / 2); ground.position.set(gc.x, 0, gc.z); ground.receiveShadow = true;
+    world.scene.add(ground);
+    const base = new THREE.Mesh(new THREE.PlaneGeometry(W + 90, H + 90), new THREE.MeshLambertMaterial({ color: L.base }));
+    base.rotation.x = -Math.PI / 2; base.position.set(gc.x, -0.03, gc.z); base.receiveShadow = true;
+    world.scene.add(base);
+    // 城壁（石垣・外側に凸凹）と塔
+    const WH = 1.5, TH = 2.5, DD = 0.45;
+    const stone = new THREE.MeshLambertMaterial({ map: ishigaki(), color: c.zone === 4 ? 0x9a92c8 : c.zone === 2 ? 0xd8e4f0 : 0xffffff });
+    const isTower = new Set(c.towers.map(q => q.x + ',' + q.y));
+    const plain = c.walls.filter(q => !isTower.has(q.x + ',' + q.y));
+    const wallM = new THREE.InstancedMesh(W3.boxGeo(1, WH, 1, DD), stone, plain.length);
+    const merM = new THREE.InstancedMesh(W3.boxGeo(0.3, 0.32, 0.24, DD), stone, plain.length * 2);
+    const dm = new THREE.Object3D();
+    plain.forEach((q, i) => {
+      const p = at(q.x, q.y);
+      dm.position.set(p.x, WH / 2, p.z); dm.rotation.set(0, 0, 0); dm.updateMatrix(); wallM.setMatrixAt(i, dm.matrix);
+      const ns = q.y === c.box.Y0 ? [0, -1] : q.y === c.box.Y1 ? [0, 1] : q.x === c.box.X0 ? [-1, 0] : [1, 0];
+      for (const k of [0, 1]) {
+        const s = k ? 0.25 : -0.25;
+        dm.position.set(p.x + ns[0] * 0.38 + (ns[1] ? s : 0), WH + 0.16, p.z + ns[1] * 0.38 + (ns[0] ? s : 0));
+        dm.rotation.set(0, ns[0] ? Math.PI / 2 : 0, 0); dm.updateMatrix(); merM.setMatrixAt(i * 2 + k, dm.matrix);
+      }
+    });
+    for (const m of [wallM, merM]) { m.castShadow = true; m.receiveShadow = true; m.instanceMatrix.needsUpdate = true; g.add(m); }
+    const tRoof = new THREE.MeshLambertMaterial({ color: new THREE.Color(L.towerRoof) });
+    const flagMat = new THREE.MeshLambertMaterial({ color: c.zone === 0 ? 0x3ab8a8 : c.zone === 2 ? 0x4a7ad0 : 0xc8a050, emissive: c.zone === 0 ? 0x0a2a26 : 0x101830, side: THREE.DoubleSide });
+    const woodMat = W3.mat(W3.TEX.wood());
+    for (const q of c.towers) {
+      const p = at(q.x, q.y);
+      add(W3.boxGeo(1.3, TH, 1.3, DD), stone, p.x, TH / 2, p.z);
+      add(new THREE.ConeGeometry(1.05, 1.1, 4), tRoof, p.x, TH + 0.55, p.z, Math.PI / 4);
+      add(new THREE.BoxGeometry(0.05, 0.7, 0.05), woodMat, p.x, TH + 1.4, p.z);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.3), flagMat); fl.position.set(p.x + 0.26, TH + 1.6, p.z); g.add(fl);
+    }
+    // 門の上の石のはり（扉は buildCastleGate）
+    const gp = at(c.gate[0][0] + 0.5, c.gate[0][1]);
+    add(W3.boxGeo(2.0, 0.55, 1.0, DD), stone, gp.x, 2.2, gp.z);
+    // 家
+    const wallTex = (() => {
+      const k = document.createElement('canvas'); k.width = k.height = 16; const x = k.getContext('2d');
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, 16, 16);
+      if (L.wallTex === 'timber') { x.fillStyle = '#f4f0ea'; x.fillRect(2, 2, 12, 12); x.fillStyle = L.beam; x.fillRect(0, 0, 16, 2); x.fillRect(0, 0, 2, 16); for (let i = 0; i < 12; i++) x.fillRect(2 + i, 2 + i, 1, 1); }
+      else { x.fillStyle = '#c8c8cc'; x.fillRect(0, 7, 16, 1); x.fillRect(0, 15, 16, 1); x.fillRect(7, 0, 1, 7); x.fillRect(3, 8, 1, 7); x.fillRect(12, 8, 1, 7); x.fillStyle = '#e8e8ec'; x.fillRect(1, 1, 5, 1); x.fillRect(9, 9, 2, 1); }
+      return pixTex(k, true);
+    })();
+    const roofTex = (() => {
+      const k = document.createElement('canvas'); k.width = k.height = 16; const x = k.getContext('2d');
+      x.fillStyle = '#ffffff'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#b8b8b8'; for (const yy of [3, 7, 11, 15]) x.fillRect(0, yy, 16, 1);
+      x.fillStyle = '#d0d0d0'; for (let r = 0; r < 4; r++) for (let i = (r % 2) * 2; i < 16; i += 4) x.fillRect(i, r * 4, 1, 3);
+      return pixTex(k, true);
+    })();
+    roofTex.repeat.set(2, 2);
+    const winMat = L.night ? new THREE.MeshBasicMaterial({ color: new THREE.Color(L.window) }) : new THREE.MeshLambertMaterial({ color: new THREE.Color(L.window) });
+    const doorMat = new THREE.MeshLambertMaterial({ color: c.zone === 4 ? 0x2a2040 : 0x5a3a24 });
+    const HW = 1.25;
+    for (const h of c.houses) {
+      const p = at(h.x + (h.w - 1) / 2, h.y + (h.h - 1) / 2);
+      const wm = new THREE.MeshLambertMaterial({ map: wallTex, color: new THREE.Color(pick(L.houseWall)) });
+      const rm = new THREE.MeshLambertMaterial({ map: roofTex, color: new THREE.Color(L.roof[h.v % L.roof.length]) });
+      const bw = h.w - 0.15, bd = h.h - 0.15;
+      add(W3.boxGeo(bw, HW, bd, 1), wm, p.x, HW / 2, p.z);
+      const roof = new THREE.Mesh(gableGeo(bw + 0.3, bd + 0.35, 0.95), [rm, wm]); roof.position.set(p.x, HW, p.z); roof.castShadow = true; roof.receiveShadow = true; g.add(roof);
+      // 戸口と窓（表は通りの側）
+      const fz = p.z + h.door * (bd / 2 + 0.01);
+      const dx = (rr() - 0.5) * (bw - 1.0);
+      const door = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.62), doorMat); door.position.set(p.x + dx, 0.31, fz); if (h.door < 0) door.rotation.y = Math.PI; g.add(door);
+      for (const side of [1, -1]) for (let k = 0; k < Math.floor(bw); k++) {
+        const wx = p.x - bw / 2 + 0.5 + k;
+        if (side === h.door && Math.abs(wx - (p.x + dx)) < 0.45) continue;
+        const wnd = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.3), winMat); wnd.position.set(wx, 0.78, p.z + side * (bd / 2 + 0.012)); if (side < 0) wnd.rotation.y = Math.PI; g.add(wnd);
+      }
+      if (c.zone !== 4 && rr() < 0.5) add(new THREE.BoxGeometry(0.22, 0.6, 0.22), new THREE.MeshLambertMaterial({ color: 0x6a5a52 }), p.x + bw * 0.25, HW + 0.75, p.z - bd * 0.15);
+    }
+    // 神殿（奥の棟・左右の棟。まん中のくぼみに宝の祭壇）
+    const tm = new THREE.MeshLambertMaterial({ map: wallTex, color: new THREE.Color(L.temple) });
+    const trm = new THREE.MeshLambertMaterial({ map: roofTex, color: new THREE.Color(L.templeRoof) });
+    const T0 = c.temple;
+    const back = at(T0.x + (T0.w - 1) / 2, T0.y + 0.5);
+    add(W3.boxGeo(T0.w - 0.1, 2.4, 1.9, 1), tm, back.x, 1.2, back.z);
+    const br = new THREE.Mesh(gableGeo(T0.w + 0.3, 2.3, 1.2), [trm, tm]); br.position.set(back.x, 2.4, back.z); br.castShadow = true; g.add(br);
+    for (const sx of [T0.x + 1, T0.x + T0.w - 2]) {
+      const sp = at(sx, T0.y + 3);
+      add(W3.boxGeo(2.9, 1.8, 2.9, 1), tm, sp.x, 0.9, sp.z);
+      const r2 = new THREE.Mesh(gableGeo(3.2, 3.2, 0.9), [trm, tm]); r2.position.set(sp.x, 1.8, sp.z); r2.rotation.y = Math.PI / 2; r2.castShadow = true; g.add(r2);
+      add(new THREE.CylinderGeometry(0.16, 0.18, 1.8, 8), tm, sp.x + (sx < 16 ? 1.45 : -1.45), 0.9, sp.z + 1.45);   // 入り口の柱
+    }
+    if (c.zone === 2) {      // 氷の大聖堂の鐘楼
+      add(W3.boxGeo(1.5, 4.6, 1.5, 1), tm, back.x, 2.3, back.z - 0.2);
+      add(new THREE.ConeGeometry(1.1, 2.2, 4), trm, back.x, 5.7, back.z - 0.2, Math.PI / 4);
+      for (const s of [-1, 1]) { const w = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.8), winMat); w.position.set(back.x, 3.6, back.z - 0.2 + s * 0.76); if (s < 0) w.rotation.y = Math.PI; g.add(w); }
+    } else if (c.zone === 4) {   // 星読みの塔の丸屋根
+      add(new THREE.CylinderGeometry(1.0, 1.1, 2.4, 12), tm, back.x, 3.6, back.z - 0.2);
+      add(new THREE.SphereGeometry(1.05, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), trm, back.x, 4.8, back.z - 0.2);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.05, 6, 32), new THREE.MeshBasicMaterial({ color: 0xffe0a0 })); ring.position.set(back.x, 5.3, back.z - 0.2); ring.rotation.x = Math.PI / 2.4; g.add(ring);
+    } else {
+      add(new THREE.BoxGeometry(0.06, 1.2, 0.06), woodMat, back.x, 4.2, back.z);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.5), flagMat); fl.position.set(back.x + 0.41, 4.5, back.z); g.add(fl);
+    }
+    // 木（庭・城壁の外）。区域ごとに、まるい木・雪の針葉樹・光る水晶
+    const treeAt = (x, z, s) => {
+      if (L.treeKind === 'crystal') { const m = add(new THREE.OctahedronGeometry(0.32 * s, 0), new THREE.MeshLambertMaterial({ color: pick(L.tree), emissive: pick(L.tree), emissiveIntensity: 0.55 }), x, 0.45 * s, z); m.scale.y = 1.8; m.rotation.y = rr() * 3; return; }
+      add(new THREE.CylinderGeometry(0.07 * s, 0.1 * s, 0.6 * s, 6), new THREE.MeshLambertMaterial({ color: 0x5a3e2a }), x, 0.3 * s, z);
+      if (L.treeKind === 'pine') { for (let k = 0; k < 3; k++) add(new THREE.ConeGeometry((0.55 - k * 0.14) * s, 0.7 * s, 7), new THREE.MeshLambertMaterial({ color: k === 2 ? 0xeef4fa : pick(L.tree) }), x, (0.65 + k * 0.42) * s, z); }
+      else add(new THREE.IcosahedronGeometry(0.5 * s, 0), new THREE.MeshLambertMaterial({ color: pick(L.tree), flatShading: true }), x, 1.0 * s, z);
+    };
+    for (const y of c.yards) { const p = at(y.x, y.y); treeAt(p.x, p.z, 1.2); }
+    for (let k = 0; k < 70; k++) {
+      const x = -6 + rr() * (W + 12), y = -6 + rr() * (H + 12);
+      const nearWall = x > c.box.X0 - 1.6 && x < c.box.X1 + 1.6 && y > c.box.Y0 - 1.6 && y < c.box.Y1 + 1.6;
+      const onRoad = y > c.box.Y1 && x > 14.5 && x < 19.5;
+      const monsters = Math.hypot(x - c.enemy[0], y - c.enemy[1]) < 4;
+      if (nearWall || onRoad || monsters) continue;
+      const p = at(x, y); treeAt(p.x, p.z, 0.9 + rr() * 0.6);
+    }
+    // 広場の井戸と、大通りの街灯（夜は灯る）
+    const wp = at(c.plaza.x + 1, c.plaza.y + 1);
+    add(new THREE.CylinderGeometry(0.42, 0.46, 0.5, 10), stone, wp.x, 0.25, wp.z);
+    add(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 10), new THREE.MeshBasicMaterial({ color: c.zone === 4 ? 0x6a5ad0 : 0x2a4a6a }), wp.x, 0.48, wp.z);
+    const lampMat = new THREE.MeshBasicMaterial({ color: L.night ? (L.lamp || 0xffc070) : 0xfff0c8 });
+    const lamps = [];
+    for (const [lx, ly] of [[15.55, 13], [17.45, 16], [15.55, 22], [17.45, 26], [15.55, 29.4], [17.45, 29.4]]) {
+      const p = at(lx, ly);
+      add(new THREE.CylinderGeometry(0.04, 0.05, 1.6, 6), new THREE.MeshLambertMaterial({ color: 0x2a2a30 }), p.x, 0.8, p.z);
+      const lm = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.24, 0.2), lampMat); lm.position.set(p.x, 1.7, p.z); g.add(lm);
+      lamps.push(p);
+    }
+    world.scene.add(g);
+    // 宝（祭壇の上で光って回る。手に取るあいだは上に進み具合のバー。持ち出したら、運ぶ英雄の頭の上）
+    outpostObjs.push(treasureObj(ex.defense && ex.defense.o, L, stone));
+    // 光
+    world.setTimeOfDay(L.night ? 22 : 13);
+    if (L.night) {
+      world.scene.background = new THREE.Color(L.bg);
+      world.scene.fog = new THREE.Fog(L.bg, 40, 100);
+      world.sun.color.set(L.sun); world.sun.intensity = L.sunI;
+      world.hemi.color.set(L.hemi); world.hemi.groundColor.set(0x202030); world.hemi.intensity = L.hemiI;
+      setLook('frost');
+      for (const i of [0, 3, 4]) { const pl = new THREE.PointLight(L.lamp, 1.0, 6, 1.8); pl.position.set(lamps[i].x, 1.9, lamps[i].z); world.scene.add(pl); }
+      selfLit = 0.18;
+      if (world.setBloom) world.setBloom(0.45);
+      if (world.setTilt) world.setTilt(0.4);
+      world.setGrade({ saturation: 1.1, contrast: 1.08, tint: c.zone === 4 ? [1.0, 0.97, 1.06] : [0.98, 1.0, 1.04], lift: [0.02, 0.02, 0.04], vignette: 0.42 });
+    } else {
+      const haze = new THREE.Color(L.bg);
+      world.scene.background = haze;
+      world.scene.fog = new THREE.Fog(haze, 40, 100);
+      world.sun.color.set(0xffe8c0); world.hemi.color.set(0xc8dcff); world.hemi.groundColor.set(0x4a5a30);
+      setLook('meadow');
+      world.sun.intensity = 1.15; world.hemi.intensity = 0.66;
+      if (world.setBloom) world.setBloom(0.14);
+      if (world.setTilt) world.setTilt(0.4);
+      world.setGrade({ saturation: 1.12, contrast: 1.12, tint: [1.02, 1.0, 0.95], lift: [0.0, 0.0, 0.0], vignette: 0.3 });
+    }
+    updateFog(true);
+  }
+  function treasureObj(o, L, stone) {
+    if (!o) return { o: { x: 0, y: 0 }, update() {} };
+    const z = ex.castle ? ex.castle.zone : 0;
+    const p0 = toWorld(o.x + 0.5, o.y, ex.map);
+    const ped = new THREE.Mesh(W3.boxGeo(0.7, 0.7, 0.7, 0.45), stone); ped.position.set(p0.x, 0.35, p0.z); ped.castShadow = true; world.scene.add(ped);
+    const gm = new THREE.MeshLambertMaterial({ color: L.gem, emissive: L.gem, emissiveIntensity: 0.7 });
+    let item;
+    if (z === 2) {           // 祈りの鐘
+      const pts = []; for (let i = 0; i <= 8; i++) { const k = i / 8; pts.push(new THREE.Vector2(0.12 + 0.2 * Math.pow(k, 2.2), 0.42 - k * 0.42)); }
+      item = new THREE.Mesh(new THREE.LatheGeometry(pts, 14), gm); item.material.side = THREE.DoubleSide;
+    } else if (z === 4) {    // 星読みの羅針盤
+      item = new THREE.Group();
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.26, 0.05, 20), gm); disc.rotation.x = Math.PI / 2; item.add(disc);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.04, 6, 24), gm); item.add(ring);
+      const nd = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.4, 4), new THREE.MeshBasicMaterial({ color: 0xff6a6a })); nd.position.z = 0.05; item.add(nd);
+    } else item = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), gm);   // 風の守り石
+    world.scene.add(item);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: (() => { const k = document.createElement('canvas'); k.width = k.height = 64; const x = k.getContext('2d'); const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(k); })(), color: new THREE.Color(L.gemGlow), transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    glow.scale.set(1.6, 1.6, 1); world.scene.add(glow);
+    const light = new THREE.PointLight(L.gem, L.night ? 2.2 : 1.2, 6, 1.6); world.scene.add(light);
+    const mk = (color) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 9; sp.layers.set(W3.CRISP); return sp; };
+    const barBg = mk(0x120a10), bar = mk(0xffd36a);
+    const icon = W3.iconSprite('✋', '#ffd36a', 0.5);
+    for (const x of [barBg, bar, icon]) { world.scene.add(x); x.visible = false; }
+    return {
+      o,
+      update(dt, tt, az) {
+        const d = ex.defense;
+        let px = p0.x, py = 1.15, pz = p0.z, s = 1;
+        if (o.taken) {
+          const c = d && ex.heroes.find(h => h.id === d.carrier && h.alive);
+          if (c) { const q = toWorld(c.x, c.y, ex.map); px = q.x; pz = q.z; py = heightAt(c.x, c.y) + 2.15; s = 0.6; }
+          else { item.visible = glow.visible = false; light.visible = false; }
+        }
+        item.position.set(px, py + Math.sin(tt * 2.2) * 0.08, pz); item.rotation.y = tt * 1.4; item.scale.setScalar(s);
+        glow.position.set(px, py, pz); glow.scale.setScalar(1.6 * s * (1 + Math.sin(tt * 3) * 0.08)); glow.scale.z = 1;
+        light.position.set(px, py + 0.3, pz);
+        const show = d && d.take > 0 && !o.taken;
+        barBg.visible = bar.visible = icon.visible = !!show;
+        if (show) {
+          const k = Math.min(1, d.take / d.need), bw = 1.4, hy = 2.2;
+          const off = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)).multiplyScalar(-bw / 2);
+          barBg.position.set(p0.x + off.x, hy, p0.z + off.z); barBg.scale.set(bw, 0.14, 1);
+          bar.position.copy(barBg.position); bar.scale.set(Math.max(0.001, bw * k), 0.09, 1);
+          icon.position.set(p0.x, hy + 0.42, p0.z);
+        }
+      },
+    };
   }
   const LORD_LOOK = { skin: '#ecc9ae', hair: '#9a9aa2', style: 'short', eye: '#2a2a2a', top: 'coat', c1: '#7a2434', c2: '#d4a640', pants: '#3a2a2a', boots: '#2a1e16', weapon: '', gear: ['cape'], cape: '#4a1424', build: 'slim', h: 1 };
   /** 城主（人の姿・頭の上に体力のバー。叩かれると赤く光る） */
@@ -796,6 +1071,8 @@
     const [w, h] = unitSize(u);
     const mesh = W3.makeBillboard(unitCanvas(u, 'idle0'), w, h);
     mesh.userData.uid = u.id;
+    // 第57版: はじめから魔物のいる場所に置く（湧いた魔物の渦のエフェクトが、地図のまん中に出ていた）
+    if (ex && ex.map) { const p0 = toWorld(u.x, u.y, ex.map); mesh.position.set(p0.x, heightAt(u.x, u.y), p0.z); }
     if (stageTheme && stageTheme.rimColor) {
       const halo = new THREE.Mesh(mesh.geometry, new THREE.ShaderMaterial({
         uniforms: { map: { value: mesh.material.map }, color: { value: new THREE.Color(stageTheme.rimColor) }, opacity: { value: selfLit ? 0.55 : 0.35 } },
@@ -812,6 +1089,8 @@
     barBg.center.set(0, 0.5); bar.center.set(0, 0.5);
     barBg.renderOrder = bar.renderOrder = 9;
     barBg.layers.set(W3.CRISP); bar.layers.set(W3.CRISP);
+    barBg.visible = bar.visible = false;               // 第57版: 体力のバーは、場所を決めてから出す（地図のまん中にオレンジの四角が残っていた）
+    shadow.position.copy(mesh.position);
     world.scene.add(mesh); world.scene.add(shadow); world.scene.add(barBg); world.scene.add(bar);
     const rec = { u, mesh, shadow, bar, barBg, w, h, hitT: 0, atkT: 0, icon: null, iconKey: '', downT: 0 };
     units[u.id] = rec;
@@ -1028,7 +1307,7 @@
     return { dir, flip: rec.flipD };
   }
   /** 第48版: 魔物の動きの絵（Gemini の絵にあるものだけ）。技・逃げる・突進・威嚇・飛びかかる・勝ち誇る・見回す */
-  function enemyGesture(id, pose, t) { const r = units[id]; if (r && r.u.side === 'enemy' && r.u.alive && hasPose(r.u, pose)) r.gesture = { pose, t }; }
+  function enemyGesture(id, pose, t) { const r = units[id]; if (r && r.u.side === 'enemy' && r.u.alive && hasPose(r.u, pose)) r.gesture = { pose, t, t0: t }; }
   function enemyPose(u, rec, pose, dt) {
     if (rec.hitT > 0.1) return pose;
     if (!rec.aggro && u.target) { rec.aggro = true; if (!rec.gesture) enemyGesture(u.id, 'howl', 1.0); }         // 英雄を見つけた最初に威嚇
@@ -1067,6 +1346,26 @@
     if (/^walk/.test(pose)) return 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8);
     if (/^atk/.test(pose)) return 'idle_0';
     return 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
+  }
+  /** 第57版: 動きが 4 コマずつの魔物（Gemini の絵の新しい並び）。待機・歩く・攻撃・技・向きの歩き・特別な動き・崩れ落ちる */
+  function enemyFrames(u, rec, pose) {
+    if (!hasPose(u, 'walk_0')) return pose;
+    const ph = ((u.uid || 0) * 0.37) % 1;
+    if (!u.alive) { if (rec.deadT == null) rec.deadT = t; return t - rec.deadT < 0.4 && hasPose(u, 'fall_0') ? 'fall_0' : 'fallen'; }
+    let m = /^(f|b|bd)?walk[0-9]$/.exec(pose);
+    if (m) { const k = (m[1] || '') + 'walk_'; return hasPose(u, k + '0') ? k + (Math.floor(t * 8 + ph * 4) % 4) : pose; }
+    if (/^idle[0-9]$/.test(pose)) {
+      if (u.action === 'attack' && u.atkT > 0 && u.atkT < 0.44 && hasPose(u, 'atk_0')) return u.atkT > 0.26 ? 'atk_0' : 'atk_1';   // 当たる前に構えてためる
+      return hasPose(u, 'idle_0') ? 'idle_' + (Math.floor(t * 3.2 + ph * 4) % 4) : pose;
+    }
+    if (/^atk[01]$/.test(pose) && hasPose(u, 'atk_2')) return rec.atkT > 0.22 ? 'atk_2' : 'atk_3';                              // 当たる瞬間 → 振り抜いたあと
+    if (pose === 'cast' && hasPose(u, 'cast_0')) { const e = 0.6 - rec.castT; return 'cast_' + (e < 0.1 ? 0 : e < 0.28 ? 1 : e < 0.45 ? 2 : 3); }
+    if (/^(taunt|flee|leap|rush|howl)$/.test(pose) && hasPose(u, pose + '_0')) {
+      if (pose === 'flee' || pose === 'rush') return pose + '_' + (Math.floor(t * 8 + ph * 4) % 2);
+      const g = rec.gesture, done = g && g.t0 ? 1 - g.t / g.t0 : 1;                                                        // 前半は始まりのコマ、後半は大きな動き
+      return pose + (done < 0.35 ? '_0' : '_1');
+    }
+    return pose;
   }
   function hasPose(u, pose) {
     if (u.side === 'hero') return S.isArt(u.heroId) && S.artPoses(u.heroId).indexOf(pose) >= 0;
@@ -1117,6 +1416,7 @@
         const np = dv.dir ? (/^walk/.test(pose) ? dv.dir + pose : dv.dir + 'idle') : pose;
         if (!dv.dir || hasPose(u, np)) { pose = np; flip = dv.flip; }
       }
+      if (isArtEnemy(u)) pose = enemyFrames(u, rec, pose);
       // 第51版: なめらかな動きのある英雄は、待機・歩き・攻撃を 8 コマで（第53版: 武器の種類ごと・向きの絵も）
       if (u.side === 'hero' && u.alive && S.hasAnim && (S.hasAnim(u.heroId) || (S.hasDirAnim && S.hasDirAnim(u.heroId))) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
       rec.pose = pose; rec.flipNow = flip;
@@ -1151,7 +1451,7 @@
       rec.shadow.position.set(p.x, y + 0.02, p.z);
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
-      const show = u.alive && visible && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief);
+      const show = !!(u.alive && visible && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;
@@ -1287,7 +1587,8 @@
   const QUALITY_NAME = { low: '低', mid: '中', high: '高' };
   let quality = (() => { try { const q = root.localStorage.getItem(QUALITY_KEY); return QUALITY[q] ? q : 'mid'; } catch (e) { return 'mid'; } })();
   let running = false;
-  const homeDist = () => 17;          // 第45版: 少し引いて上から見下ろす（14 → 17・角度 0.8 → 0.68）
+  const isTown = () => !!(ex && ex.castle && ex.castle.town);
+  const homeDist = () => (isTown() ? 27 : 17);          // 第45版: 少し引いて上から見下ろす（14 → 17・角度 0.8 → 0.68）。第57版: 町は全体が見えるよう、もっと引く
   function makeWorld() {
     world = W3.createWorld(container, Object.assign({ dist: 17, az: Math.PI / 4, pol: 0.68, fov: 30, minDist: 7, maxDist: 30, shadowSize: 16, shadowFollow: true,
       pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.3, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
@@ -1346,6 +1647,7 @@
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
       world.cam.target.copy(center());
       world.cam.follow = () => center();
+      world.cam.maxDist = isTown() ? 44 : 30;   // 第57版: 町は町ぜんたいが見えるまで引ける
       world.setDist(homeDist()); world.cam.home.dist = homeDist();
       world.cam.bounds = Math.max(30, Math.max(ex.map.w, ex.map.h) * 0.72);
       onEvent.saidEnemy = false;

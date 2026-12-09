@@ -349,6 +349,11 @@
       out.heroes[best].arts.smith = 0;
     }
     out.proposals = Array.isArray(s.proposals) ? s.proposals.filter(p => p && out.heroes[p.heroId] && D.PROPOSALS[p.kind]).slice(0, 5) : [];
+    // 第57版: 第54版より前の「薬づくり」の提案（止血薬・鎮静薬・回復薬）が残っていると、英雄の「くわしく」が開けなかった → 今の薬に直す
+    for (const p of out.proposals) {
+      if (!p.data || typeof p.data !== 'object') p.data = {};
+      if (p.kind === 'potion' && !D.POTIONS[p.data.potion]) p.data.potion = p.data.potion === 'heal' ? 'mid' : 'lesser';
+    }
     out.worldSaved = !!s.worldSaved || out.cleared >= D.FLOORS.length;
     // 第5版: 一度だけの英雄・仲・喧嘩・待機室の時間
     const names = new Set(Array.isArray(s.usedNames) ? s.usedNames.filter(n => typeof n === 'string') : []);
@@ -1113,9 +1118,9 @@
       const p = D.POTIONS[key];
       if (!p || !this.canBrew(key)) return { ok: false, reason: 'alchemy' };
       if (this.potionTotal() >= this.potionCap()) return { ok: false, reason: 'cap' };
-      const price = { gold: p.cost, mana: p.mana || 0 };
+      const price = { mana: p.mana || 0 };   // 第57版: 金貨は使わない
       const l = this.lack(price);
-      if (l) return { ok: false, reason: l, cost: p.cost, price };
+      if (l) return { ok: false, reason: l, price };
       this.pay(price);
       s.potions[key]++;
       this.save();
@@ -1160,19 +1165,18 @@
       const heroId = ids[Math.floor(this.rng() * ids.length)];
       const h = this.owned(heroId);
       const def = D.heroById[heroId];
-      const kinds = ['train', 'feast', 'tactic'];
+      const kinds = ['feast', 'tactic'];   // 第57版: 「特訓」はなくした
       if (!this.inParty(heroId)) kinds.push('join', 'join');
       if (this.buildingLv('alchemy') >= 1 && this.potionTotal() < this.potionCap()) kinds.push('potion');
       const kind = kinds[Math.floor(this.rng() * kinds.length)];
       const p = { id: s.nextUid++, heroId, kind, data: {} };
-      if (kind === 'train') p.data.cost = 100 + h.lv * 20;
       if (kind === 'feast') p.data.food = 60;
       if (kind === 'tactic') {
         const wish = { brave: ['stance', 'attack'], careful: ['stance', 'defend'], caring: ['healLine', 0.7], loyal: ['stance', 'balance'], whimsical: ['target', 'auto'] }[def.pers];
         p.data = this.tacticUnlocked(wish[0]) ? { key: wish[0], value: wish[1] } : { key: 'stance', value: def.pers === 'brave' ? 'attack' : 'defend' };
         if (s.tactics[p.data.key] === p.data.value) p.data = { key: 'stance', value: s.tactics.stance === 'attack' ? 'balance' : 'attack' };
       }
-      if (kind === 'potion') { p.data.potion = 'lesser'; p.data.cost = D.POTIONS.lesser.cost; }
+      if (kind === 'potion') { p.data.potion = 'lesser'; p.data.mana = D.POTIONS.lesser.mana; }
       s.proposals.push(p);
       this.save();
       return p;
@@ -1181,11 +1185,11 @@
     proposalText(p) {
       const n = D.heroById[p.heroId].name;
       let what = D.PROPOSALS[p.kind].name;
-      if (p.kind === 'tactic') {
+      if (p.kind === 'tactic' && D.TACTICS[p.data.key]) {
         const opt = D.TACTICS[p.data.key].options.find(o => o.value === p.data.value);
         what = p.data.key === 'stance' ? `作戦「${opt ? opt.name : ''}」` : `作戦「${D.TACTICS[p.data.key].label}: ${opt ? opt.name : ''}」`;
       }
-      if (p.kind === 'potion') what = `${D.POTIONS[p.data.potion].name}づくり`;
+      if (p.kind === 'potion') what = `${(D.POTIONS[p.data.potion] || D.POTIONS.lesser).name}づくり`;   // 第57版: 古い薬の名前でも落ちない
       return `${n}が${what}を提案しています`;
     },
     answerProposal(pid, accept) {
@@ -1200,13 +1204,11 @@
         this.save();
         return { ok: true, accepted: false, trust: -2 };
       }
-      const cost = p.data.cost || 0;
-      const price = { gold: cost, food: p.data.food || 0 };
+      const price = { food: p.data.food || 0, mana: p.data.mana || 0 };   // 第57版: 金貨は使わない
       const l = this.lack(price);
-      if (l) return { ok: false, reason: l, cost, price };
+      if (l) return { ok: false, reason: l, price };
       this.pay(price);
       let detail = '';
-      if (p.kind === 'train') { const up = this.gainExp(p.heroId, Math.round(expToNext(h.lv) * 0.6)); detail = up ? `Lv${h.lv} になった` : '経験値を得た'; }
       if (p.kind === 'join') {
         if (!this.inParty(p.heroId)) {
           const empty = s.party.indexOf(null);
@@ -1221,7 +1223,7 @@
       h.trust = clampTrust(h.trust + d);
       s.proposals.splice(s.proposals.findIndex(x => x.id === pid), 1);
       this.save();
-      return { ok: true, accepted: true, trust: d, cost, detail };
+      return { ok: true, accepted: true, trust: d, price, detail };
     },
 
     // ---------- 英雄 ----------
@@ -1307,22 +1309,7 @@
       return h.lv - before;
     },
 
-    trainCost(id) {
-      const h = this.owned(id);
-      if (h.lv >= this.maxLv(id)) return null;
-      return (expToNext(h.lv) - h.exp) * 2;
-    },
-
-    train(id) {
-      const cost = this.trainCost(id);
-      if (cost === null) return { ok: false, reason: 'max' };
-      if (this.state.gold < cost) return { ok: false, reason: 'gold', cost };
-      this.state.gold -= cost;
-      const h = this.owned(id);
-      this.gainExp(id, expToNext(h.lv) - h.exp);
-      this.save();
-      return { ok: true, cost, lv: h.lv };
-    },
+    // 第57版: 金貨で経験値を買う「特訓」はなくした（金貨は建物のレベルアップにだけ使う）
 
     // ---------- ★の昇級 ----------
     /** 昇級できるか（★ごとの上限のレベル・素材。素材がそろえば「試練」に挑める） */

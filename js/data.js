@@ -505,11 +505,11 @@
   // ---------- 提案（英雄がマスターに何かを提案する） ----------
   // 待機所での提案。accept で信頼度が上がり、断ると少し下がる
   const PROPOSALS = {
-    train:  { name: '特訓',             trust: 5, desc: '金貨を払って特訓し、経験値を得る' },
+    // 第57版: 「特訓」はなくした（金貨は建物のレベルアップにだけ使う）
     join:   { name: '次の戦いへの参加', trust: 6, desc: '編成に入る（いっぱいなら一番弱い英雄と交代）' },
     tactic: { name: '作戦の変更',       trust: 4, desc: '作戦をこの英雄の考えに変える' },
     feast:  { name: '宴会',             trust: 3, desc: '食料を使い、待機室の全員の信頼度が上がる' },
-    potion: { name: '薬の補充',         trust: 3, desc: '金貨を払い、初級ポーションを1つ作る', need: 'alchemy' },
+    potion: { name: '薬の補充',         trust: 3, desc: '魔力を使い、初級ポーションを1つ作る', need: 'alchemy' },
   };
   // 戦闘中の提案
   const BATTLE_PROPOSALS = {
@@ -692,12 +692,13 @@
   //   need = 素材ごとに要るもの（その素材の鉱石＋α）。mats = 魔物の素材をいくつ使うか。smith = 要る鍛冶の級（-1 = 覚えかけでよい・0 下級・1 中級・2 上級・3 極）
   const FORGE_NEED = [
     { need: { wood: 20 },                                       mats: 0, smith: -1 },
-    { need: { gold: 100, wood: 10, ore: 25 },                   mats: 1, smith: -1 },
-    { need: { gold: 300, wood: 15, steel: 3 },                  mats: 2, smith: 0 },
-    { need: { gold: 800, wood: 20, silver: 40 },                mats: 2, smith: 1 },
-    { need: { gold: 1800, wood: 30, mithril: 50, mana: 30 },    mats: 3, smith: 2 },
-    { need: { gold: 4000, wood: 40, starIron: 60, mana: 80 },   mats: 3, smith: 2 },
-    { need: { gold: 8000, wood: 50, orichalcum: 3, mana: 120 }, mats: 4, smith: 3 },
+    // 第57版: 金貨は建物のレベルアップにだけ使う → 鍛冶は素材だけ
+    { need: { wood: 10, ore: 25 },                   mats: 1, smith: -1 },
+    { need: { wood: 15, steel: 3 },                  mats: 2, smith: 0 },
+    { need: { wood: 20, silver: 40 },                mats: 2, smith: 1 },
+    { need: { wood: 30, mithril: 50, mana: 30 },    mats: 3, smith: 2 },
+    { need: { wood: 40, starIron: 60, mana: 80 },   mats: 3, smith: 2 },
+    { need: { wood: 50, orichalcum: 3, mana: 120 }, mats: 4, smith: 3 },
   ];
   // 防具の種類ごとの、鉱石の量の倍率と、魔物の素材の追加（革鎧とローブは鉱石が少なく、素材を多く使う）
   const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
@@ -773,9 +774,10 @@
   // ---------- 薬（錬金場で作る。戦闘中、英雄が自分で使う） ----------
   const POTIONS = {
     // 第54版: ポーションは初級・中級・上級の 3 つ（どれも HP を回復）。慎重な英雄は早め、勇敢な英雄は粘ってから飲む。仲間思いの英雄は倒れそうな仲間に渡す
-    lesser: { name: '初級ポーション', icon: '🧪', heal: 0.25, cost: 60,  mana: 3,  lv: 1, desc: 'HP を 25% 回復' },
-    mid:    { name: '中級ポーション', icon: '⚗️', heal: 0.45, cost: 150, mana: 8,  lv: 3, desc: 'HP を 45% 回復' },
-    high:   { name: '上級ポーション', icon: '🍷', heal: 0.7,  cost: 400, mana: 20, lv: 5, desc: 'HP を 70% 回復' },
+    // 第57版: 金貨は使わない（魔力だけ）
+    lesser: { name: '初級ポーション', icon: '🧪', heal: 0.25, mana: 5,  lv: 1, desc: 'HP を 25% 回復' },
+    mid:    { name: '中級ポーション', icon: '⚗️', heal: 0.45, mana: 12, lv: 3, desc: 'HP を 45% 回復' },
+    high:   { name: '上級ポーション', icon: '🍷', heal: 0.7,  mana: 30, lv: 5, desc: 'HP を 70% 回復' },
   };
 
   // ---------- 第5版: 才能・訓練・仲・時間 ----------
@@ -938,6 +940,7 @@
     const m = MISSIONS[kind];
     if (!m) return '';
     const n = Object.assign({}, MISSION_NAMES, names || {});
+    if (kind === 'defend' && n.town) return `${n.ward}の中へ転送される。南の門から魔物の群れが押し寄せる。英雄が全滅する前に、町の奥の${n.treasure || '宝'}を持ち出せ`;   // 第57版: 町の防衛
     if (kind === 'defend' && n.castle) return `${n.ward}の中へ転送される。南の門から押し寄せる魔物の群れから、${n.lord || '城主'}を守りぬけ（75秒）`;   // 第50版: 城の防衛
     return m.desc.replace(/\{(item|who|what|name|ward)\}/g, (_, k) => n[k]);
   }

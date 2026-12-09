@@ -265,7 +265,7 @@
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = armoryHTML();
     else if (key === 'alchemy' && lv) body = `<h3>ポーションを作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
-      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ gold: p.cost, mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ gold: p.cost, mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
+      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${p.icon}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + priceText({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
     else if (key === 'storage') body = storageHTML();
     openModal(`
       <h2 id="modal-title">${key === 'strategy' ? '🌀 時空の隙間' : def.icon + ' ' + esc(def.name)} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
@@ -449,8 +449,8 @@
 
   function plazaHTML() {
     const s = S();
-    const pp = (p) => ({ gold: p.data.cost || 0, food: p.data.food || 0 });
-    const props = s.proposals.map(p => `<li>${faceHTML(p.heroId)}<span class="pt">${esc(Game.proposalText(p))}${p.data.cost || p.data.food ? ` <small>${Game.costText(pp(p))}</small>` : ''}</span>
+    const pp = (p) => ({ food: p.data.food || 0, mana: p.data.mana || 0 });   // 第57版: 金貨は使わない
+    const props = s.proposals.map(p => `<li>${faceHTML(p.heroId)}<span class="pt">${esc(Game.proposalText(p))}${p.data.mana || p.data.food ? ` <small>${Game.costText(pp(p))}</small>` : ''}</span>
       <button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${p.id}" ${Game.lack(pp(p)) ? 'disabled' : ''}>受ける</button>
       <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${p.id}">断る</button></li>`).join('');
     const quarrels = s.quarrels.map(q => `<li><button type="button" class="btn btn-small" data-action="quarrel" data-qid="${q.id}">${esc(nameOf(q.a))}と${esc(nameOf(q.b))}の喧嘩を仲裁する</button></li>`).join('');
@@ -840,13 +840,21 @@
     return land ? `${esc(land.name)}${Game.landFreed(h.land) ? ' ✦' : ''}` : '？';
   }
   /** 第39版: 保有スキルの一覧（術は Lv、技はランクと Lv。Lv10 からは進化までの目盛り） */
+  /** 第57版: 術の説明（どの武器で伸びて、何に効くか） */
+  function artDesc(art) {
+    if (art === 'smith') return '武器と防具を作る腕。鍛冶場で作るほど伸び、上がるほど質のよい装備ができる（戦いでは使わない）';
+    const ws = Object.keys(D.WEAPON_ART).filter(w => D.WEAPON_ART[w] === art && D.WEAPONS[w]).map(w => D.WEAPONS[w].name);
+    if (art === 'fist') return '素手・' + ws.join('・') + 'で戦うと伸びる（近くで戦う英雄も少しずつ伸びる）。上がるほど攻撃が強くなる';
+    return (ws.length ? ws.join('・') + 'で' : '') + '戦うと伸びる。上がるほど攻撃が強くなる';
+  }
   function skillListHTML(id) {
+    const desc = (t) => t ? `<small class="sk-desc">${esc(t)}</small>` : '';
     const bar = (p, cls) => `<i class="sk-bar ${cls || ''}"><b style="width:${Math.round(p * 100)}%"></b></i>`;
     const gift = (art) => Game.skillGifted(id, art) ? '<em class="sk-gift" title="この術に使う能力の才能が S。スキルが速く伸びる">才能 S</em>' : '';   // 第52版
     const arts = Game.arts(id).map(a => a.rank < 0
-      ? `<li class="sk art learning"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${bar(a.exp / a.next)}</li>`
-      : `<li class="sk art"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
-    const techs = Game.techs(id).map(t => `<li class="sk tech" title="${esc(t.desc)}"><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
+      ? `<li class="sk art learning"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
+      : `<li class="sk art"><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
+    const techs = Game.techs(id).map(t => `<li class="sk tech" title="${esc(t.desc)}"><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc + (t.art && D.ARTS[t.art] ? `（${D.ARTS[t.art].name}の武器を持つと使える）` : ""))}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
     return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない（戦いの中で閃く）</li>'}</ul>`;
   }
   /** 第39版: 英雄をタップしたときの画面（イラスト・レベル・能力値・保有スキルだけ。ほかは「くわしく」） */
@@ -881,7 +889,6 @@
     const st = Game.stats(id);
     const maxLv = Game.maxLv(id);
     const atMax = o.lv >= maxLv;
-    const cost = Game.trainCost(id);
     const inP = Game.inParty(id);
     const full = !inP && !S().party.includes(null);
     const c = D.CLASSES[h.cls];
@@ -904,8 +911,8 @@
         </div>
       </div>
       ${note ? `<p class="note">${note}</p>` : ''}
-      ${prop ? `<div class="prop-inline">${esc(Game.proposalText(prop))}${prop.data.cost || prop.data.food ? ` <small>${Game.costText({ gold: prop.data.cost, food: prop.data.food })}</small>` : ''}
-        <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ gold: prop.data.cost || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
+      ${prop ? `<div class="prop-inline">${esc(Game.proposalText(prop))}${prop.data.mana || prop.data.food ? ` <small>${Game.costText({ mana: prop.data.mana, food: prop.data.food })}</small>` : ''}
+        <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ mana: prop.data.mana || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
       <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).filter(a => a.rank >= 0).map(a => `<span class="chip-s art">${esc(a.name)} Lv${a.lv}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">✦${esc(t.name)} ${t.rank}${t.lv}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
@@ -914,8 +921,7 @@
       ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
       <details class="mem"><summary>記憶 ${Game.memoryCount(id)}/4・故郷 ${landHTML(id)}</summary>
         <ol>${h.memories.map((m, i) => i < Game.memoryCount(id) ? `<li>${esc(m)}</li>` : `<li class="locked">★${i + 2}</li>`).join('')}</ol></details>
-      <div class="modal-actions four">
-        <button type="button" class="btn" data-action="train" data-id="${id}" ${atMax || S().gold < cost ? 'disabled' : ''}>特訓<small>${atMax ? '最大' : '🪙' + num(cost)}</small></button>
+      <div class="modal-actions">
         ${o.star >= D.MAX_STAR ? awakenBtn(id) : `<button type="button" class="btn ${pi.can ? 'btn-gold' : ''}" data-action="promote" data-id="${id}" ${pi.can || pi.reason === 'materials' ? '' : 'disabled'}>昇級<small>${pi.reason === 'level' ? 'Lv' + pi.needLv : pi.reason === 'materials' ? '素材が足りない' : pi.reason === 'injured' ? 'けが' : '試練へ'}</small></button>`}
         <button type="button" class="btn" data-action="toggle-party" data-id="${id}" data-from="detail" ${full ? 'disabled' : ''}>${inP ? '外す' : '編成'}<small>${inP ? '編成中' : full ? '満員' : ''}</small></button>
         <button type="button" class="btn" data-action="farewell" data-id="${id}">送り出す<small>✦${Game.farewellShards(id)}</small></button>
@@ -1228,6 +1234,10 @@
       let text = m.revealed ? `${md.name}: ${D.missionDesc(m.kind, m.names)}` : `任務: ？？？（手掛かり ${m.clues}/${x.clueNeed || D.CLUE_NEED}）`;
       if (m.revealed && (m.kind === 'rescue' || m.kind === 'purify')) text += `（${m.progress}/${x.spots.length}）`;
       if (m.revealed && m.kind === 'defend' && x.defense && x.defense.started && !x.defense.done) text = `🛡 「${x.defense.o.name}」を守れ あと${Math.max(0, Math.ceil(x.defense.left))}秒・${x.fort && x.fort.castle ? '体力' : x.fort ? '砦' : '耐久'} ${Math.max(0, Math.ceil(x.defense.o.hp))}/${x.defense.o.maxHp}${x.fort && x.fort.castle ? `・門 ${x.fort.sides[0].broken ? '破られた' : Math.ceil(x.fort.sides[0].hp) + '/' + x.fort.sides[0].maxHp}` : x.fort ? `・城壁 ${x.fort.sides.filter(sd => !sd.broken).length}/4` : ''}`;   // 第50版: 城は城主の体力と門の耐久   // 第50版: 城壁の残り
+      if (m.revealed && m.kind === 'defend' && x.defense && x.defense.town && x.defense.started && !x.defense.done) {   // 第57版: 町の防衛は、宝を手に取る進み具合と門の耐久
+        const d = x.defense, g = x.fort.sides[0];
+        text = `🏛 町の奥の「${d.o.name}」を持ち出せ・手に取る ${Math.floor(d.take)}/${d.need}秒・門 ${g.broken ? '破られた' : Math.ceil(g.hp) + '/' + g.maxHp}`;
+      }
       if (m.revealed && m.kind === 'hunt') text += `（${m.progress}/${x.camps.length}）`;
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
@@ -1674,7 +1684,6 @@
       }
       case 'equip-set': Game.equip(id, Number(el.dataset.uid)); refreshHome(); heroDetail(id); break;
       case 'unequip': Game.unequip(id, el.dataset.kind); refreshHome(); heroDetail(id); break;
-      case 'train': { const r = Game.train(id); if (r.ok) toast(`${nameOf(id)} Lv${r.lv}`); else if (r.reason === 'gold') toast('金貨が足りません'); renderWallet(); heroDetail(id); break; }
       case 'promote': trialModal(id); break;
       case 'awaken': awakenModal(id); break;
       case 'awaken-word': {
