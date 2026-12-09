@@ -111,7 +111,7 @@
     const cap = Game.resCap();
     const prodRate = Game.productionPerHour();
     const bi = $('#base-info');
-    if (bi) bi.innerHTML = `<span title="英雄の数 / 宿舎で暮らせる数">⚔ 英雄 <b>${Object.keys(S().heroes).length}</b>/${D.DORM_CAP[Game.buildingLv('dorm')]}</span><span title="物資をためておける量（倉庫のレベルで増える）">📦 上限 ${num(cap)}</span>`;
+    if (bi) bi.innerHTML = `<span title="英雄の数 / 宿舎で暮らせる数">⚔ 英雄 <b>${Object.keys(S().heroes).length}</b>/${D.DORM_CAP[Game.buildingLv('dorm')]}</span><span title="物資をためておける量（倉庫のレベルで増える）">📦 上限 ${num(cap)}</span><span id="bi-clock" class="bi-clock" title="待機室の時刻（現実の 1 分でゲームの 1 時間進む。夜は英雄が宿舎で寝る）">${Room.clockText ? Room.clockText() : ''}</span>`;
     $('#res-bar').innerHTML = D.RES_KEYS.map(k => {
       const v = resNum(k);
       const rate = Math.round(prodRate[k] || 0);

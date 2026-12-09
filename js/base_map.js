@@ -52,9 +52,126 @@
   let hourOverride = null;
 
   // ---------- 時間 ----------
-  function clockHour() { if (hourOverride != null) return hourOverride; const d = new Date(); return d.getHours() + d.getMinutes() / 60; }
-  function routine() { const h = clockHour(); if (h >= 23 || h < 6) return 'sleep'; if ((h >= 7 && h < 7.67) || (h >= 12 && h < 12.67) || (h >= 19 && h < 19.67)) return 'meal'; return null; }
+  // 第60版: 待機室はゲームの中の時間で動く。現実の 1 分 = ゲームの 1 時間（1 日 = 24 分）。現実の時刻から計算するので、開き直しても続きから
+  const GAME_HOUR_MS = 60 * 1000;
+  function clockHour() { if (hourOverride != null) return hourOverride; return (Date.now() / GAME_HOUR_MS) % 24; }
+  // 英雄ごとに少しずつずらす（0〜1。id から決まる）
+  function heroJitter(id) { let x = 0; for (const c of String(id)) x = (x * 31 + c.charCodeAt(0)) >>> 0; return (x % 1000) / 1000; }
+  // 夜は寝る（寝る時刻は 20時半〜21時半、起きる時刻は 5時〜6時。英雄ごとに違う）。食事は 7・12・18時半から 1 時間
+  function routine(h) {
+    const hr = clockHour(), j = h ? heroJitter(h.id) : 0.5;
+    if (hr >= 20.5 + j || hr < 5 + j) return 'sleep';
+    if ((hr >= 7 && hr < 8) || (hr >= 12 && hr < 13) || (hr >= 18.5 && hr < 19.5)) return 'meal';
+    return null;
+  }
   function nightLevel() { const h = clockHour(); if (h >= 20 || h < 4.5) return 1; if (h >= 18) return (h - 18) / 2; if (h < 6.5) return 1 - (h - 4.5) / 2; return 0; }
+  // 第60版: 時間帯（朝・昼・夕方・夜）。時刻ごとの空の色・景色にかける色（乗算）・灯りの強さ・星の見え方を決めて、そのあいだは混ぜる
+  //  [時, 空の上, 空の下, 景色にかぶせる色, その濃さ 0〜1, 灯り 0〜1, 星 0〜1]
+  const SKY_KEYS = [
+    [0, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
+    [4.5, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
+    [5.5, '#2c3570', '#e0907a', '#2a2058', 0.45, 0.7, 0.4],
+    [6.5, '#7fb0e6', '#f6c4a0', '#e0806a', 0.2, 0.2, 0],
+    [7.5, '#6aaae8', '#f6e2cc', '#ffc8a0', 0.08, 0, 0],
+    [8.5, '#5fa8e8', '#eef6fc', '#ffffff', 0, 0, 0],
+    [16, '#5fa8e8', '#eef6fc', '#ffffff', 0, 0, 0],
+    [17, '#7a98d4', '#f8c88e', '#f09a40', 0.14, 0.05, 0],
+    [18, '#5a5a9c', '#f08a50', '#c0482a', 0.3, 0.35, 0.05],
+    [18.8, '#2e2c68', '#a04e60', '#24164e', 0.5, 0.75, 0.4],
+    [19.6, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
+    [24, '#060a1c', '#1b2550', '#050a2c', 0.64, 1, 1],
+  ];
+  const hex2 = (c) => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+  const mixC = (a, b, f) => { const x = hex2(a), y = hex2(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * f).toString(16).padStart(2, '0')).join(''); };
+  function skyAt(h) {
+    h = ((h % 24) + 24) % 24;
+    let i = 0; while (i < SKY_KEYS.length - 2 && SKY_KEYS[i + 1][0] <= h) i++;
+    const a = SKY_KEYS[i], b = SKY_KEYS[i + 1], f = b[0] > a[0] ? Math.min(1, (h - a[0]) / (b[0] - a[0])) : 0;
+    const L = (j) => a[j] + (b[j] - a[j]) * f;
+    return { top: mixC(a[1], b[1], f), bottom: mixC(a[2], b[2], f), tint: mixC(a[3], b[3], f), dark: L(4), lights: L(5), stars: L(6) };
+  }
+  function phaseOf(h) { return h >= 5 && h < 10 ? { key: 'morning', name: '朝', icon: '🌅' } : h >= 10 && h < 16.5 ? { key: 'day', name: '昼', icon: '☀️' } : h >= 16.5 && h < 19 ? { key: 'evening', name: '夕方', icon: '🌇' } : { key: 'night', name: '夜', icon: '🌙' }; }
+  function clockText() { const h = clockHour(), p = phaseOf(h), m = Math.floor(((h % 1) + 1) % 1 * 60 + 1e-6); return p.icon + ' ' + p.name + ' ' + Math.floor(h) + ':' + String(m).padStart(2, '0'); }
+  // 夜の灯り（マップの座標・半径・色）。建っている施設の窓・見張り塔のかがり火・広場の噴水・時空の隙間
+  const LIGHT_COL = { warm: '#ffc463', cyan: '#7fe8ff', violet: '#c48cff', forge: '#ff8a3c' };
+  const FAC_LIGHT = { gate: 'cyan', armory: 'forge', alchemy: 'violet', mine: 'forge' };
+  function lightList() {
+    const out = [];
+    for (const key of Object.keys(PLOTS)) {
+      const lv = levels[key] || 0;
+      if (!lv || !FAC[key]) continue;
+      const p = PLOTS[key], F = foot(key, lv), w = FAC[key][lv - 1][0];
+      out.push({ x: p.x, y: p.y - F.dy * 0.45, r: Math.max(150, w * 0.85), c: FAC_LIGHT[key] || 'warm' });
+    }
+    for (const [x, y] of TOWERS) out.push({ x, y: y - 70, r: 120, c: 'warm' });
+    out.push({ x: PLAZA.x, y: PLAZA.y - 20, r: 230, c: 'warm' });
+    out.push({ x: AREAS.rift[0], y: AREAS.rift[1], r: 230, c: 'violet' });
+    for (const b of BENCHES) out.push({ x: b.x, y: b.y - 30, r: 90, c: 'warm' });
+    return out;
+  }
+  // 暗さと灯りを 1 枚の絵（半分の大きさ）に描いて、景色の上に重ねる。島の外（空）は塗らない。
+  //  第60版の試し: SVG のマスクと乗算は、夜に 1 コマの時間が昼の 1.5 倍になったので、時刻か施設が変わったときだけ描き直す 1 枚の絵にした
+  const NS_K = 0.5;
+  let islandImg = null, bakeSig = '', bakeUrl = null, baking = false;
+  function bakeNight(s) {
+    const sig = Object.keys(PLOTS).map(k => levels[k] || 0).join(',') + '|' + s.tint + '|' + s.dark.toFixed(2) + '|' + s.lights.toFixed(2);
+    if (sig === bakeSig || baking) return;
+    if (!islandImg) { islandImg = new Image(); islandImg.src = IMG + 'island.webp'; }
+    if (!islandImg.complete || !islandImg.naturalWidth) { islandImg.onload = () => { bakeSig = ''; applyTime(); }; return; }
+    bakeSig = sig;
+    const cw = Math.round(W * NS_K), ch = Math.round(H * NS_K);
+    const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+    const g = cv.getContext('2d');
+    const [tr, tg, tb] = hex2(s.tint);
+    g.fillStyle = `rgba(${tr},${tg},${tb},${s.dark.toFixed(3)})`;
+    g.fillRect(0, 0, cw, ch);
+    const ls = s.lights > 0.02 ? lightList() : [];
+    // 灯りのまわりは暗さを抜く
+    g.globalCompositeOperation = 'destination-out';
+    for (const l of ls) {
+      const x = l.x * NS_K, y = l.y * NS_K, r = l.r * NS_K;
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(0,0,0,${(0.85 * s.lights).toFixed(3)})`); gr.addColorStop(0.5, `rgba(0,0,0,${(0.4 * s.lights).toFixed(3)})`); gr.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    // 灯りの色を足す
+    g.globalCompositeOperation = 'lighter';
+    for (const l of ls) {
+      const x = l.x * NS_K, y = l.y * NS_K, r = l.r * NS_K * 0.8, [cr, cg, cb] = hex2(LIGHT_COL[l.c]);
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, `rgba(${cr},${cg},${cb},${(0.32 * s.lights).toFixed(3)})`); gr.addColorStop(0.45, `rgba(${cr},${cg},${cb},${(0.13 * s.lights).toFixed(3)})`); gr.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    // 島の形で切り抜く（空には星が見える）
+    g.globalCompositeOperation = 'destination-in';
+    g.drawImage(islandImg, 0, 0, cw, ch);
+    baking = true;
+    cv.toBlob((blob) => {
+      baking = false;
+      if (!blob || !layers.night) return;
+      const url = URL.createObjectURL(blob);
+      layers.night.setAttribute('href', url);
+      if (bakeUrl) URL.revokeObjectURL(bakeUrl);
+      bakeUrl = url;
+      layers.night.dataset.sig = sig;
+    }, 'image/png');
+  }
+  let lastSky = null;
+  function applyTime() {
+    if (!container || !layers.night) return;
+    const s = skyAt(clockHour());
+    container.style.setProperty('--sky-top', s.top);
+    container.style.setProperty('--sky-bottom', s.bottom);
+    container.style.setProperty('--stars', s.stars.toFixed(2));
+    const dark = s.dark > 0.01;
+    layers.night.style.display = dark ? '' : 'none';
+    if (dark) bakeNight(skyAt(Math.round(clockHour() * 10) / 10));
+    container.classList.toggle('bm-is-night', nightLevel() > 0.5);
+    container.dataset.phase = phaseOf(clockHour()).key;
+    const ck = document.getElementById('bi-clock');
+    if (ck) ck.textContent = clockText();
+    lastSky = s;
+  }
 
   // ---------- 視点（viewBox） ----------
   const cam = { x: 1450, y: H / 2, z: 1, zGoal: 1 };
@@ -182,10 +299,13 @@
     html += '<g class="bm-areas">' + Object.entries(AREAS).map(([k, [x, y, rx, ry]]) => `<ellipse class="bm-area" data-key="${k}" cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="transparent"><title>${k === 'rift' ? '時空の隙間' : k === 'plaza' ? '広場' : (D.BUILDINGS[k] || {}).name || ''}</title></ellipse>`).join('')
       + TOWERS.map(([x, y]) => `<ellipse class="bm-area" data-key="fort" cx="${x}" cy="${y}" rx="48" ry="80" fill="transparent"><title>城壁と見張り塔</title></ellipse>`).join('') + '</g>';
     html += '<g class="bm-objs"></g>';
-    html += `<rect class="bm-night" x="-200" y="-200" width="${W + 400}" height="${H + 400}" fill="#0b1640" opacity="0" pointer-events="none"/>`;
+    // 第60版: 時間帯の暗さと灯り（bakeNight が描く 1 枚の絵）
+    html += `<image class="bm-night" x="0" y="0" width="${W}" height="${H}" preserveAspectRatio="none" pointer-events="none" style="display:none"/>`;
     html += '<g class="bm-fx"></g>';
     svg.innerHTML = html;
     layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night') };
+    bakeSig = '';
+    const stars = document.createElement('div'); stars.className = 'bm-sky'; stars.setAttribute('aria-hidden', 'true'); stars.innerHTML = '<i class="bm-stars"></i><i class="bm-moon"></i>'; container.insertBefore(stars, svg);
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
       const p = PLOTS[key];
@@ -270,7 +390,7 @@
     const ids = Object.keys(heroes);
     const me = Math.max(0, ids.indexOf(h.id));
     if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; return { x: (h.x + o.x) / 2 + (h.x < o.x ? -16 : 16), y: (h.y + o.y) / 2, act: 'quarrel', node: nearestNode(o.x, o.y) }; }
-    const r = routine();
+    const r = routine(h);
     const P = PLOTS;
     if (r === 'sleep' && !info.injured) { const d = dormDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act: 'sleep', node: 'DM' }; }   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る（第58版: 絵の扉の前）
     if (info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: 'sit', node: 'DM' };
@@ -383,6 +503,7 @@
       if (levels[key] !== v) { drawPlot(key, v, !first && levels[key] != null && v > levels[key] && previewLv == null); levels[key] = v; }
     }
     levels.plaza = lv.plaza || 1;
+    if (lastSky && lastSky.dark > 0.01) bakeNight(skyAt(Math.round(clockHour() * 10) / 10));
     const fallen = opts.fallenCount() > 0;
     if (fallen !== fallenShown || first) {
       fallenShown = fallen;
@@ -439,7 +560,7 @@
     frame.nightT = (frame.nightT || 0) - dt;
     frame.zT = (frame.zT || 0) - dt;
     if (frame.zT <= 0) { frame.zT = 1; updateZzz(); }
-    if (frame.nightT <= 0) { frame.nightT = 5; const n = nightLevel(); layers.night.setAttribute('opacity', (n * 0.12).toFixed(2)); container.classList.toggle('bm-is-night', n > 0.5); }   // 第32版: 夜も明るく（前は 0.45 で、夜に遊ぶとずっと暗かった）
+    if (frame.nightT <= 0) { frame.nightT = 1; applyTime(); }   // 第60版: 時間帯で空・暗さ・灯りを変える（第32版で弱めた幕は、灯りのまわりを明るく残して夜らしく暗く）
   }
   // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
   function sortObjs() {
@@ -464,6 +585,11 @@
   function stepHero(h, dt) {
     const info = h.info || {};
     if (h.wait > 0) h.wait -= dt;
+    // 第60版: 寝る時刻になったら今の作業を切り上げて宿舎へ、起きる時刻になったら出てくる
+    if (!info.injured && !info.quarrel && h.wait > 4 && !h.route.length) {
+      const sleepy = routine(h) === 'sleep';
+      if (sleepy !== (h.dest === 'sleep')) h.wait = rnd(0.5, 4);
+    }
     if (!h.route.length && h.tx == null && h.wait <= 0) {
       const sp = spotFor(h, info);
       if (sp && h.inState === 'in' && sp.act === h.dest) h.wait = rnd(14, 26);          // 同じ建物にいるなら、中にいたまま
@@ -626,6 +752,11 @@
       return toScreen(q.x, q.y);
     },
     levels() { return Object.assign({}, levels); },
+    /** 第60版: 今の時間帯（表示用の文字・空の色など） */
+    clockText() { return clockText(); },
+    timeInfo() { const h = clockHour(); return Object.assign({ hour: h, phase: phaseOf(h).key, gameHourMs: GAME_HOUR_MS }, skyAt(h)); },
+    /** 第60版: その英雄が今寝る時間か（テスト用） */
+    sleepTime(id) { return routine({ id }) === 'sleep'; },
     PLOTS, N, EDGES, AREAS,
   };
   root.Room = Room;
