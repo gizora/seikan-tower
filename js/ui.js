@@ -550,7 +550,7 @@
         <div class="tower-stack" id="tower-stack">
           <div class="tspire ${s.worldSaved ? 'lit' : ''}" aria-hidden="true"><i></i></div>
           ${rows}
-          <div class="tbase"><span>⛩ 待機室「${esc(s.base.name)}」</span></div>
+          <div class="tbase"><span><i class="tb-isle" aria-hidden="true"></i>待機室「${esc(s.base.name)}」</span></div>
         </div>
       </div>${close}`, { back: () => buildingModal('gate'), focus: '.tf.current, .tf.cleared' });
     const stack = $('#tower-stack');

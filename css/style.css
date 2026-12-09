@@ -228,6 +228,8 @@ body.in-tower .cam-tools:not(.x-cam) { display: none; }   /* 塔の中では待�
 @keyframes nowGlow { 50% { box-shadow: 0 0 0 1px var(--cyan), 0 0 34px rgba(111, 227, 255, .75); } }
 @keyframes stackIn { from { transform: translateY(-40px) scaleX(.85); opacity: 0; filter: brightness(2.5); } 60% { filter: brightness(1.8); } }
 .tbase { width: 100%; flex: none; margin-top: -1px; padding: 10px 8px 12px; text-align: center; font-size: 12px; font-weight: 800; color: var(--cyan); background: linear-gradient(180deg, rgba(40, 60, 90, .9), rgba(10, 16, 30, .9)); border-top: 2px solid var(--cyan); box-shadow: 0 -6px 18px rgba(111, 227, 255, .25); letter-spacing: .1em; }
+.tbase span { display: inline-flex; align-items: center; gap: 8px; }
+.tb-isle { width: 46px; height: 26px; flex: none; background: url(../img/base/island.webp) center / contain no-repeat; filter: drop-shadow(0 0 6px rgba(111, 227, 255, .45)); }   /* 第63版: 待機室の印は、浮かぶ島の土台の絵（前は鳥居の絵文字） */
 .enemy-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .enemy-chip { display: flex; flex-direction: column; align-items: center; gap: 2px; background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); border-radius: 8px; padding: 5px 7px; }
 .enemy-chip img.px.mon { width: 36px; height: 36px; }
