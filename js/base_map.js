@@ -185,7 +185,7 @@
       layers.grade.dataset.sig = sig;
     }, 'image/png');
   }
-  let lastSky = null;
+  let lastSky = null, lastDark = 0;      // 第64版: lastDark はミラのランタンの光に使う
   function applyTime() {
     if (!container || !layers.night) return;
     const s = skyAt(clockHour());
@@ -193,6 +193,7 @@
     container.style.setProperty('--sky-bottom', s.bottom);
     container.style.setProperty('--stars', s.stars.toFixed(2));
     const dark = s.dark > 0.01;
+    lastDark = s.dark;
     layers.night.style.display = dark ? '' : 'none';
     const q = skyAt(Math.round(clockHour() * 10) / 10);
     if (dark) bakeNight(q);
@@ -300,6 +301,7 @@
     svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
   }
   function tapTarget(t) {
+    if (t && t.closest && t.closest('[data-mira]')) return { mira: true };
     const h = t && t.closest && t.closest('[data-hero]');
     if (h) return { hero: h.getAttribute('data-hero') };
     const k = t && t.closest && t.closest('[data-key]');
@@ -307,6 +309,7 @@
     return null;
   }
   function onTap(hit) {
+    if (hit.mira) { say('mira', null, true, MIRA_LINES[Math.floor(Math.random() * MIRA_LINES.length)]); if (opts.onMira) opts.onMira(); return; }
     if (hit.hero) {
       if (hit.hero.startsWith('demo')) { say(hit.hero, null, true, demoLine(hit.hero)); return; }
       for (const h of Object.values(heroes)) h.selected = h.id === hit.hero;
@@ -339,6 +342,7 @@
     svg.innerHTML = html;
     layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night'), grade: svg.querySelector('.bm-grade') };
     bakeSig = ''; gradeSig = '';
+    makeMira();
     const stars = document.createElement('div'); stars.className = 'bm-sky'; stars.setAttribute('aria-hidden', 'true'); stars.innerHTML = '<i class="bm-stars"></i><i class="bm-moon"></i>'; container.insertBefore(stars, svg);
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
@@ -402,6 +406,50 @@
     if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height }; urlCache.set(c, u); }
     return u;
   }
+  // ---------- 第64版: 案内役「灯守のミラ」。時空の隙間（塔の入口）の前で、ゆっくり歩いたり立ち止まったりする。タップすると話しかけてくる ----------
+  const MIRA_H = 60, MIRA_FW = 160, MIRA_FH = 200;          // マップでの高さ・ちびキャラの絵の 1 コマ（img/guide/mira_chibi.webp: 正面・右へ歩く A・B・後ろ）
+  const MIRA_AREA = { x0: 1395, x1: 1590, y0: 360, y1: 420 };   // 時空の隙間の前の、ミラが歩く範囲
+  let mira = null;
+  function makeMira() {
+    const e = mk('g', { class: 'bm-mira bm-obj', 'data-mira': '1' }, layers.objs);
+    const w = MIRA_H * MIRA_FW / MIRA_FH;
+    e.innerHTML = `<ellipse cx="0" cy="0" rx="11" ry="4" fill="rgba(0,0,0,.3)"/><g class="mira-flip"><svg class="mira-img" x="${(-w / 2).toFixed(1)}" y="${-MIRA_H}" width="${w.toFixed(1)}" height="${MIRA_H}" viewBox="0 0 ${MIRA_FW} ${MIRA_FH}" overflow="hidden"><image href="img/guide/mira_chibi.webp" width="${MIRA_FW * 4}" height="${MIRA_FH}"/></svg></g><rect x="-14" y="${-MIRA_H}" width="28" height="${MIRA_H + 4}" fill="transparent"><title>灯守のミラ</title></rect>`;
+    const glow = mk('circle', { class: 'mira-glow', r: '16', fill: 'url(#miraGlow)', 'pointer-events': 'none' }, layers.fx);
+    if (!svg.querySelector('#miraGlow')) svg.insertAdjacentHTML('afterbegin', '<defs><radialGradient id="miraGlow"><stop offset="0" stop-color="#cfe8ff" stop-opacity=".95"/><stop offset=".4" stop-color="#9cc8ff" stop-opacity=".45"/><stop offset="1" stop-color="#9cc8ff" stop-opacity="0"/></radialGradient></defs>');
+    mira = { el: e, img: e.querySelector('.mira-img'), flip: e.querySelector('.mira-flip'), glow, x: 1500, y: 392, tx: null, ty: null, wait: rnd(2, 5), face: 1, frame: -1, walkT: 0 };
+    placeMira();
+  }
+  function placeMira() {
+    const m = mira;
+    m.el.setAttribute('transform', `translate(${m.x.toFixed(1)},${m.y.toFixed(1)})`);
+    m.el.__y = m.y;
+    m.flip.setAttribute('transform', m.face < 0 ? 'scale(-1,1)' : '');
+    // 夜は、手に持つランタンの星のかけらが光る（暗さの幕より上に描く）
+    const dark = (lastDark || 0);
+    m.glow.setAttribute('cx', (m.x + m.face * 9).toFixed(1)); m.glow.setAttribute('cy', (m.y - MIRA_H * 0.36).toFixed(1));
+    m.glow.setAttribute('opacity', Math.min(1, dark * 1.6).toFixed(2));
+  }
+  function setMiraFrame(k) { if (mira.frame === k) return; mira.frame = k; mira.img.setAttribute('viewBox', `${k * MIRA_FW} 0 ${MIRA_FW} ${MIRA_FH}`); }
+  function stepMira(dt) {
+    const m = mira;
+    if (!m) return;
+    if (m.tx == null) {
+      m.wait -= dt;
+      setMiraFrame(m.back ? 3 : 0);
+      if (m.wait <= 0) {
+        if (Math.random() < 0.25) { m.back = !m.back; m.wait = rnd(2, 4); }            // ときどき、時空の隙間のほうをふり返る
+        else { m.back = false; m.tx = rnd(MIRA_AREA.x0, MIRA_AREA.x1); m.ty = rnd(MIRA_AREA.y0, MIRA_AREA.y1); }
+      }
+    } else {
+      const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy), sp = 26 * dt;
+      if (d <= sp) { m.x = m.tx; m.y = m.ty; m.tx = null; m.wait = rnd(4, 9); }
+      else { m.x += dx / d * sp; m.y += dy / d * sp; if (Math.abs(dx) > 2) m.face = dx < 0 ? -1 : 1; }
+      m.walkT += dt;
+      setMiraFrame(m.tx == null ? 0 : (Math.floor(m.walkT * 3.2) % 2 ? 2 : 1));
+    }
+    placeMira();
+  }
+  const MIRA_LINES = ['塔の入口は、ここだよ', '灯は、まだ消えてない', 'みんな、がんばってるね', '困ったら、わたしに聞いて', '星の光、きれいだね'];
   function demoLine(id) { return ['……訓練の時間だ。', '魔力の流れが、きれい。', '風が気持ちいいね。', '今日もみんな無事でありますように。'][Number(id.slice(4)) % 4]; }
   function makeHero(id) {
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
@@ -493,7 +541,7 @@
   // ---------- 吹き出し ----------
   function voiceLine(id, key) { const def = D.heroById[id]; const v = def && def.voice && def.voice[key]; return v && v.length ? v[Math.floor(Math.random() * v.length)] : null; }
   function say(id, key, force, text) {
-    if (!bubbleLayer || !heroes[id]) return false;
+    if (!bubbleLayer || (!heroes[id] && !(id === 'mira' && mira))) return false;
     const now = performance.now();
     if (!force && lastSay[id] && now - lastSay[id] < 7000) return false;
     text = text || voiceLine(id, key);
@@ -512,9 +560,9 @@
     const rect = container.getBoundingClientRect();
     for (const b of bubbles.slice()) {
       b.t += dt;
-      const h = heroes[b.id];
+      const h = b.id === 'mira' ? mira : heroes[b.id];
       if (!h || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
-      const p = toScreen(h.x, h.y - HERO_H - 4);
+      const p = toScreen(h.x, h.y - (b.id === 'mira' ? MIRA_H : HERO_H) - 4);
       b.el.style.transform = `translate(${(p.x - rect.left).toFixed(1)}px, ${(p.y - rect.top).toFixed(1)}px) translate(-50%, -100%)`;
       b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
       b.el.hidden = p.x < rect.left - 40 || p.x > rect.right + 40 || p.y < rect.top || p.y > rect.bottom;
@@ -587,6 +635,7 @@
     t += dt;
     if (!svg || !svg.isConnected) return;
     for (const h of Object.values(heroes)) stepHero(h, dt);
+    stepMira(dt);
     // 奥から手前へ並べ直す（手前の物が上に重なる）
     frame.sortT = (frame.sortT || 0) - dt;
     if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
@@ -599,7 +648,7 @@
   // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
   function sortObjs() {
     const y = (e) => (e.__y != null ? e.__y : Number(e.getAttribute('data-y')) || 0);
-    const isHero = (e) => e.hasAttribute('data-hero');
+    const isHero = (e) => e.hasAttribute('data-hero') || e.hasAttribute('data-mira');
     const kids = [...layers.objs.children];
     const cur = kids.filter(e => !isHero(e));
     const statics = cur.slice().sort((a, b) => y(a) - y(b));

@@ -171,6 +171,17 @@ body.in-tower .cam-tools:not(.x-cam) { display: none; }   /* 塔の中では待�
 .away-stats { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11px; color: var(--muted); }
 .away-stats b { display: inline; color: var(--text); font-size: inherit; margin-left: 3px; font-weight: 600; }
 .away-stats .up i { color: var(--hp); font-style: normal; margin-left: 2px; }
+/* 第64版: 伸びた能力は「前 → 今 ▲伸び」で目立たせる */
+.away-sum { margin: 2px 0 6px; font-size: 13px; }
+.away-sum b { color: var(--hp); }
+.away-list li.grew { border-color: rgba(120, 230, 150, .45); }
+.away-name { display: flex; align-items: center; gap: 6px; font-weight: 800; }
+.away-up { font-size: 10px; padding: 1px 6px; border-radius: 99px; background: rgba(120, 230, 150, .18); color: var(--hp); font-weight: 800; }
+.away-stats .st.up { color: var(--text); }
+.away-stats .st.up b { color: var(--hp); font-weight: 800; }
+.away-stats .st.up em { font-style: normal; margin: 0 2px; color: var(--muted); font-weight: 400; }
+.away-stats .st.up i { font-weight: 800; }
+.away-acts { display: block; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
 .grow { font-size: 11px; }
 .rewards { font-size: 14px; font-weight: 700; margin: 8px 0; font-family: var(--mono); }
 .rewards.sup { color: #c8f4ff; }
@@ -1183,3 +1194,16 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .notice-list button.notice { cursor: pointer; }
 .notice-list button.notice::after { content: "›"; margin-left: auto; padding-left: 8px; font-size: 18px; opacity: .7; }
 @media (prefers-reduced-motion: reduce) { .notice-btn.ping { animation: none; } }
+
+/* ---------- 第64版: 案内役「灯守のミラ」 ---------- */
+.mira-face { flex: none; width: 46px; height: 46px; border-radius: 10px; background: #1c2540 url(../img/guide/mira_faces.webp) calc(var(--f, 0) * 20%) 0 / 600% 100% no-repeat; border: 1px solid rgba(150, 190, 255, .35); box-shadow: 0 0 10px rgba(130, 180, 255, .18); }
+.mira-say, .mira-line { display: flex; gap: 8px; align-items: flex-start; }
+.mira-say { margin: 2px 0 8px; }
+.mira-line .mira-face { width: 38px; height: 38px; margin-top: 3px; }
+.mira-bubble { position: relative; margin: 0; padding: 7px 10px; border-radius: 10px; background: rgba(230, 240, 255, .08); border: 1px solid rgba(160, 200, 255, .25); font-size: 13px; line-height: 1.6; }
+.mira-intro { display: flex; align-items: flex-end; gap: 6px; margin: 2px 0 8px; }
+.mira-intro .mira-stand { width: 92px; height: auto; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45)); }
+.mira-intro .mira-bubble { flex: 1; display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
+.mira-intro .mira-bubble b:first-child { color: #bcd8ff; font-size: 12px; letter-spacing: .08em; }
+.mira-intro.small .mira-stand { width: 110px; }
+.mira-intro.small .mira-bubble { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 40px; }

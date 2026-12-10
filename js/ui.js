@@ -183,6 +183,7 @@
       onHero: (id) => heroCard(id),
       onBuilding: (key) => (key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
+      onMira: () => miraModal(),          // 第64版
     });
     syncViewBtn();
   }
@@ -215,7 +216,7 @@
   let noticeHTML = '', lastNoticeCount = 0;
   const NO_NOTICE = '<p class="muted center">お知らせはない</p>';
   function noticesModal() {
-    openModal(`<h2 id="modal-title">お知らせ</h2><div class="notice-list">${noticeHTML || NO_NOTICE}</div>${close}`);
+    openModal(`<h2 id="modal-title">お知らせ</h2>${miraSay(noticeHTML ? 0 : 1, noticeHTML ? 'お知らせだよ。タップすると、その場所へ案内するね' : 'いまは、お知らせはないよ')}<div class="notice-list">${noticeHTML || NO_NOTICE}</div>${close}`);   // 第64版: ミラがひとこと
   }
   function syncSoundBtn() {
     const b = $('.sound-btn');
@@ -569,6 +570,32 @@
     const known = i < S().cleared || D.clueNeedAt(i) === 0;
     return { st, known, name: D.MISSIONS[st.kind].name, need: D.clueNeedAt(i) };
   }
+  // ---------- 第64版: 案内役「灯守のミラ」（img/guide/）。表情は 0 ふつう・1 笑顔・2 驚き・3 心配・4 すねる・5 真剣 ----------
+  const miraFace = (f) => `<i class="mira-face" style="--f:${f}" aria-hidden="true"></i>`;
+  const miraSay = (f, html) => `<div class="mira-say">${miraFace(f)}<p class="mira-bubble">${html}</p></div>`;
+  const CH_FACE = [0, 3, 3, 4, 5, 3, 5, 3, 2, 5];          // 章の始まりのミラの表情（章ごと）
+  const MIRA_TIPS = [
+    [0, '英雄をタップすると、その子のくわしい様子が見られるよ'],
+    [0, '塔の中では、手掛かりを調べると任務がわかるの'],
+    [1, '施設は、画面の右上の「▲ Lv」でレベルを上げられるよ'],
+    [0, '夜になると、英雄たちは宿舎で眠るの。ここの1日は24分だよ'],
+    [3, '倒れた英雄は、もう戻らない……。無理はさせないでね'],
+    [1, '鍛冶場では、鍛冶の得意な英雄が武器を作ってくれるよ'],
+    [5, '7階・27階・47階は町を守る戦い。準備の時間に、門の前へ柵と罠を置けるよ'],
+    [1, '留守のあいだも、英雄たちは勝手に訓練してるよ'],
+  ];
+  /** 第64版: 待機室のミラをタップしたとき。困っていそうなことがあれば先に教え、なければ遊び方のひとこと */
+  function miraModal() {
+    const s = S();
+    let f, line;
+    if (!Object.keys(s.heroes).length) { f = 0; line = 'まずは召喚所で英雄を呼ぼう。はじめの1回は無料だよ'; }
+    else if (s.quarrels.length) { f = 3; line = '喧嘩している英雄がいるみたい……。早く仲裁してあげて'; }
+    else if (s.proposals.length) { f = 1; line = '英雄から提案が届いてるよ。ベルのお知らせから見てあげて'; }
+    else { [f, line] = MIRA_TIPS[Math.floor(Math.random() * MIRA_TIPS.length)]; }
+    openModal(`<h2 id="modal-title">灯守のミラ</h2>
+      <div class="mira-intro small"><img class="mira-stand" src="img/guide/mira_stand.webp" alt=""><div class="mira-bubble">${miraFace(f)}<span>「${esc(line)}」</span></div></div>
+      <div class="modal-actions"><button type="button" class="btn" data-action="help">遊び方を聞く</button><button type="button" class="btn btn-gold" data-action="close">ありがとう</button></div>`);
+  }
   /** 第49版: 階の画面の物語。第56版: 長いので、たたんでおき、開くと読める */
   function storyBoxHTML(i) {
     const m = missionOf(i);
@@ -576,9 +603,9 @@
     const st = m.st, cleared = i < S().cleared;
     return `<details class="story-box">
       <summary>📖 ${esc(st.chapter.title)} <span class="muted">物語を読む</span></summary>
-      ${st.k === 0 ? `<p class="story-intro">${esc(st.chapter.intro)}</p>` : ''}
-      ${m.known ? `<p class="story-brief">${esc(st.brief)}</p><p class="story-mission">${esc(D.missionDesc(st.kind, st.names))}</p>` : '<p class="story-mission muted">任務はまだわからない（上の階ほど、任務は隠されている）</p>'}
-      ${cleared ? `<p class="story-done">${esc(st.done)}</p>` : ''}
+      ${st.k === 0 ? `<div class="mira-line">${miraFace(CH_FACE[Math.floor(i / D.FLOORS_PER_ZONE)] || 0)}<p class="story-intro">${esc(st.chapter.intro)}</p></div>` : ''}
+      ${m.known ? `<div class="mira-line">${miraFace(st.kind === 'boss' ? 5 : 0)}<p class="story-brief">${esc(st.brief)}</p></div><p class="story-mission">${esc(D.missionDesc(st.kind, st.names))}</p>` : `<div class="mira-line">${miraFace(3)}<p class="story-mission muted">任務はまだわからない（上の階ほど、任務は隠されている）</p></div>`}
+      ${cleared ? `<div class="mira-line">${miraFace(1)}<p class="story-done">${esc(st.done)}</p></div>` : ''}
     </details>`;
   }
   function floorInfo(i) {
@@ -1560,30 +1587,49 @@
   };
 
   // ---------- 待機室の時間（現実の時間で進む） ----------
+  // 第64版: 留守のあいだに伸びた能力値を「前 → 今 ▲伸び」で、伸びた英雄を上に。何をして過ごしたか（分）も添える
+  const ACT_NAMES = { train: '訓練', social: '広場で話す', rest: '休む', wander: '散歩', injured: 'けがの手当て', hungry: '空腹で訓練にならない' };
+  const awayActName = (k) => k.startsWith('work:') ? ((D.BUILDINGS[k.slice(5)] || {}).name || '仕事') + 'で働く' : (ACT_NAMES[k] || k);
+  const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
+  /** 第64版: 留守のあいだの記録を足し合わせる（アプリを裏に回していたあいだも、少しずつ時間が進むので） */
+  function mergeAway(a, b) {
+    if (!b) return a; if (!a) return b;
+    a.ticks += b.ticks;
+    for (const [id, g] of Object.entries(b.gains || {})) { const t = a.gains[id] = a.gains[id] || {}; for (const [k, v] of Object.entries(g)) t[k] = (t[k] || 0) + v; }
+    for (const [id, g] of Object.entries(b.acts || {})) { const t = a.acts[id] = a.acts[id] || {}; for (const [k, v] of Object.entries(g)) t[k] = (t[k] || 0) + v; }
+    return a;
+  }
   function awayModal(sum) {
     if (!sum || sum.ticks < 3) return false;
-    // 第50版: 留守のあいだに出すのは、英雄ごとの能力値（筋力・知能・体力・敏捷）と、訓練で伸びた分だけ
-    const row = (id) => {
-      const at = Game.attrs(id), b = Game.owned(id).bonus || {}, g = sum.gains[id] || {};
+    const info = Game.ownedList().map((id) => {
+      const at = Game.attrs(id), b = Game.owned(id).bonus || {}, g = (sum.gains || {})[id] || {};
+      let total = 0;
       const cells = D.STAT_KEYS.map(k => {
         const up = g[k] ? at[k] * g[k] / (1 + (b[k] || 0)) : 0;                // 伸びた分（今の値から逆算）
-        const t = up >= 1 ? Math.round(up) : Math.round(up * 10) / 10;
-        return `<span class="${t > 0 ? 'up' : ''}">${D.STAT_NAMES[k]}<b>${Math.round(at[k])}</b>${t > 0 ? `<i>+${t}</i>` : ''}</span>`;
+        total += up / Math.max(1, at[k]);
+        if (up < 0.05) return `<span class="st">${D.STAT_NAMES[k]}<b>${fmt1(at[k])}</b></span>`;
+        return `<span class="st up">${D.STAT_NAMES[k]}<b>${fmt1(at[k] - up)}<em>→</em>${fmt1(at[k])}</b><i>▲${fmt1(up)}</i></span>`;
       }).join('');
-      return `<li>${faceHTML(id)}<span>${esc(nameOf(id))}<span class="away-stats">${cells}</span></span></li>`;
-    };
-    const rows = Game.ownedList().map(row).join('');
+      const acts = Object.entries((sum.acts || {})[id] || {}).sort((p, q) => q[1] - p[1]).slice(0, 3).map(([k, v]) => `${awayActName(k)} ${v}分`).join('・');
+      return { id, total, html: `<li class="${total > 0 ? 'grew' : ''}">${faceHTML(id)}<span><span class="away-name">${esc(nameOf(id))}${total > 0 ? '<small class="away-up">能力アップ</small>' : ''}</span><span class="away-stats">${cells}</span>${acts ? `<span class="away-acts">${acts}</span>` : ''}</span></li>` };
+    }).sort((p, q) => q.total - p.total);
+    const grew = info.filter(x => x.total > 0).length;
     const h = Math.floor(sum.ticks / 60), m = sum.ticks % 60;
+    const note = grew ? `<p class="away-sum">訓練で <b>${grew}人</b> の能力値が上がった</p>`
+      : `<p class="away-sum muted">能力値が上がった英雄はいなかった${Game.buildingLv('training') > 0 ? '' : '（訓練所を建てると、英雄が勝手に訓練する）'}</p>`;
     openModal(`
       <h2 id="modal-title">留守のあいだに</h2>
       <p class="muted">${h ? h + '時間' : ''}${m}分</p>
-      ${rows ? `<ul class="ups list away-list">${rows}</ul>` : ''}
+      ${note}
+      ${info.length ? `<ul class="ups list away-list">${info.map(x => x.html).join('')}</ul>` : ''}
       ${close}`);
     return true;
   }
+  let awayAcc = null;        // 第64版: アプリを裏に回していたあいだの記録
   function clockTick() {
-    if (!$('#expedition').hidden || !$('#bye').hidden) return;
+    if (!$('#expedition').hidden || !$('#bye').hidden) return null;
     const sum = Game.advance(Date.now(), true);
+    if (sum && document.hidden && awayAcc) mergeAway(awayAcc, sum);      // 第64版: 裏に回っているあいだの伸びもためておく
     const escalated = Game.updateQuarrels(Date.now(), true);
     for (const r of escalated || []) {
       if (r.kind === 'murder') { Room.refresh(); renderNotices(); openModal(`<h2 id="modal-title">⚠ 殺し合い</h2><p class="center">${esc(r.text)}</p><p class="muted center">仲裁が間に合わなかった。待機室の英雄たちのマスターへの信頼が下がった。</p>${close}`); }
@@ -1591,6 +1637,7 @@
     }
     if (sum || (escalated && escalated.length)) { renderWallet(); renderNotices(); Room.refresh(); }
     else if (S().quarrels.length) renderNotices();
+    return sum;
   }
 
   // ---------- ログアウト（保存して、アプリを閉じる） ----------
@@ -1610,7 +1657,7 @@
     const s = S();
     openModal(`
       <h2 id="modal-title">✦ ${esc(s.base.name)}</h2>
-      <p>ここは、滅びかけた世界「${esc(s.base.name)}」の待機室。塔の<b>100階</b>を制覇すれば、世界を救える。</p>
+      <div class="mira-intro"><img class="mira-stand" src="img/guide/mira_stand.webp" alt="灯守のミラ"><div class="mira-bubble"><b>灯守のミラ</b><span>「わたしは灯守のミラ。ここは、滅びかけた世界「${esc(s.base.name)}」の待機室。塔の<b>100階</b>まで登れば、世界を救える。……消えた国の灯を、いっしょに取り戻して」</span></div></div>
       <ul class="intro">
         <li>🔮 まずは召喚で英雄を呼ぶ（はじめの1回は無料）</li>
         <li>🏰 建物や英雄をタップ（次元の門 → 塔・召喚）</li>
@@ -1839,8 +1886,12 @@
   });
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !$('#modal').dataset.locked) closeModal(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) Room.stop();
-    else if ($('#expedition').hidden && $('#bye').hidden) { clockTick(); Room.start(); }
+    if (document.hidden) { Room.stop(); awayAcc = { ticks: 0, gains: {}, acts: {} }; }
+    else if ($('#expedition').hidden && $('#bye').hidden) {
+      const tot = mergeAway(awayAcc, clockTick()); awayAcc = null;
+      if (tot && $('#modal').hidden) awayModal(tot);        // 第64版: 戻ってきたら、留守のあいだの伸びを見せる（前は起動したときだけだった）
+      Room.start();
+    } else awayAcc = null;
   });
 
   // ---------- 起動 ----------
