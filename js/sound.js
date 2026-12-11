@@ -1,138 +1,376 @@
-/* 星喚の塔 — 音（第13版）。音のファイルは使わず、Web Audio でその場で作る。
-   スマホは画面に触れるまで音が出せないので、最初のタップで準備する。オン・オフは保存する */
+/* 星喚の塔 — 音（第66版で作り直した）。音のファイルは使わず、波形を一度だけ計算して作る。
+   前（第13版〜第65版）は「ピー（発振器）とザッ（雑音）をその場で鳴らす」作りだった。いまは、
+   ・音の高さが落ちる低い打撃、火花のパチパチ、ガラスの鈴の倍音、うなる和音などを、波形の 1 点ずつ計算して作り、
+   ・鳴らすたびに高さ（±3%）と左右（±0.25）を少し変えて、同じ音の繰り返しに聞こえないようにする。
+   スマホは画面に触れるまで音が出せないので、最初のタップで準備し、そこから全部の音の波形を少しずつ作っておく。オン・オフは保存する。
+   作り方の考え方は moth-lantern-game-vfx（MIT, Techartist）の src/sound.js を参考にした。 */
 (function (root) {
   'use strict';
-  let meter = null;
-  let ctx = null, master = null, sfxBus = null, ambBus = null, noiseBuf = null;
+  const SR = 32000, TAU = Math.PI * 2;
+
+  // ---------- 波形を作る道具 ----------
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const R = rng(20261212);
+  const op = (fc) => 1 - Math.exp(-TAU * Math.min(fc, SR * 0.45) / SR);   // 1 次のフィルターの係数
+  const make = (secs) => new Float32Array(Math.round(secs * SR));
+  const at0 = (at) => Math.round((at || 0) * SR);
+  function norm(out, peak) { let m = 0; for (const v of out) m = Math.max(m, Math.abs(v)); if (m) for (let i = 0; i < out.length; i++) out[i] *= (peak || 1) / m; return out; }
+  /** ループ用: 余分に作った終わりを頭に重ねて、つなぎ目を聞こえなくする */
+  function seam(long, secs) {
+    const n = Math.round(secs * SR), x = long.length - n, out = long.slice(0, n);
+    for (let i = 0; i < x; i++) { const k = i / x; out[i] = out[i] * Math.sqrt(k) + long[n + i] * Math.sqrt(1 - k); }
+    return out;
+  }
+  /** 低い打撃: 音の高さが f0 から f1 へすっと落ちる */
+  function thump(out, { f0, f1, drop, dec, amp, at }) {
+    const s0 = at0(at); let ph = 0;
+    for (let i = 0; s0 + i < out.length; i++) {
+      const t = i / SR, e = amp * Math.exp(-t / dec) * Math.min(1, i / 40);
+      if (t > dec && e < 1e-4) break;
+      ph += TAU * (f1 + (f0 - f1) * Math.exp(-t / drop)) / SR;
+      out[s0 + i] += e * Math.sin(ph);
+    }
+  }
+  /** 雑音の破裂: こもり具合が from から to へ下がる（hp で低い所を削る） */
+  function burst(out, { from, to, fall, dec, amp, attack, at, hp }) {
+    const s0 = at0(at), a = attack || 0.002; let l = 0, h = 0;
+    for (let i = 0; s0 + i < out.length; i++) {
+      const t = i / SR, e = amp * Math.min(1, t / a) * Math.exp(-t / dec);
+      if (t > a && e < 1e-4) break;
+      l += op(to + (from - to) * Math.exp(-t / fall)) * (R() * 2 - 1 - l);
+      let v = l; if (hp) { h += op(hp) * (l - h); v = l - h; }
+      out[s0 + i] += e * v;
+    }
+  }
+  /** 鈴: [周波数, 大きさ, 消える速さ] を重ねる。少しゆらす（vib） */
+  function bells(out, notes, o) {
+    const s0 = at0(o && o.at), aN = ((o && o.attack) || 0.004) * SR, vib = o && o.vib != null ? o.vib : 0.05;
+    for (const [f, amp, dec] of notes) {
+      // sin(w·i) を「前の 2 つから次を出す」漸化式で作る（Math.sin を 1 点ずつ呼ぶより何倍も速い）
+      const w = TAU * f / SR, c = 2 * Math.cos(w), wv = TAU * 5.3 / SR, cv = 2 * Math.cos(wv), k = Math.exp(-1 / (dec * SR));
+      let p1 = -Math.sin(w), p2 = -Math.sin(2 * w), v1 = -Math.sin(wv), v2 = -Math.sin(2 * wv), e = amp;
+      for (let i = 0; s0 + i < out.length; i++) {
+        const y = c * p1 - p2; p2 = p1; p1 = y;
+        const v = cv * v1 - v2; v2 = v1; v1 = v;
+        if (i > aN && e < 1e-4) break;
+        out[s0 + i] += e * (i < aN ? i / aN : 1) * y * (1 + vib * v);
+        e *= k;
+      }
+    }
+  }
+  /** ガラスの鈴の倍音（1・2・2.76・5.4 倍） */
+  const glass = (f, a, d) => [[f, a, d], [f * 2, a * 0.32, d * 0.5], [f * 2.76, a * 0.16, d * 0.3], [f * 5.4, a * 0.06, d * 0.11]];
+  /** 風を切る音: 帯域の雑音が f0 → f1 へ動き、peakAt で一番大きくなる */
+  function sweep(out, { dur, f0, f1, amp, at, q, peakAt }) {
+    const s0 = at0(at), n = Math.round(dur * SR), pk = peakAt || 0.6; let l = 0, h = 0;
+    for (let i = 0; i < n && s0 + i < out.length; i++) {
+      const u = i / n, fc = f0 * Math.pow(f1 / f0, u);
+      l += op(fc) * (R() * 2 - 1 - l); h += op(fc * (q || 0.25)) * (l - h);
+      const e = u < pk ? Math.pow(u / pk, 2) : Math.pow((1 - u) / (1 - pk), 1.5);
+      out[s0 + i] += amp * e * (l - h);
+    }
+  }
+  /** 火花のパチパチ（小さな破裂をたくさん） */
+  function pops(out, { count, span, amp, at, fmin, fmax }) {
+    const s0 = at0(at);
+    for (let k = 0; k < count; k++) {
+      const u = Math.pow(R(), 1.6), a = amp * (0.2 + 0.8 * R()) * (1 - u * 0.85), dec = 0.0012 + R() * 0.003;
+      const f = (fmin || 1500) + R() * ((fmax || 5500) - (fmin || 1500)), p0 = s0 + Math.round(u * span * SR), n = Math.round(dec * 7 * SR);
+      for (let i = 0; i < n && p0 + i < out.length; i++) { const t = i / SR; out[p0 + i] += a * Math.exp(-t / dec) * ((R() * 2 - 1) * 0.7 + 0.5 * Math.sin(TAU * f * t)); }
+    }
+  }
+  /** きらめき（高く小さな音が、少しずつ上がりながら消える） */
+  function glints(out, { count, span, amp, at, fmin }) {
+    const s0 = at0(at);
+    for (let k = 0; k < count; k++) {
+      const f = (fmin || 2300) * Math.pow(2, R() * 1.5), dec = 0.03 + 0.1 * R(), a = amp * Math.pow(R(), 1.4);
+      const p0 = s0 + Math.round(R() * span * SR), n = Math.round(dec * 6 * SR); let ph = 0;
+      for (let i = 0; i < n && p0 + i < out.length; i++) { const t = i / SR; ph += TAU * f * (1 + 0.04 * t / dec) / SR; out[p0 + i] += a * Math.exp(-t / dec) * Math.min(1, i / 30) * Math.sin(ph); }
+    }
+  }
+  /** やわらかい音（倍音を少し足した正弦波）。f0 → f1 へ音の高さが動く */
+  function voiceTone(out, { f0, f1, dur, amp, at, attack }) {
+    const s0 = at0(at), n = Math.round(dur * SR), a = attack || 0.01; let ph = 0;
+    for (let i = 0; i < n && s0 + i < out.length; i++) {
+      const t = i / SR, u = i / n, e = amp * Math.min(1, t / a) * Math.pow(1 - u, 1.6);
+      ph += TAU * (f0 * Math.pow((f1 || f0) / f0, u)) / SR;
+      out[s0 + i] += e * (Math.sin(ph) + 0.28 * Math.sin(2 * ph) + 0.08 * Math.sin(3 * ph));
+    }
+  }
+  /** 溜める音: 雑音の帯と音が一緒に上がっていき、最後にぷつっと切れる */
+  function riser(out, { dur, amp, at }) {
+    const s0 = at0(at), n = Math.round(dur * SR); let l = 0, h = 0, ph = 0;
+    for (let i = 0; i < n && s0 + i < out.length; i++) {
+      const u = i / n, fc = 350 * Math.pow(18, u), e = amp * Math.pow(u, 2.2) * Math.min(1, (1 - u) * 40);
+      l += op(fc) * (R() * 2 - 1 - l); h += op(fc * 0.35) * (l - h);
+      ph += TAU * 220 * Math.pow(4, u) / SR;
+      out[s0 + i] += e * ((l - h) * 1.4 + 0.3 * Math.sin(ph) + 0.12 * Math.sin(ph * 1.5));
+    }
+  }
+  /** 消える音: 息がすっと抜け、低い音が沈む */
+  function snuff(out, { amp, at, dur }) {
+    const s0 = at0(at), n = Math.round((dur || 1.2) * SR); let l = 0, ph = 0;
+    for (let i = 0; i < n && s0 + i < out.length; i++) {
+      const t = i / SR; l += op(150 + 2200 * Math.exp(-t / 0.3)) * (R() * 2 - 1 - l);
+      ph += TAU * (90 + 150 * Math.exp(-t / 0.35)) / SR;
+      out[s0 + i] += amp * Math.min(1, t / 0.04) * Math.exp(-t / 0.45) * (l * 1.2 + 0.35 * Math.sin(ph));
+    }
+  }
+  const arpGlass = (out, notes, step, a, d, at) => notes.forEach((f, i) => bells(out, glass(f, a, d), { at: (at || 0) + i * step }));
+
+  // ---------- 効果音（js/sound.js と同じ名前） ----------
+  // 音の高さは D の長調（レ・ミ・ファ#・ラ・シ）にそろえ、続けて鳴っても濁らないようにした
+  const BUILD = {
+    tap() { const o = make(0.09); burst(o, { from: 5000, to: 1600, fall: 0.01, dec: 0.007, amp: 0.7, hp: 900 }); bells(o, [[2349, 0.2, 0.025]], { vib: 0 }); return norm(o); },
+    open() { const o = make(0.4); sweep(o, { dur: 0.2, f0: 700, f1: 2600, amp: 1, peakAt: 0.5 }); bells(o, glass(1175, 0.35, 0.22), { at: 0.05 }); return norm(o); },
+    coin() { const o = make(0.9); bells(o, glass(1568, 1, 0.3)); bells(o, glass(2093, 0.85, 0.42), { at: 0.07 }); glints(o, { count: 10, span: 0.3, amp: 0.25, fmin: 3000 }); return norm(o); },
+    summonCharge() { const o = make(1.35); riser(o, { dur: 1.3, amp: 1 }); thump(o, { f0: 70, f1: 50, drop: 0.5, dec: 0.9, amp: 0.35 }); glints(o, { count: 22, span: 0.5, amp: 0.25, at: 0.75 }); return norm(o); },
+    summonPillar(tier) {
+      const o = make(tier === 'gold' ? 2.8 : 2.0);
+      const ch = { blue: [587.3, 740, 880], violet: [587.3, 740, 880, 1174.7], gold: [659.3, 830.6, 987.8, 1318.5, 1661.2] }[tier] || [587.3, 740, 880];
+      ch.forEach((f, i) => bells(o, glass(f, 0.5, tier === 'gold' ? 1.6 : 1.0), { at: i * 0.06, attack: 0.01 }));
+      burst(o, { from: 7000, to: 2500, fall: 0.3, dec: 0.5, amp: 0.25, attack: 0.05, hp: 2000 });
+      if (tier === 'gold') { thump(o, { f0: 90, f1: 36, drop: 0.12, dec: 0.9, amp: 0.6 }); glints(o, { count: 40, span: 1.6, amp: 0.25 }); }
+      else glints(o, { count: 14, span: 0.9, amp: 0.18 });
+      return norm(o);
+    },
+    summonFlash() {
+      const o = make(2.6);
+      thump(o, { f0: 120, f1: 40, drop: 0.05, dec: 0.4, amp: 0.9 });
+      burst(o, { from: 9000, to: 400, fall: 0.18, dec: 0.32, amp: 1.2 });
+      bells(o, [[587.3, 0.3, 1.4], [880, 0.26, 1.2], [1174.7, 0.2, 1.0], [1480, 0.14, 0.8], [1760, 0.12, 0.7], [2349.3, 0.08, 0.5]], { attack: 0.01 });
+      return norm(o);
+    },
+    cardIn() { const o = make(0.55); sweep(o, { dur: 0.5, f0: 380, f1: 3000, amp: 1, peakAt: 0.7 }); return norm(o); },
+    cardFlip() { const o = make(0.45); burst(o, { from: 6000, to: 2500, fall: 0.02, dec: 0.025, amp: 0.8, hp: 1800 }); bells(o, glass(1760, 0.45, 0.16), { at: 0.02 }); return norm(o); },
+    reveal() { const o = make(1.2); arpGlass(o, [784, 987.8, 1174.7, 1568], 0.07, 0.5, 0.45); glints(o, { count: 12, span: 0.5, amp: 0.2, at: 0.2 }); return norm(o); },
+    // 戦い（何度も鳴るので、短く・低めに）
+    hit() { const o = make(0.22); thump(o, { f0: 170, f1: 70, drop: 0.02, dec: 0.07, amp: 1 }); burst(o, { from: 4000, to: 600, fall: 0.02, dec: 0.035, amp: 0.7 }); pops(o, { count: 5, span: 0.05, amp: 0.25 }); return norm(o); },
+    crit() { const o = make(0.6); thump(o, { f0: 210, f1: 50, drop: 0.03, dec: 0.14, amp: 1 }); burst(o, { from: 7000, to: 700, fall: 0.05, dec: 0.09, amp: 0.9 }); pops(o, { count: 30, span: 0.35, amp: 0.4 }); bells(o, glass(1318.5, 0.2, 0.22), { vib: 0 }); return norm(o); },
+    shot() { const o = make(0.28); sweep(o, { dur: 0.14, f0: 3500, f1: 1200, amp: 0.9, peakAt: 0.3, q: 0.4 }); thump(o, { f0: 300, f1: 120, drop: 0.015, dec: 0.03, amp: 0.5, at: 0.12 }); return norm(o); },
+    miss() { const o = make(0.28); sweep(o, { dur: 0.22, f0: 1200, f1: 4200, amp: 0.8, peakAt: 0.5 }); return norm(o); },
+    heal() { const o = make(1.0); arpGlass(o, [880, 1108.7, 1318.5], 0.06, 0.4, 0.5); glints(o, { count: 14, span: 0.6, amp: 0.22, fmin: 3000 }); return norm(o); },
+    skill() { const o = make(0.7); sweep(o, { dur: 0.3, f0: 700, f1: 3200, amp: 0.8, peakAt: 0.75 }); voiceTone(o, { f0: 330, f1: 990, dur: 0.25, amp: 0.25 }); bells(o, glass(1318.5, 0.4, 0.28), { at: 0.24 }); return norm(o); },
+    death() { const o = make(0.9); thump(o, { f0: 140, f1: 45, drop: 0.08, dec: 0.25, amp: 0.8 }); snuff(o, { amp: 0.55, dur: 0.85 }); return norm(o); },
+    heroDown() { const o = make(1.9); [587.3, 466.2, 392].forEach((f, i) => bells(o, glass(f, 0.5, 0.7 + i * 0.25), { at: i * 0.24, attack: 0.01 })); snuff(o, { amp: 0.35, at: 0.3, dur: 1.5 }); return norm(o); },
+    inspire() {
+      const o = make(1.8);
+      burst(o, { from: 3000, to: 300, fall: 0.3, dec: 0.5, amp: 0.45, attack: 0.04 });
+      bells(o, [[587.3, 0.25, 1.2], [880, 0.22, 1.1], [1174.7, 0.2, 1.0], [1480, 0.12, 0.8]], { attack: 0.03 });
+      glints(o, { count: 26, span: 1.0, amp: 0.2 });
+      return norm(o);
+    },
+    levelup() { const o = make(1.3); arpGlass(o, [587.3, 659.3, 740, 880, 987.8, 1174.7], 0.055, 0.45, 0.4); glints(o, { count: 14, span: 0.5, amp: 0.2, at: 0.3 }); return norm(o); },
+    victory() {
+      const o = make(2.6);
+      arpGlass(o, [587.3, 740, 880], 0.12, 0.45, 0.45);
+      thump(o, { f0: 110, f1: 55, drop: 0.08, dec: 0.5, amp: 0.5, at: 0.38 });
+      bells(o, [[587.3, 0.3, 1.6], [740, 0.24, 1.5], [880, 0.24, 1.4], [1174.7, 0.2, 1.2], [1480, 0.12, 1.0]], { at: 0.38, attack: 0.015 });
+      glints(o, { count: 30, span: 1.4, amp: 0.2, at: 0.4 });
+      return norm(o);
+    },
+    defeat() {
+      const o = make(2.4);
+      [587.3, 523.3, 440, 349.2].forEach((f, i) => bells(o, glass(f, 0.45, 0.9), { at: i * 0.38, attack: 0.02, vib: 0.03 }));
+      voiceTone(o, { f0: 73.4, f1: 65.4, dur: 2.3, amp: 0.25, attack: 0.3 });
+      snuff(o, { amp: 0.3, at: 1.2, dur: 1.2 });
+      return norm(o);
+    },
+    promote() {
+      const o = make(3.6);
+      thump(o, { f0: 90, f1: 34, drop: 0.12, dec: 0.9, amp: 0.9 });
+      burst(o, { from: 3000, to: 220, fall: 0.4, dec: 0.7, amp: 0.8, attack: 0.04 });
+      bells(o, [[146.8, 0.3, 2.4], [293.7, 0.3, 2.2], [370, 0.22, 2.0], [440, 0.24, 2.1], [587.3, 0.2, 1.8], [659.3, 0.14, 1.6], [880, 0.12, 1.4], [1174.7, 0.08, 1.0]], { attack: 0.06 });
+      glints(o, { count: 40, span: 2.2, amp: 0.2, at: 0.2 });
+      return norm(o);
+    },
+  };
+  // 大きさ（いまの音と同じくらいの聞こえ方になるよう合わせた）・鳴らすたびに変えるか
+  // （いまの音の一番大きい所の 1.4 倍くらい。いまの音が小さすぎるものは 0.05 にそろえた。tests/scenario-sound66.json で測った）
+  const MIX = {
+    tap: [0.056, 1], open: [0.056, 1], coin: [0.062], summonCharge: [0.45], summonPillar: [0.3], summonFlash: [0.46], cardIn: [0.055], cardFlip: [0.18], reveal: [0.092],
+    hit: [0.106, 1], crit: [0.2, 1], shot: [0.056, 1], miss: [0.057, 1], heal: [0.062, 1], skill: [0.061, 1], death: [0.135, 1], heroDown: [0.124],
+    inspire: [0.18], levelup: [0.076], victory: [0.18], defeat: [0.096], promote: [0.14],
+  };
+
+  // ---------- 環境音（待機室: 昼は風と鳥、夜は虫・遠い和音・灯のパチパチ） ----------
+  const AMB = {
+    air() { const l = make(4.4); let a = 0; for (let i = 0; i < l.length; i++) { a += op(420) * (R() * 2 - 1 - a); l[i] = a; } return norm(seam(l, 4.1)); },
+    crickets() {   // 遠くの虫: 一定の速さのトリルが、ふくらんだりしぼんだりする（ループの中に区切りがちょうど入る長さ）
+      const mk = (f, hz, secs, swell) => {
+        const n = Math.round(SR / hz), len = Math.round(secs * hz) * n, out = new Float32Array(len), loops = Math.max(1, Math.round(len / SR / swell));
+        const env = new Float32Array(n);                     // 1 回の「ジッ」の山の形（何度も同じなので表にしておく）
+        for (let i = 0; i < n; i++) { const ph = i / n, e = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) : 0; env[i] = e * e; }
+        const w = TAU * f / SR, c = 2 * Math.cos(w), ws = TAU * loops / len, cs = 2 * Math.cos(ws);
+        let p1 = -Math.sin(w), p2 = -Math.sin(2 * w), q1 = -Math.sin(ws), q2 = -Math.sin(2 * ws);
+        for (let i = 0; i < len; i++) {
+          const y = c * p1 - p2; p2 = p1; p1 = y;
+          const z = cs * q1 - q2; q2 = q1; q1 = z;
+          out[i] = env[i % n] * (0.55 + 0.45 * z) * y;
+        }
+        return out;
+      };
+      const a = mk(3050, 43, 11.7, 5.8), b = mk(4870, 57, 11.7, 3.9);
+      for (let i = 0; i < a.length && i < b.length; i++) a[i] = a[i] * 0.7 + b[i] * 0.35;
+      return norm(a);
+    },
+    chord() { const st = chordSteps(); let r; for (const fn of st) r = fn(); return r; },
+    fire() {       // 灯のパチパチ
+      const secs = 3.7, long = make(secs + 0.3), len = long.length; let l = 0, l2 = 0;
+      for (let i = 0; i < len; i++) { l += op(240) * (R() * 2 - 1 - l); l2 += op(0.7) * (R() - l2); long[i] = l * (0.55 + 0.9 * l2) * 0.9; }
+      for (let k = 0; k < secs * 30; k++) {
+        const big = R() < 0.1, amp = big ? 0.5 + 0.5 * R() : 0.06 + 0.24 * R() * R(), dec = (big ? 0.0035 : 0.0012) + R() * 0.0025;
+        const f = 1400 + R() * 4200, s0 = Math.round(R() * secs * SR), n = Math.round(dec * 7 * SR);
+        for (let i = 0; i < n; i++) { const t = i / SR; long[(s0 + i) % len] += amp * Math.exp(-t / dec) * ((R() * 2 - 1) * 0.75 + 0.45 * Math.sin(TAU * f * t)); }
+      }
+      return norm(seam(long, secs));
+    },
+    bird(k) {      // 鳥のさえずり: 短い音が 2〜5 回、上がったり下がったり（4 種類）
+      const o = make(0.9), syl = 2 + (k % 4), base = 2600 + k * 380;
+      for (let s = 0; s < syl; s++) {
+        const at = s * (0.09 + 0.03 * (k % 2)), up = (s + k) % 2 === 0, f0 = base * (up ? 0.85 : 1.25), f1 = base * (up ? 1.3 : 0.8), n = Math.round(0.06 * SR), s0 = at0(at); let ph = 0;
+        for (let i = 0; i < n && s0 + i < o.length; i++) { const u = i / n; ph += TAU * (f0 + (f1 - f0) * u + 180 * Math.sin(TAU * 38 * i / SR)) / SR; o[s0 + i] += Math.sin(Math.PI * u) * Math.sin(ph); }
+      }
+      return norm(o);
+    },
+  };
+
+  /** 低くあたたかい和音（D・A・D・F#・A・E）。どの音もループの長さにちょうど収まる。
+      重いので声部ごとの 6 つの手順に分け、間をあけて作れるようにした（最後の手順が波形を返す） */
+  function chordSteps() {
+    const secs = 8, out = make(secs), q = 1 / secs;
+    const osc = (freq, phase) => { const w = TAU * freq / SR; return { c: 2 * Math.cos(w), p1: Math.sin(phase - w), p2: Math.sin(phase - 2 * w) }; };
+    const step = (o) => { const y = o.c * o.p1 - o.p2; o.p2 = o.p1; o.p1 = y; return y; };
+    const steps = [[73.42, 0.9], [110, 0.7], [146.83, 0.55], [185, 0.35], [220, 0.3], [329.63, 0.14]].map(([f0, a], v) => () => {
+      const f = Math.round(f0 / q) * q, sw = osc(1 / secs, TAU * v * 0.17);
+      const parts = [];
+      for (const d of [-q, q]) parts.push([osc(f + d, 0), 1], [osc(2 * (f + d), 0), 0.28], [osc(3 * (f + d), 0), 0.08]);
+      for (let i = 0; i < out.length; i++) {
+        let x = 0; for (const [o, m] of parts) x += m * step(o);
+        out[i] += a * (0.6 + 0.4 * step(sw)) * x;
+      }
+    });
+    steps.push(() => norm(out));
+    return steps;
+  }
+
+  // ---------- 鳴らす仕組み ----------
+  let ctx = null, master = null, sfxBus = null, ambBus = null, meter = null;
   let muted = false;
   try { muted = root.localStorage && localStorage.getItem('seikan-sound') === 'off'; } catch (e) { muted = false; }
-  const last = {};
-
+  const bufs = {}, last = {};
   function init() {
     if (ctx) return ctx;
     const AC = root.AudioContext || root.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
-    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.8; master.connect(ctx.destination);
-    meter = ctx.createAnalyser(); meter.fftSize = 2048; master.connect(meter);     // テスト用: 音が出ているか測る
-    sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
-    ambBus = ctx.createGain(); ambBus.gain.value = 0.5; ambBus.connect(master);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const d = noiseBuf.getChannelData(0);
-    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const comp = ctx.createDynamicsCompressor();        // 打撃が重なっても音が割れないように
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+    master = ctx.createGain(); master.gain.value = muted ? 0 : 0.8;
+    master.connect(comp); comp.connect(ctx.destination);
+    meter = ctx.createAnalyser(); meter.fftSize = 2048; comp.connect(meter);
+    sfxBus = ctx.createGain(); sfxBus.gain.value = 1; sfxBus.connect(master);
+    ambBus = ctx.createGain(); ambBus.gain.value = 1; ambBus.connect(master);
     return ctx;
   }
-  function unlock() { if (init() && ctx.state === 'suspended') ctx.resume(); }
+  function unlock() { if (!init()) return; if (ctx.state === 'suspended') ctx.resume(); warm(); }   // 最初のタップで、すべての音を少しずつ作り始める
   root.addEventListener('pointerdown', unlock, { capture: true, passive: true });
   root.addEventListener('keydown', unlock, { capture: true });
-
   const ok = () => ctx && ctx.state === 'running' && !muted;
-  /** 音の高さが変わる音（f0 → f1）。type: sine / triangle / square / sawtooth */
-  function tone(f0, f1, dur, vol, type, at, bus) {
-    const t = ctx.currentTime + (at || 0);
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type || 'sine';
-    o.frequency.setValueAtTime(f0, t);
-    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.02, dur * 0.2));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(bus || sfxBus);
-    o.start(t); o.stop(t + dur + 0.05);
+  /** 波形を作って Web Audio の入れ物にする（はじめて鳴らすときに 1 回だけ） */
+  function buffer(key, fn) {
+    if (bufs[key]) return bufs[key];
+    const d = fn(), b = ctx.createBuffer(1, d.length, SR);
+    b.copyToChannel ? b.copyToChannel(d, 0) : b.getChannelData(0).set(d);
+    return (bufs[key] = b);
   }
-  /** ざっという音（フィルターで音色を変える） */
-  function noise(dur, vol, type, f0, f1, at, q, bus) {
-    const t = ctx.currentTime + (at || 0);
-    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = type || 'lowpass'; f.Q.value = q || 0.8;
-    f.frequency.setValueAtTime(f0, t);
-    if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.03, dur * 0.3));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(bus || sfxBus);
-    s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  function prepAmb(name, cb) {
+    const key = 'amb:' + name;
+    if (bufs[key]) { cb(); return; }
+    const steps = name === 'chord' ? chordSteps() : [() => AMB[name]()];
+    let d = null;
+    const run = () => { d = steps.shift()(); if (steps.length) setTimeout(run, 16); else { buffer(key, () => d); cb(); } };
+    run();
   }
-  /** 鐘のような音（倍音を重ねる） */
-  function bell(f, dur, vol, at) {
-    tone(f, f, dur, vol, 'sine', at);
-    tone(f * 2.01, f * 2.01, dur * 0.6, vol * 0.35, 'sine', at);
-    tone(f * 3.02, f * 3.02, dur * 0.3, vol * 0.15, 'sine', at);
+  function voice(b, gain, pan, rate, bus) {
+    const s = ctx.createBufferSource(); s.buffer = b; s.playbackRate.value = rate || 1;
+    const g = ctx.createGain(); g.gain.value = gain;
+    let node = g;
+    if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan || 0)); g.connect(p); node = p; }
+    s.connect(g); node.connect(bus || sfxBus); s.start();
+    return s;
   }
-  const arp = (notes, step, vol, type, dur) => notes.forEach((f, i) => tone(f, f, dur || 0.3, vol, type || 'triangle', i * step));
+  function fire(name, arg) {
+    const key = arg ? name + ':' + arg : name;
+    const b = buffer(key, () => BUILD[name](arg));
+    const [gain, vary] = MIX[name] || [0.25];
+    voice(b, gain, vary ? (R() - 0.5) * 0.5 : 0, vary ? 1 + (R() - 0.5) * 0.06 : 1);
+  }
+  /** 使う前に、よく鳴る音の波形を少しずつ作っておく（最初の 1 回で詰まらないように） */
+  let warmed = false;
+  function warm() {
+    if (warmed || !ctx) return; warmed = true;
+    const list = ['tap', 'hit', 'crit', 'shot', 'miss', 'heal', 'skill', 'death', 'coin', 'open', 'levelup', 'heroDown', 'inspire', 'victory', 'defeat', 'promote',
+      'summonCharge', 'summonPillar:blue', 'summonPillar:violet', 'summonPillar:gold', 'summonFlash', 'cardIn', 'cardFlip', 'reveal'];
+    const step = () => { const k = list.shift(); if (!k) return; const [n, a] = k.split(':'); buffer(k, () => BUILD[n](a)); setTimeout(step, 40); };
+    setTimeout(step, 200);
+  }
 
-  const SFX = {
-    tap() { tone(1250, 900, 0.05, 0.05, 'triangle'); },
-    open() { tone(520, 760, 0.09, 0.04, 'sine'); },
-    coin() { tone(1320, 1320, 0.08, 0.06, 'square'); tone(1760, 1760, 0.18, 0.05, 'square', 0.07); },
-    // 召喚
-    summonCharge() { noise(1.3, 0.12, 'bandpass', 250, 2400, 0, 2.5); tone(180, 620, 1.3, 0.06, 'sawtooth'); tone(90, 90, 1.3, 0.05, 'sine'); },
-    summonPillar(tier) {
-      const ch = { blue: [523, 659, 784], violet: [587, 740, 880, 1175], gold: [659, 831, 988, 1319, 1661] }[tier] || [523, 659, 784];
-      ch.forEach((f, i) => bell(f, tier === 'gold' ? 1.8 : 1.2, tier === 'gold' ? 0.07 : 0.06, i * 0.06));
-      noise(0.6, 0.08, 'highpass', 3000, 6000, 0, 0.7);
-    },
-    summonFlash() { noise(0.7, 0.25, 'lowpass', 5000, 200, 0, 0.7); tone(110, 40, 0.6, 0.25, 'sine'); },
-    cardIn() { noise(0.5, 0.12, 'bandpass', 600, 3000, 0, 1.5); },
-    cardFlip() { noise(0.08, 0.15, 'highpass', 2500, 2500); tone(1500, 2400, 0.12, 0.05, 'triangle', 0.02); },
-    reveal() { arp([784, 988, 1175, 1568], 0.07, 0.06, 'triangle', 0.5); },
-    // 戦い
-    hit() { noise(0.07, 0.14, 'lowpass', 1800, 400); tone(190, 90, 0.08, 0.12, 'sine'); },
-    crit() { noise(0.1, 0.2, 'lowpass', 3500, 500); tone(240, 70, 0.14, 0.18, 'square'); tone(1400, 700, 0.1, 0.05, 'sawtooth', 0.01); },
-    shot() { noise(0.12, 0.08, 'bandpass', 2600, 900, 0, 3); },
-    miss() { noise(0.14, 0.07, 'bandpass', 1800, 4200, 0, 2); },
-    heal() { arp([660, 880, 1100], 0.06, 0.045, 'sine', 0.35); },
-    skill() { noise(0.25, 0.12, 'bandpass', 900, 3200, 0, 1.2); tone(330, 990, 0.22, 0.06, 'triangle'); },
-    death() { tone(260, 90, 0.6, 0.12, 'triangle'); noise(0.4, 0.06, 'lowpass', 800, 150); },
-    heroDown() { tone(392, 196, 0.9, 0.1, 'sine'); tone(311, 155, 0.9, 0.07, 'sine', 0.08); },
-    inspire() { bell(1319, 1.0, 0.08); bell(1760, 1.0, 0.06, 0.08); noise(0.5, 0.06, 'highpass', 4000, 8000, 0, 0.5); },
-    levelup() { arp([523, 659, 784, 1047], 0.08, 0.07, 'square', 0.25); },
-    victory() { arp([523, 659, 784], 0.13, 0.08, 'square', 0.18); tone(1047, 1047, 0.7, 0.09, 'square', 0.4); tone(523, 523, 0.8, 0.06, 'triangle', 0.4); tone(784, 784, 0.8, 0.05, 'triangle', 0.4); },
-    defeat() { [392, 330, 262].forEach((f, i) => tone(f, f * 0.98, 0.6, 0.08, 'triangle', i * 0.4)); },
-    promote() { arp([523, 659, 784, 1047, 1319], 0.09, 0.07, 'triangle', 0.6); bell(2093, 1.2, 0.05, 0.45); },
-  };
-
-  // ---------- 環境音（待機室: 昼は風と鳥、夜は虫） ----------
   let amb = null;
   function startAmbient(kind) {
     if (!ctx) return;
     stopAmbient();
-    const s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true;
-    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 420;
-    const g = ctx.createGain(); g.gain.value = 0.05;
-    const lfo = ctx.createOscillator(), lg = ctx.createGain();
-    lfo.frequency.value = 0.08; lg.gain.value = 0.03; lfo.connect(lg); lg.connect(g.gain);
-    s.connect(f); f.connect(g); g.connect(ambBus); s.start(); lfo.start();
-    amb = { kind, nodes: [s, lfo], timer: 0 };
-    const chirp = () => {
-      if (!amb || !ok()) return;
-      const night = typeof amb.night === 'function' ? amb.night() : 0;
-      if (amb.kind === 'room') {
-        if (night > 0.5) { for (let i = 0; i < 3; i++) tone(4200, 4200, 0.04, 0.012, 'sine', i * 0.07, ambBus); }      // 虫
-        else { const b = 2200 + Math.random() * 1500; tone(b, b * 1.3, 0.07, 0.02, 'sine', 0, ambBus); tone(b * 1.1, b * 0.9, 0.08, 0.016, 'sine', 0.1, ambBus); }  // 鳥
+    const loop = (name, filt) => {
+      const s = ctx.createBufferSource(); s.buffer = buffer('amb:' + name, AMB[name]); s.loop = true;
+      const g = ctx.createGain(); g.gain.value = 0;
+      let node = s; if (filt) { const f = ctx.createBiquadFilter(); f.type = filt[0]; f.frequency.value = filt[1]; s.connect(f); node = f; }
+      node.connect(g); g.connect(ambBus); s.start(0, R() * s.buffer.duration);
+      return { s, g };
+    };
+    const me = amb = { kind, night: null, live: {}, timer: 0 };
+    // 4 つの音を一度に作ると画面が止まるので、1 つずつ間をあけて作り、できたものから静かに鳴らし始める
+    const want = [['air'], ['fire', ['highpass', 90]], ['crickets', ['lowpass', 5600]], ['chord']];
+    const next = () => {
+      if (amb !== me) return;
+      const w = want.shift(); if (!w) return;
+      prepAmb(w[0], () => { if (amb !== me) return; me.live[w[0]] = loop(w[0], w[1]); me.mixNow(false, true); setTimeout(next, 40); });
+    };
+    const mixNow = (first, noBird) => {      // first: すぐ合わせる・noBird: 鳥を鳴らさない（新しい音を足したとき）
+      if (!amb) return;
+      const n = typeof amb.night === 'function' ? Math.max(0, Math.min(1, amb.night())) : 0, L = amb.live, t = ctx.currentTime, k = first ? 0.05 : 1.2;
+      const set = (name, v) => { if (L[name]) L[name].g.gain.setTargetAtTime(v, t, k); };
+      set('air', 0.024 - 0.007 * n);
+      set('crickets', 0.01 * n);
+      set('chord', 0.004 + 0.01 * n);
+      set('fire', 0.0055 * n);
+      if (!first && !noBird && n < 0.5 && ok() && R() < 0.22) {     // 昼だけ、ときどき鳥
+        const k2 = Math.floor(R() * 4);
+        voice(buffer('amb:bird' + k2, () => AMB.bird(k2)), 0.014 + R() * 0.01, (R() - 0.5) * 1.4, 0.9 + R() * 0.25, ambBus);
       }
     };
-    amb.timer = setInterval(() => { if (Math.random() < 0.45) chirp(); }, 1800);
+    me.mixNow = mixNow;
+    me.timer = setInterval(() => mixNow(false), 900);
+    next();
   }
   function stopAmbient() {
     if (!amb) return;
     clearInterval(amb.timer);
-    for (const n of amb.nodes) { try { n.stop(); } catch (e) { /* 止まっている */ } }
-    amb = null;
+    const live = amb.live; amb = null;
+    for (const v of Object.values(live)) { try { v.g.gain.setTargetAtTime(0, ctx.currentTime, 0.2); v.s.stop(ctx.currentTime + 1); } catch (e) { /* 止まっている */ } }
   }
 
   const Sound = {
     /** 効果音を鳴らす。同じ音は短い間に何度も鳴らさない */
     play(name, arg, gap) {
-      if (!ok() || !SFX[name]) return;
+      if (!ok() || !BUILD[name]) return;
       const now = performance.now();
       if (last[name] && now - last[name] < (gap == null ? 45 : gap)) return;
       last[name] = now;
-      try { SFX[name](arg); } catch (e) { /* 音が出なくても遊べる */ }
+      try { fire(name, arg); } catch (e) { /* 音が出なくても遊べる */ }
+      warm();
     },
-    /** 塔の中の出来事 → 音 */
-    event(e, heroSide) {
+    /** 塔の中の出来事 → 音（js/sound.js と同じ割り当て） */
+    event(e) {
       switch (e.type) {
         case 'hit':
           if (e.miss) this.play('miss', null, 120);
@@ -149,7 +387,12 @@
         default: break;
       }
     },
-    ambient(kind, nightFn) { if (!ctx) { this._pending = [kind, nightFn]; return; } if (!kind) { stopAmbient(); return; } if (amb && amb.kind === kind) { amb.night = nightFn; return; } startAmbient(kind); if (amb) amb.night = nightFn; },
+    ambient(kind, nightFn) {
+      if (!ctx) { this._pending = [kind, nightFn]; return; }
+      if (!kind) { stopAmbient(); return; }
+      if (amb && amb.kind === kind) { amb.night = nightFn; return; }
+      startAmbient(kind); if (amb) { amb.night = nightFn; amb.mixNow(true); }
+    },
     get muted() { return muted; },
     setMuted(m) {
       muted = !!m;
@@ -157,11 +400,12 @@
       unlock();
       if (master) master.gain.value = muted ? 0 : 0.8;
     },
-    /** テスト用: いまの音の大きさ（0〜1） */
+    names: Object.keys(BUILD),
+    /** テスト用: いまの音の大きさ（0〜1）・波形を作る時間 */
     _level() { if (!meter) return 0; const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a); let m = 0; for (const v of a) m = Math.max(m, Math.abs(v)); return m; },
-    _test() { return { ready: !!ctx, state: ctx ? ctx.state : 'none', muted, ambient: amb ? amb.kind : null }; },
+    _test() { return { ready: !!ctx, state: ctx ? ctx.state : 'none', muted, ambient: amb ? amb.kind : null, built: Object.keys(bufs).length }; },
+    _buildAll() { const t0 = performance.now(); let secs = 0; for (const n of Object.keys(BUILD)) { const d = n === 'summonPillar' ? BUILD[n]('gold') : BUILD[n](); secs += d.length / SR; } for (const n of ['air', 'crickets', 'chord', 'fire']) secs += AMB[n]().length / SR; return { ms: Math.round(performance.now() - t0), secs: Math.round(secs * 10) / 10 }; },
   };
-  // 最初のタップのあとで、待っていた環境音を始める
   root.addEventListener('pointerdown', () => { if (Sound._pending && ctx) { const p = Sound._pending; Sound._pending = null; Sound.ambient(p[0], p[1]); } }, { passive: true });
   root.Sound = Sound;
 })(window);

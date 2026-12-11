@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>星喚の塔 — 音の一覧</title>
+  <link rel="icon" href="icons/icon-64.png" type="image/png">
+  <style>
+    :root { color-scheme: dark; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; color: #e8ebf2; font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      background: radial-gradient(ellipse at 50% 20%, #2e3442, #181b23 70%, #101218); }
+    header { position: sticky; top: 0; z-index: 5; padding: 10px 12px; text-align: center; background: rgba(12, 14, 20, .86); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(205, 216, 232, .2); }
+    h1 { margin: 0; font: 700 16px "Yu Mincho", serif; letter-spacing: .16em; }
+    main { max-width: 640px; margin: 0 auto; padding: 12px 10px 40px; }
+    .lead { margin: 4px 0 12px; font-size: 13px; line-height: 1.7; color: #b8bfcc; }
+    h2 { margin: 22px 0 6px; padding: 4px 10px; font: 700 15px "Yu Mincho", serif; letter-spacing: .12em; border-left: 3px solid #b8c8e0; background: linear-gradient(90deg, rgba(255, 255, 255, .06), transparent); }
+    .row { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: center; padding: 6px 4px; border-bottom: 1px solid rgba(205, 216, 232, .08); }
+    .row b { font-size: 14px; }
+    .row small { display: block; font-size: 11px; color: #96a0b4; }
+    button { min-width: 74px; padding: 8px 10px; border: 1px solid rgba(205, 216, 232, .4); border-radius: 4px; background: rgba(255, 255, 255, .05); color: #eef2f8; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+    button.new { border-color: #e9c46a; color: #ffe7a8; background: rgba(233, 196, 106, .1); }
+    button[aria-pressed="true"] { background: linear-gradient(180deg, #e2ecfa, #9fb0c8); color: #0a0d14; border-color: #fff; }
+    @media (hover: hover) { button:hover { border-color: #fff; } }
+    button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+    .colh { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; font-size: 11px; color: #96a0b4; padding: 0 4px; }
+    .colh span { min-width: 74px; text-align: center; }
+    footer { margin-top: 24px; font-size: 12px; color: #8a93a6; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <header><h1>✦ 音の一覧</h1></header>
+  <main>
+    <p class="lead">ゲームで鳴る音を、ここで鳴らして確かめられます（js/sound.js）。音のファイルは使わず、打撃の重さ・火花・ガラスの鈴の響きを波形から計算して作り、鳴らすたびに高さと左右を少し変えています（第66版）。<br>イヤホンかスピーカーで聞いてください。</p>
+    
+    <div id="list"></div>
+    <footer>音の作り方は、moth-lantern-game-vfx（MIT ライセンス・Techartist）の音のコードの考え方を参考にしました。</footer>
+  </main>
+  <script src="js/sound.js"></script>
+  <script>
+    const S0 = window.Sound;
+    // ここでは「音を消す」の設定を無視して鳴らす（ゲームの設定は、ゲームを開いたときに戻る）
+    const wasMuted = S0.muted; S0.setMuted(false); if (wasMuted) try { localStorage.setItem('seikan-sound', 'off'); } catch (e) { /* 保存できなくてよい */ }
+    const ROWS = [
+      ['召喚', [
+        ['召喚の流れ（続けて）', '召喚の画面の 3.5 秒（溜め → 光の柱 → 金 → 光る → カード → 表に返る）', 'seq'],
+        ['溜める', '召喚の画面が暗くなり、魔法陣が回る', 'summonCharge'],
+        ['光の柱（青）', '★1〜★3', 'summonPillar', 'blue'],
+        ['光の柱（紫）', '★4〜★5', 'summonPillar', 'violet'],
+        ['光の柱（金）', '★6', 'summonPillar', 'gold'],
+        ['光る', '画面が白く光る', 'summonFlash'],
+        ['カードが現れる', '', 'cardIn'],
+        ['カードを返す', '', 'cardFlip'],
+        ['英雄が明かされる', '召喚の結果', 'reveal'],
+      ]],
+      ['画面', [
+        ['タップ', 'ボタンを押したとき', 'tap'],
+        ['開く', '', 'open'],
+        ['手に入れる', '手掛かり・遺物・音をオンにしたとき', 'coin'],
+        ['レベルアップ', '施設や英雄のレベルが上がったとき', 'levelup'],
+      ]],
+      ['塔の中の戦い', [
+        ['戦いの連続（続けて）', '打撃・矢・会心・空振り・回復・技を 3 秒ほど続けて鳴らす', 'battle'],
+        ['打撃', '近くで殴る・斬る', 'hit'],
+        ['会心', '', 'crit'],
+        ['矢・魔法の弾', '', 'shot'],
+        ['空振り', '', 'miss'],
+        ['回復', '', 'heal'],
+        ['技', '', 'skill'],
+        ['魔物が倒れる', '', 'death'],
+        ['英雄が倒れる', '', 'heroDown'],
+        ['閃き', 'ピンチで技を閃いたとき・言葉が届いたとき', 'inspire'],
+      ]],
+      ['結果', [
+        ['勝利', '', 'victory'],
+        ['敗北', '', 'defeat'],
+        ['昇級・覚醒', '', 'promote'],
+      ]],
+      ['待機室の環境音（もう一度押すと止まる）', [
+        ['昼', '風・鳥（4 種類）・遠くの和音', 'amb', 0],
+        ['夜', '虫の声・低い和音・灯のパチパチ', 'amb', 1],
+      ]],
+    ];
+    const list = document.getElementById('list');
+    let html = '';
+    ROWS.forEach(([title, rows]) => {
+      html += `<h2>${title}</h2>`;
+      rows.forEach(([name, note, key, arg], i) => {
+        const a = `data-key="${key}" data-arg="${arg == null ? '' : arg}"`;
+        html += `<div class="row"><div><b>${name}</b>${note ? `<small>${note}</small>` : ''}</div><button type="button" class="new" ${a}>鳴らす</button></div>`;
+      });
+    });
+    list.innerHTML = html;
+    const later = (ms, fn) => setTimeout(fn, ms);
+    function run(S, key, arg) {
+      if (key === 'seq') {
+        later(30, () => S.play('summonCharge')); later(1300, () => S.play('summonPillar', 'blue')); later(1950, () => S.play('summonPillar', 'gold', 0));
+        later(2450, () => S.play('summonFlash')); later(2650, () => S.play('cardIn')); later(3500, () => S.play('cardFlip')); later(3900, () => S.play('reveal'));
+        return;
+      }
+      if (key === 'battle') {
+        const seq = ['hit', 'hit', 'shot', 'hit', 'crit', 'miss', 'hit', 'shot', 'heal', 'hit', 'skill', 'hit', 'crit', 'death'];
+        seq.forEach((n, i) => later(i * 210 + (Math.random() * 60), () => S.play(n, null, 0)));
+        return;
+      }
+      S.play(key, arg || undefined, 0);
+    }
+    let ambOn = null;
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('button'); if (!b) return;
+      const S = S0, key = b.dataset.key, arg = b.dataset.arg;
+      if (key === 'amb') {
+        const night = Number(arg);
+        S.ambient(null);
+        document.querySelectorAll('button[data-key="amb"]').forEach(x => x.setAttribute('aria-pressed', 'false'));
+        if (ambOn === night) { ambOn = null; return; }
+        ambOn = night;
+        // 最初のタップで音の準備ができてから始める
+        setTimeout(() => S.ambient('room', () => night), 60);
+        b.setAttribute('aria-pressed', 'true');
+        return;
+      }
+      // 音の準備（最初のタップ）が済んでから鳴らす
+      setTimeout(() => run(S, key, arg), 40);
+    });
+  </script>
+</body>
+</html>
