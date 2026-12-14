@@ -185,7 +185,7 @@
       layers.grade.dataset.sig = sig;
     }, 'image/png');
   }
-  let lastSky = null, lastDark = 0;      // 第64版: lastDark はミラのランタンの光に使う
+  let lastSky = null;
   function applyTime() {
     if (!container || !layers.night) return;
     const s = skyAt(clockHour());
@@ -193,7 +193,6 @@
     container.style.setProperty('--sky-bottom', s.bottom);
     container.style.setProperty('--stars', s.stars.toFixed(2));
     const dark = s.dark > 0.01;
-    lastDark = s.dark;
     layers.night.style.display = dark ? '' : 'none';
     const q = skyAt(Math.round(clockHour() * 10) / 10);
     if (dark) bakeNight(q);
@@ -301,7 +300,6 @@
     svg.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, e.clientX, e.clientY); }, { passive: false });
   }
   function tapTarget(t) {
-    if (t && t.closest && t.closest('[data-mira]')) return { mira: true };
     const h = t && t.closest && t.closest('[data-hero]');
     if (h) return { hero: h.getAttribute('data-hero') };
     const k = t && t.closest && t.closest('[data-key]');
@@ -309,7 +307,6 @@
     return null;
   }
   function onTap(hit) {
-    if (hit.mira) { say('mira', null, true, MIRA_LINES[Math.floor(Math.random() * MIRA_LINES.length)]); if (opts.onMira) opts.onMira(); return; }
     if (hit.hero) {
       if (hit.hero.startsWith('demo')) { say(hit.hero, null, true, demoLine(hit.hero)); return; }
       for (const h of Object.values(heroes)) h.selected = h.id === hit.hero;
@@ -342,7 +339,7 @@
     svg.innerHTML = html;
     layers = { objs: svg.querySelector('.bm-objs'), fx: svg.querySelector('.bm-fx'), night: svg.querySelector('.bm-night'), grade: svg.querySelector('.bm-grade') };
     bakeSig = ''; gradeSig = '';
-    makeMira();
+    makeLife();                                        // 第67版: 雲の影・滝・煙と火花・鳥と蛍
     const stars = document.createElement('div'); stars.className = 'bm-sky'; stars.setAttribute('aria-hidden', 'true'); stars.innerHTML = '<i class="bm-stars"></i><i class="bm-moon"></i>'; container.insertBefore(stars, svg);
     plotEls = {};
     for (const key of Object.keys(PLOTS)) {
@@ -406,50 +403,6 @@
     if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height }; urlCache.set(c, u); }
     return u;
   }
-  // ---------- 第64版: 案内役「灯守のミラ」。時空の隙間（塔の入口）の前で、ゆっくり歩いたり立ち止まったりする。タップすると話しかけてくる ----------
-  const MIRA_H = 60, MIRA_FW = 160, MIRA_FH = 200;          // マップでの高さ・ちびキャラの絵の 1 コマ（img/guide/mira_chibi.webp: 正面・右へ歩く A・B・後ろ）
-  const MIRA_AREA = { x0: 1395, x1: 1590, y0: 360, y1: 420 };   // 時空の隙間の前の、ミラが歩く範囲
-  let mira = null;
-  function makeMira() {
-    const e = mk('g', { class: 'bm-mira bm-obj', 'data-mira': '1' }, layers.objs);
-    const w = MIRA_H * MIRA_FW / MIRA_FH;
-    e.innerHTML = `<ellipse cx="0" cy="0" rx="11" ry="4" fill="rgba(0,0,0,.3)"/><g class="mira-flip"><svg class="mira-img" x="${(-w / 2).toFixed(1)}" y="${-MIRA_H}" width="${w.toFixed(1)}" height="${MIRA_H}" viewBox="0 0 ${MIRA_FW} ${MIRA_FH}" overflow="hidden"><image href="img/guide/mira_chibi.webp" width="${MIRA_FW * 4}" height="${MIRA_FH}"/></svg></g><rect x="-14" y="${-MIRA_H}" width="28" height="${MIRA_H + 4}" fill="transparent"><title>灯守のミラ</title></rect>`;
-    const glow = mk('circle', { class: 'mira-glow', r: '16', fill: 'url(#miraGlow)', 'pointer-events': 'none' }, layers.fx);
-    if (!svg.querySelector('#miraGlow')) svg.insertAdjacentHTML('afterbegin', '<defs><radialGradient id="miraGlow"><stop offset="0" stop-color="#cfe8ff" stop-opacity=".95"/><stop offset=".4" stop-color="#9cc8ff" stop-opacity=".45"/><stop offset="1" stop-color="#9cc8ff" stop-opacity="0"/></radialGradient></defs>');
-    mira = { el: e, img: e.querySelector('.mira-img'), flip: e.querySelector('.mira-flip'), glow, x: 1500, y: 392, tx: null, ty: null, wait: rnd(2, 5), face: 1, frame: -1, walkT: 0 };
-    placeMira();
-  }
-  function placeMira() {
-    const m = mira;
-    m.el.setAttribute('transform', `translate(${m.x.toFixed(1)},${m.y.toFixed(1)})`);
-    m.el.__y = m.y;
-    m.flip.setAttribute('transform', m.face < 0 ? 'scale(-1,1)' : '');
-    // 夜は、手に持つランタンの星のかけらが光る（暗さの幕より上に描く）
-    const dark = (lastDark || 0);
-    m.glow.setAttribute('cx', (m.x + m.face * 9).toFixed(1)); m.glow.setAttribute('cy', (m.y - MIRA_H * 0.36).toFixed(1));
-    m.glow.setAttribute('opacity', Math.min(1, dark * 1.6).toFixed(2));
-  }
-  function setMiraFrame(k) { if (mira.frame === k) return; mira.frame = k; mira.img.setAttribute('viewBox', `${k * MIRA_FW} 0 ${MIRA_FW} ${MIRA_FH}`); }
-  function stepMira(dt) {
-    const m = mira;
-    if (!m) return;
-    if (m.tx == null) {
-      m.wait -= dt;
-      setMiraFrame(m.back ? 3 : 0);
-      if (m.wait <= 0) {
-        if (Math.random() < 0.25) { m.back = !m.back; m.wait = rnd(2, 4); }            // ときどき、時空の隙間のほうをふり返る
-        else { m.back = false; m.tx = rnd(MIRA_AREA.x0, MIRA_AREA.x1); m.ty = rnd(MIRA_AREA.y0, MIRA_AREA.y1); }
-      }
-    } else {
-      const dx = m.tx - m.x, dy = m.ty - m.y, d = Math.hypot(dx, dy), sp = 26 * dt;
-      if (d <= sp) { m.x = m.tx; m.y = m.ty; m.tx = null; m.wait = rnd(4, 9); }
-      else { m.x += dx / d * sp; m.y += dy / d * sp; if (Math.abs(dx) > 2) m.face = dx < 0 ? -1 : 1; }
-      m.walkT += dt;
-      setMiraFrame(m.tx == null ? 0 : (Math.floor(m.walkT * 3.2) % 2 ? 2 : 1));
-    }
-    placeMira();
-  }
-  const MIRA_LINES = ['塔の入口は、ここだよ', '灯は、まだ消えてない', 'みんな、がんばってるね', '困ったら、わたしに聞いて', '星の光、きれいだね'];
   function demoLine(id) { return ['……訓練の時間だ。', '魔力の流れが、きれい。', '風が気持ちいいね。', '今日もみんな無事でありますように。'][Number(id.slice(4)) % 4]; }
   function makeHero(id) {
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
@@ -488,6 +441,7 @@
       if (info.work === 'farm') return { x: w.x + rnd(-170, 150), y: w.y + rnd(-90, 80), act: 'work', node: 'FA' };
       if (info.work === 'lumber') return { x: w.x + rnd(-90, 80), y: w.y + rnd(20, 70), act: 'work', node: 'L' };
       if (info.work === 'mine') return { x: w.x + rnd(-150, 120), y: w.y + rnd(20, 110), act: 'work', node: 'MI' };
+      if (info.work === 'armory') return { x: w.x + rnd(-60, 60), y: w.y + rnd(84, 104), act: 'work', node: 'A' };   // 第67版: 鍛冶場の前で槌を振る（火花が散る）
     }
     if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-140, 140), y: P.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (info.activity === 'rest') { if (chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
@@ -538,10 +492,179 @@
     setTimeout(() => e.remove(), 400);
   }
 
+  // ---------- 第67版: 待機室の動き（雲の影・滝・煙と火花・昼の鳥と夜の蛍）。島の絵は 1 枚の止まった絵なので、その上に重ねて動かす ----------
+  // 滝: [中心 x, 落ち始めの y, 幅, 長さ]（island.webp の上で測った）
+  const FALLS = [[213, 1045, 22, 320], [882, 1006, 20, 230], [938, 1019, 24, 450], [1840, 1019, 20, 380], [2077, 874, 40, 440], [2236, 811, 22, 380]];
+  // 煙突: 施設の絵の左上からの位置（Lv1〜5）。鍛冶場の Lv1 はたき火
+  const CHIMNEY = { armory: [[[70, 86]], [[82, 12]], [[74, 12]], [[87, 12], [113, 8]], [[109, 16], [150, 44]]], dorm: [[], [[66, 12]], [[69, 12]], [], [[103, 20], [211, 40]]] };
+  // 蛍の集まる草むら・木立: [x, y, 半径]
+  const GLADES = [[640, 610, 170], [470, 880, 190], [1120, 420, 230], [1560, 800, 140], [1020, 1010, 150], [1290, 1260, 190], [1760, 470, 150], [2060, 600, 120], [1500, 380, 150]];
+  // 雲の影が流れるのは島の地面の上だけ（だいたいの形）
+  const GROUND = '284,760 365,598 620,470 897,340 1187,205 1348,139 1719,139 1897,211 2050,400 2290,560 2348,727 2316,953 2290,1060 1800,1250 1500,1460 900,1380 300,1220';
+  const WIND = 16;                                     // 風の速さ（マップの単位/秒・右へ）
+  const calm = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let life = null;
+  function makeLife() {
+    life = null;
+    if (calm) return;                                  // 動きを減らす設定のときは、何も足さない
+    const defs = '<defs>'
+      + '<radialGradient id="lfShade"><stop offset="0" stop-color="#14202e" stop-opacity=".42"/><stop offset=".55" stop-color="#14202e" stop-opacity=".3"/><stop offset="1" stop-color="#14202e" stop-opacity="0"/></radialGradient>'
+      + '<radialGradient id="lfSmoke"><stop offset="0" stop-color="#e6e2da" stop-opacity=".85"/><stop offset="1" stop-color="#e6e2da" stop-opacity="0"/></radialGradient>'
+      + '<radialGradient id="lfGlow"><stop offset="0" stop-color="#f4ffb0" stop-opacity=".9"/><stop offset=".35" stop-color="#c8ff6a" stop-opacity=".35"/><stop offset="1" stop-color="#c8ff6a" stop-opacity="0"/></radialGradient>'
+      + '<linearGradient id="lfFallG" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".7" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>'
+      + '<mask id="lfFallM" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#lfFallG)"/></mask>'
+      + '<clipPath id="lfGround"><polygon points="' + GROUND + '"/></clipPath>'
+      + '</defs>';
+    // 滝（島の絵のすぐ上・夜の暗さの幕の下）
+    const low = mk('g', { class: 'bm-life-low', 'pointer-events': 'none' });
+    svg.insertBefore(low, svg.querySelector('.bm-areas'));
+    let h = defs;
+    for (const [cx, y0, w, len] of FALLS) {
+      h += '<g mask="url(#lfFallM)">';
+      const n = Math.max(4, Math.round(w / 4));
+      for (let i = 0; i < n; i++) {
+        const x = (cx - w / 2 + (i + 0.5) * w / n + rnd(-1.5, 1.5)).toFixed(1), dash = rnd(10, 26);
+        h += `<line class="bm-fall" x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + len}" stroke="#fff" stroke-width="${rnd(1.4, 3.2).toFixed(1)}" stroke-opacity="${rnd(0.28, 0.6).toFixed(2)}" stroke-dasharray="${dash.toFixed(0)} ${(48 - dash).toFixed(0)}" style="animation-duration:${rnd(0.55, 0.95).toFixed(2)}s;animation-delay:-${rnd(0, 1).toFixed(2)}s"/>`;
+      }
+      h += '</g>';
+    }
+    low.innerHTML = h;
+    // 雲の影と煙（建物と英雄の上・夜の暗さの幕の下）
+    const mid = mk('g', { class: 'bm-life-mid', 'pointer-events': 'none' });
+    svg.insertBefore(mid, layers.grade);
+    const shadeG = mk('g', { 'clip-path': 'url(#lfGround)' }, mid);
+    const shades = [];
+    for (let i = 0; i < 3; i++) {
+      const e = mk('ellipse', { rx: rnd(360, 520).toFixed(0), ry: rnd(150, 220).toFixed(0), fill: 'url(#lfShade)' }, shadeG);
+      shades.push({ e, x: rnd(-300, W), y: rnd(250, 1250), v: WIND * rnd(0.85, 1.25) });
+    }
+    const smokeG = mk('g', {}, mid);
+    // 火花・鳥・蛍（いちばん上。夜は暗さの幕の上で光る）
+    const top = mk('g', { class: 'bm-life-top', 'pointer-events': 'none' }, layers.fx);
+    const sparkG = mk('g', {}, top), birdG = mk('g', {}, top), flyG = mk('g', {}, top);
+    const flies = [];
+    for (let i = 0; i < 28; i++) {
+      const [gx, gy, r] = GLADES[i % GLADES.length];
+      const e = mk('g', {}, flyG);
+      e.innerHTML = '<circle r="18" fill="url(#lfGlow)"/><circle r="3" fill="#f6ffc4"/>';
+      flies.push({ e, gx: gx + rnd(-r, r) * 0.6, gy: gy + rnd(-r, r) * 0.35, r: r * 0.5, ph: rnd(0, 6.3), sp: rnd(0.15, 0.35), bl: rnd(1.2, 2.6) });
+    }
+    life = { shades, smokeG, smokes: [], smokeT: {}, sparkG, sparks: [], birdG, flocks: [], birdT: rnd(3, 8), flyG, flies, nightV: -1 };
+  }
+  /** 煙突の位置（マップの座標）。建っていなければ空 */
+  function chimneys(key) {
+    const lv = levels[key] || 0;
+    if (!lv || !CHIMNEY[key]) return [];
+    const F = foot(key, lv), p = PLOTS[key];
+    return CHIMNEY[key][lv - 1].map(([cx, cy]) => ({ x: p.x - F.w / 2 + cx, y: p.y - F.dy + cy }));
+  }
+  function puff(x, y, big) {
+    const L = life;
+    if (L.smokes.length > 40) return;
+    const e = mk('circle', { r: '6', fill: 'url(#lfSmoke)' }, L.smokeG);
+    L.smokes.push({ e, x, y, t: 0, life: rnd(3, 4.2), r0: big ? 7 : 5, r1: big ? 30 : 22, rise: rnd(70, 110), sway: rnd(0, 6.3) });
+  }
+  function spark(x, y) {
+    const L = life;
+    if (L.sparks.length > 60) return;
+    const e = mk('circle', { r: rnd(1, 1.9).toFixed(1), fill: chance(0.5) ? '#ffd36a' : '#ff9a3c' }, L.sparkG);
+    L.sparks.push({ e, x, y, vx: rnd(-55, 55), vy: rnd(-120, -60), t: 0, life: rnd(0.35, 0.7) });
+  }
+  function stepLife(dt) {
+    const L = life;
+    if (!L) return;
+    const night = nightLevel(), day = 1 - night;
+    // 雲の影（夜は消える）
+    for (const c of L.shades) {
+      c.x += c.v * dt;
+      if (c.x > W + 600) { c.x = -600; c.y = rnd(250, 1250); }
+      c.e.setAttribute('cx', c.x.toFixed(0)); c.e.setAttribute('cy', c.y.toFixed(0));
+    }
+    if (Math.abs(L.shadeV - day) > 0.01 || L.shadeV == null) { L.shadeV = day; for (const c of L.shades) c.e.setAttribute('opacity', day.toFixed(2)); }
+    // 煙: 鍛冶場はいつも（鍛冶をしている英雄がいると多く）、宿舎は朝と夕方（ご飯の支度）
+    const hr = clockHour();
+    const smiths = Object.values(heroes).filter(x => x.arrived === 'work' && !x.moving && x.info && x.info.work === 'armory');
+    const src = [['armory', smiths.length ? 0.45 : 0.9, smiths.length > 0]];
+    if ((hr >= 6 && hr < 9) || (hr >= 17 && hr < 20.5)) src.push(['dorm', 1.1, false]);
+    for (const [key, every, big] of src) {
+      L.smokeT[key] = (L.smokeT[key] || rnd(0, every)) - dt;
+      if (L.smokeT[key] > 0) continue;
+      L.smokeT[key] = every * rnd(0.8, 1.25);
+      for (const c of chimneys(key)) puff(c.x + rnd(-2, 2), c.y, big);
+    }
+    for (const p of L.smokes.slice()) {
+      p.t += dt;
+      const u = p.t / p.life;
+      if (u >= 1) { p.e.remove(); L.smokes.splice(L.smokes.indexOf(p), 1); continue; }
+      const x = p.x + WIND * 0.9 * p.t + Math.sin(p.t * 1.3 + p.sway) * 4, y = p.y - p.rise * Math.sqrt(u) * p.life / 3.5;
+      p.e.setAttribute('cx', x.toFixed(1)); p.e.setAttribute('cy', y.toFixed(1));
+      p.e.setAttribute('r', (p.r0 + (p.r1 - p.r0) * u).toFixed(1));
+      p.e.setAttribute('opacity', (Math.min(1, u * 6) * (1 - u) * 0.75).toFixed(2));
+    }
+    // 火花: 鍛冶場の前で槌を振る英雄から
+    for (const hh of smiths) {
+      hh.sparkT = (hh.sparkT || 0) - dt;
+      if (hh.sparkT <= 0) { hh.sparkT = rnd(0.5, 1.1); const n = 3 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) spark(hh.x + (hh.face || 1) * 14, hh.y - 22); }
+    }
+    for (const p of L.sparks.slice()) {
+      p.t += dt;
+      if (p.t >= p.life) { p.e.remove(); L.sparks.splice(L.sparks.indexOf(p), 1); continue; }
+      p.vy += 320 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      p.e.setAttribute('cx', p.x.toFixed(1)); p.e.setAttribute('cy', p.y.toFixed(1));
+      p.e.setAttribute('opacity', (1 - p.t / p.life).toFixed(2));
+    }
+    // 昼の鳥: ときどき群れが横切る
+    if (day > 0.6) {
+      L.birdT -= dt;
+      if (L.birdT <= 0 && L.flocks.length < 2) {
+        L.birdT = rnd(12, 26);
+        const dir = chance(0.5) ? 1 : -1, n = 3 + Math.floor(Math.random() * 4), y0 = rnd(140, 900), v = rnd(110, 150);
+        const g = mk('g', {}, L.birdG), birds = [];
+        for (let i = 0; i < n; i++) {
+          const k = Math.ceil(i / 2) * (i % 2 ? 1 : -1);
+          // 白い鳥（濃い縁どりで絵の線にまぎれない）と、地面に落ちる影
+          const D = 'M-20 0 Q-9 -11 0 0 Q9 -11 20 0';
+          const e = mk('g', {}, g);
+          const sh = mk('path', { d: D, fill: 'none', stroke: '#16202c', 'stroke-opacity': '.28', 'stroke-width': '4', 'stroke-linecap': 'round' }, e);
+          const w = mk('g', {}, e);
+          mk('path', { d: D, fill: 'none', stroke: '#26303c', 'stroke-width': '6', 'stroke-linecap': 'round' }, w);
+          mk('path', { d: D, fill: 'none', stroke: '#f6f2e8', 'stroke-width': '3', 'stroke-linecap': 'round' }, w);
+          birds.push({ e, sh, w, dx: -Math.abs(k) * 44 * dir, dy: k * 26, ph: rnd(0, 6.3), fl: rnd(6, 8) });
+        }
+        L.flocks.push({ g, birds, x: dir > 0 ? -150 : W + 150, y: y0, dir, v, t: 0 });
+      }
+    }
+    for (const fl of L.flocks.slice()) {
+      fl.t += dt; fl.x += fl.dir * fl.v * dt;
+      if (fl.x < -300 || fl.x > W + 300) { fl.g.remove(); L.flocks.splice(L.flocks.indexOf(fl), 1); continue; }
+      for (const b of fl.birds) {
+        const flap = Math.sin(fl.t * b.fl + b.ph);
+        const s = `scale(${fl.dir},${flap.toFixed(2)})`;
+        b.e.setAttribute('transform', `translate(${(fl.x + b.dx).toFixed(1)},${(fl.y + b.dy + Math.sin(fl.t * 1.7 + b.ph) * 6).toFixed(1)})`);
+        b.w.setAttribute('transform', s);
+        b.sh.setAttribute('transform', `translate(${(-40 * fl.dir).toFixed(0)},90) ${s}`);
+      }
+      fl.g.setAttribute('opacity', Math.min(1, day * 1.4).toFixed(2));
+    }
+    // 夜の蛍: ふわふわ漂い、明るくなったり暗くなったりする
+    const nv = night > 0.35 ? Math.min(1, (night - 0.35) / 0.4) : 0;
+    if (nv !== L.nightV) { L.nightV = nv; L.flyG.style.display = nv > 0 ? '' : 'none'; }
+    if (nv > 0) {
+      const tt = t;
+      for (const fy of L.flies) {
+        const x = fy.gx + Math.sin(tt * fy.sp + fy.ph) * fy.r + Math.sin(tt * fy.sp * 2.3 + fy.ph * 2) * fy.r * 0.3;
+        const y = fy.gy + Math.cos(tt * fy.sp * 1.3 + fy.ph) * fy.r * 0.45 - 20;
+        const b = Math.max(0, Math.sin(tt * fy.bl + fy.ph));
+        fy.e.setAttribute('transform', `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+        fy.e.setAttribute('opacity', (nv * (0.15 + 0.85 * b * b)).toFixed(2));
+      }
+    }
+  }
+
   // ---------- 吹き出し ----------
   function voiceLine(id, key) { const def = D.heroById[id]; const v = def && def.voice && def.voice[key]; return v && v.length ? v[Math.floor(Math.random() * v.length)] : null; }
   function say(id, key, force, text) {
-    if (!bubbleLayer || (!heroes[id] && !(id === 'mira' && mira))) return false;
+    if (!bubbleLayer || !heroes[id]) return false;
     const now = performance.now();
     if (!force && lastSay[id] && now - lastSay[id] < 7000) return false;
     text = text || voiceLine(id, key);
@@ -560,9 +683,9 @@
     const rect = container.getBoundingClientRect();
     for (const b of bubbles.slice()) {
       b.t += dt;
-      const h = b.id === 'mira' ? mira : heroes[b.id];
+      const h = heroes[b.id];
       if (!h || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
-      const p = toScreen(h.x, h.y - (b.id === 'mira' ? MIRA_H : HERO_H) - 4);
+      const p = toScreen(h.x, h.y - HERO_H - 4);
       b.el.style.transform = `translate(${(p.x - rect.left).toFixed(1)}px, ${(p.y - rect.top).toFixed(1)}px) translate(-50%, -100%)`;
       b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
       b.el.hidden = p.x < rect.left - 40 || p.x > rect.right + 40 || p.y < rect.top || p.y > rect.bottom;
@@ -635,7 +758,7 @@
     t += dt;
     if (!svg || !svg.isConnected) return;
     for (const h of Object.values(heroes)) stepHero(h, dt);
-    stepMira(dt);
+    stepLife(dt);
     // 奥から手前へ並べ直す（手前の物が上に重なる）
     frame.sortT = (frame.sortT || 0) - dt;
     if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
@@ -648,7 +771,7 @@
   // 奥から手前へ並べる。第25版: 建物（<image>）を DOM の中で動かすとスマホで点滅するので、毎回動かすのは英雄だけにする
   function sortObjs() {
     const y = (e) => (e.__y != null ? e.__y : Number(e.getAttribute('data-y')) || 0);
-    const isHero = (e) => e.hasAttribute('data-hero') || e.hasAttribute('data-mira');
+    const isHero = (e) => e.hasAttribute('data-hero');
     const kids = [...layers.objs.children];
     const cur = kids.filter(e => !isHero(e));
     const statics = cur.slice().sort((a, b) => y(a) - y(b));
@@ -783,6 +906,9 @@
     },
     stop() { running = false; cancelAnimationFrame(raf); if (root.Sound) root.Sound.ambient(null); },
     refresh() { if (opts && svg) sync(); },
+    /** テスト用（第67版）: 待機室の動きの様子 */
+    _life() { const L = life; return L ? { falls: svg.querySelectorAll('.bm-fall').length, shades: L.shades.map(c => Math.round(c.x)), smokes: L.smokes.length, sparks: L.sparks.length, flocks: L.flocks.length, flies: L.nightV, chimneys: { armory: chimneys('armory'), dorm: chimneys('dorm') } } : null; },
+    _birdNow() { if (life) life.birdT = 0; },
     resize() { applyCam(); },
     is2D() { return true; },
     setView2D() { /* 第19版: 待機所はいつも2Dのマップ */ },

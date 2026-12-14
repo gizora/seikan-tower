@@ -183,7 +183,6 @@
       onHero: (id) => heroCard(id),
       onBuilding: (key) => (key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
-      onMira: () => miraModal(),          // 第64版
     });
     syncViewBtn();
   }
@@ -574,28 +573,6 @@
   const miraFace = (f) => `<i class="mira-face" style="--f:${f}" aria-hidden="true"></i>`;
   const miraSay = (f, html) => `<div class="mira-say">${miraFace(f)}<p class="mira-bubble">${html}</p></div>`;
   const CH_FACE = [0, 3, 3, 4, 5, 3, 5, 3, 2, 5];          // 章の始まりのミラの表情（章ごと）
-  const MIRA_TIPS = [
-    [0, '英雄をタップすると、その子のくわしい様子が見られるよ'],
-    [0, '塔の中では、手掛かりを調べると任務がわかるの'],
-    [1, '施設は、画面の右上の「▲ Lv」でレベルを上げられるよ'],
-    [0, '夜になると、英雄たちは宿舎で眠るの。ここの1日は24分だよ'],
-    [3, '倒れた英雄は、もう戻らない……。無理はさせないでね'],
-    [1, '鍛冶場では、鍛冶の得意な英雄が武器を作ってくれるよ'],
-    [5, '7階・27階・47階は町を守る戦い。準備の時間に、門の前へ柵と罠を置けるよ'],
-    [1, '留守のあいだも、英雄たちは勝手に訓練してるよ'],
-  ];
-  /** 第64版: 待機室のミラをタップしたとき。困っていそうなことがあれば先に教え、なければ遊び方のひとこと */
-  function miraModal() {
-    const s = S();
-    let f, line;
-    if (!Object.keys(s.heroes).length) { f = 0; line = 'まずは召喚所で英雄を呼ぼう。はじめの1回は無料だよ'; }
-    else if (s.quarrels.length) { f = 3; line = '喧嘩している英雄がいるみたい……。早く仲裁してあげて'; }
-    else if (s.proposals.length) { f = 1; line = '英雄から提案が届いてるよ。ベルのお知らせから見てあげて'; }
-    else { [f, line] = MIRA_TIPS[Math.floor(Math.random() * MIRA_TIPS.length)]; }
-    openModal(`<h2 id="modal-title">灯守のミラ</h2>
-      <div class="mira-intro small"><img class="mira-stand" src="img/guide/mira_stand.webp" alt=""><div class="mira-bubble">${miraFace(f)}<span>「${esc(line)}」</span></div></div>
-      <div class="modal-actions"><button type="button" class="btn" data-action="help">遊び方を聞く</button><button type="button" class="btn btn-gold" data-action="close">ありがとう</button></div>`);
-  }
   /** 第49版: 階の画面の物語。第56版: 長いので、たたんでおき、開くと読める */
   function storyBoxHTML(i) {
     const m = missionOf(i);

@@ -1205,5 +1205,8 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .mira-intro .mira-stand { width: 92px; height: auto; flex: none; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .45)); }
 .mira-intro .mira-bubble { flex: 1; display: flex; flex-direction: column; gap: 4px; margin-bottom: 18px; }
 .mira-intro .mira-bubble b:first-child { color: #bcd8ff; font-size: 12px; letter-spacing: .08em; }
-.mira-intro.small .mira-stand { width: 110px; }
-.mira-intro.small .mira-bubble { flex-direction: row; align-items: center; gap: 8px; margin-bottom: 40px; }
+
+/* ---------- 第67版: 待機室の動き（滝の流れ）。雲の影・煙・火花・鳥・蛍は base_map.js で動かす ---------- */
+.bm-fall { animation: bm-fall .8s linear infinite; }
+@keyframes bm-fall { to { stroke-dashoffset: -96; } }
+@media (prefers-reduced-motion: reduce) { .bm-fall { animation: none; } }
