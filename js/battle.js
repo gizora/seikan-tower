@@ -1864,7 +1864,7 @@
         if (sk && sk.type === 'heal_all' && u.skillT <= 0 && (force || needy.length >= 2 || needy[0].hp / needy[0].maxHp < 0.3)) {
           if (u.atkT <= 0) {
             u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
-            this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, x: u.x, y: u.y });
+            this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, tech: sk.id, x: u.x, y: u.y });
             this.usedSkill(u, sk);
             for (const a of allies) if (this.dist(a, u) < 7) this.heal(u, a, sk.mult);
             if (force) u.order = null;
@@ -1968,14 +1968,14 @@
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.tauntT = 6; u.guardT = 4; this.summary.skills++;
       for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
       if (sk.partyDef) for (const a of this.aliveHeroes()) if (this.dist(a, u) < 7) a.defUpT = 8;
-      this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', x: u.x, y: u.y });
+      this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', tech: sk.id, x: u.x, y: u.y });
       this.usedSkill(u, sk);
       u.action = 'skill'; if (force) u.order = null;
       return;
     }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
-      this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type, x: target.x, y: target.y });
+      this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type, tech: sk.id, x: target.x, y: target.y });
       this.usedSkill(u, sk);
       if (sk.type === 'single') { this.damage(u, target, sk.mult, sk.sure, false, 'skill'); if (sk.partyAtk) for (const a of this.aliveHeroes()) a.atkUpT = 8; }
       else if (sk.type === 'multi') {

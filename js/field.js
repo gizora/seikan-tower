@@ -83,6 +83,9 @@
     ambient = [];
     for (const f of fxList) { world.scene.remove(f.mesh); f.dispose(); }
     fxList = [];
+    for (const sh of shots) disposeShot(sh);
+    shots = []; volley = {}; timers = [];
+    if (root.TechFX) TechFX.clear();
     for (const n of numbers) n.el.remove();
     numbers = [];
     for (const b of bubbles) b.el.remove();
@@ -1160,9 +1163,9 @@
   const WANDS = { staff: 1, wand: 1, orb: 1, tome: 1 };
   const AOE_FX = { 業火: 'magic_fire', 雷撃: 'magic_thunder', 星くず: 'magic_star' };
   function sheetStyle() { return root.SlashFX && W3.sheetBillboard ? root.SlashFX.style() : 'old'; }
-  function sheetAt(key, x, y, z, flip) {
+  function sheetAt(key, x, y, z, flip, color) {
     if (fxList.length > 14) return null;
-    const f = W3.sheetBillboard(key, sheetStyle(), { flip });
+    const f = W3.sheetBillboard(key, sheetStyle(), { flip, color });
     if (!f) return null;
     f.mesh.position.set(x, y, z);
     world.scene.add(f.mesh);
@@ -1194,19 +1197,196 @@
     numbers.push({ el, id, t: 0, dx: (Math.random() - 0.5) * 20 });
   }
 
+  // ---------- 第71版: 飛んでいく矢と魔法 ----------
+  // 遠くから撃つ攻撃（弓・魔法・遠くの魔物）は、前は当たった相手に火花が出るだけだった。
+  // 撃った人から相手まで矢や魔法の玉を飛ばし、着いたときに火花と数字を出す。
+  let shots = [];
+  const ORB_COLOR = { holy: 0xffe8a0, curse: 0xc070ff, eye: 0xff6a8a, ice: 0x9ae4ff };
+  let orbTex = null;
+  function orbTexture() {
+    if (orbTex) return orbTex;
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.85)'); gr.addColorStop(0.6, 'rgba(255,255,255,0.25)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    orbTex = new THREE.CanvasTexture(c);
+    return orbTex;
+  }
+  /** 撃つ人の飛び道具の種類。null なら飛ばさない（近くで殴る） */
+  function shotKind(rec) {
+    const u = rec && rec.u;
+    if (!u || !(u.range > 2)) return null;
+    if (u.side === 'hero') {
+      if (u.cls === 'archer' || u.weapon === 'bow' || u.weapon === 'crossbow') return 'arrow';
+      if (u.healer || u.cls === 'priest') return 'holy';
+      return 'fire';
+    }
+    const tpl = D.ENEMIES[u.key] || {};
+    if (tpl.sprite === 'eye') return 'eye';
+    if (u.key === 'iceWitch') return 'ice';
+    return 'curse';
+  }
+  function makeOrb(color, size) {
+    const m = new THREE.SpriteMaterial({ map: orbTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const s = new THREE.Sprite(m);
+    s.scale.set(size, size, 1);
+    s.renderOrder = 6;
+    s.layers.set(W3.CRISP);
+    world.scene.add(s);
+    return s;
+  }
+  /** 飛び道具を出す。着いたら onArrive。
+   *  o: kind（arrow / fire / orb / holy など）, big（技の大きい火の玉）, toPos（相手でなく場所へ）, delay, speed,
+   *     tint（矢の色）, color / core / size / trail（魔法の玉の色・芯の色・大きさ・尾の数）, fromSky（敵の上の空から降らせる）, streak（矢の光の尾 { color, w }） */
+  function launchShot(fromRec, toRec, onArrive, o) {
+    o = o || {};
+    const kind = o.kind || shotKind(fromRec);
+    if (!kind || !world || shots.length > 30) return false;
+    const a = fromRec.mesh.position, b = toRec ? toRec.mesh.position : o.toPos;
+    if (!b) return false;
+    const p1 = toRec ? new THREE.Vector3(b.x, b.y + toRec.h * 0.5, b.z) : new THREE.Vector3(b.x, b.y + 0.5, b.z);
+    const p0 = o.fromSky ? new THREE.Vector3(p1.x - 1.2 + Math.random() * 0.6, p1.y + 4.5, p1.z - 0.4 + Math.random() * 0.4)
+      : new THREE.Vector3(a.x, a.y + fromRec.h * 0.55, a.z);
+    const dist = p0.distanceTo(p1);
+    const speed = o.speed || (kind === 'arrow' ? 15 : kind === 'fire' ? (o.big ? 8 : 10) : 9);
+    const s = { kind, p0, p1, t: -(o.delay || 0), dur: Math.max(0.12, Math.min(o.fromSky ? 0.6 : 0.5, dist / speed)), arc: o.fromSky ? 0 : kind === 'arrow' ? Math.min(0.9, dist * 0.08) * (o.speed > 20 ? 0.3 : 1) : 0.12, onArrive, big: !!o.big, trail: [], color: o.color };
+    if (kind === 'arrow' || kind === 'fire') {
+      const sc = kind === 'arrow' ? 1 / 95 : (o.big ? 1 / 34 : 1 / 80);
+      const f = W3.fxBillboard(kind === 'arrow' ? 'projectiles/arrow' : 'fire/fireball', { scale: sc });
+      if (!f) return false;
+      if (o.tint != null) f.mesh.material.color.set(o.tint);
+      s.fx = f; f.mesh.visible = false; world.scene.add(f.mesh);
+      if (o.streak) { s.streak = makeOrb(o.streak.color, 1); s.streak.material.map = W3.TEX && root.TechFX ? root.TechFX.TEX.streak() : s.streak.material.map; s.streak.visible = false; s.streakW = o.streak.w || 0.15; }
+    } else {
+      const col = o.color != null ? o.color : (ORB_COLOR[kind] || 0xffffff), size = o.size || 0.5, n = o.trail || 4;
+      s.orb = makeOrb(col, size);
+      if (o.core != null) { s.core = makeOrb(o.core, size * 0.5); s.core.material.blending = THREE.NormalBlending; s.core.renderOrder = 7; s.core.visible = false; }
+      for (let i = 0; i < n; i++) { const t = makeOrb(col, size * (0.76 - i * 0.5 / n)); t.material.opacity = 0.5 - i * 0.4 / n; s.trail.push(t); }
+      s.orb.visible = false; s.trail.forEach(t => { t.visible = false; });
+      s.hist = [];
+    }
+    shots.push(s);
+    return s;
+  }
+  function shotPos(s, t, out) {
+    out.lerpVectors(s.p0, s.p1, t);
+    out.y += s.arc * 4 * t * (1 - t);
+    return out;
+  }
+  function disposeShot(s) {
+    if (s.fx) { world.scene.remove(s.fx.mesh); s.fx.dispose(); }
+    for (const o of [s.orb, s.core, s.streak, ...s.trail]) if (o) { world.scene.remove(o); o.material.dispose(); }
+  }
+  const _sp = new THREE.Vector3(), _sq = new THREE.Vector3();
+  function updateShots(dt, az) {
+    for (const s of shots.slice()) {
+      s.t += dt;
+      if (s.t < 0) continue;
+      const k = Math.min(1, s.t / s.dur);
+      shotPos(s, k, _sp);
+      if (s.fx) {
+        s.fx.mesh.visible = true;
+        s.fx.update(dt);
+        s.fx.mesh.position.copy(_sp);
+        // 絵は右向き。画面の上で飛ぶ向きに回す（弧の向きも）
+        shotPos(s, Math.min(1, k + 0.04), _sq);
+        const a = world.toScreen(_sp), b2 = world.toScreen(_sq);
+        const ang = Math.atan2(-(b2.y - a.y), b2.x - a.x);
+        s.fx.mesh.rotation.set(0, az, ang);
+        if (s.streak) {
+          // 矢のうしろに光の尾
+          const back = shotPos(s, Math.max(0, k - 0.22), new THREE.Vector3());
+          s.streak.visible = true; s.streak.position.copy(back.lerp(_sp, 0.5));
+          s.streak.material.rotation = ang; s.streak.scale.set(Math.max(0.2, _sp.distanceTo(shotPos(s, Math.max(0, k - 0.22), new THREE.Vector3())) * 1.3), s.streakW, 1);
+        }
+      } else if (s.orb) {
+        s.orb.visible = true;
+        s.orb.position.copy(_sp);
+        if (s.core) { s.core.visible = true; s.core.position.copy(_sp); }
+        s.hist.unshift(_sp.clone()); if (s.hist.length > 12) s.hist.pop();
+        s.trail.forEach((t, i) => { const h = s.hist[Math.min(s.hist.length - 1, (i + 1) * 2)]; t.visible = true; t.position.copy(h); });
+      }
+      if (k >= 1) {
+        shots.splice(shots.indexOf(s), 1);
+        disposeShot(s);
+        if (s.kind === 'fire') flash(s.p1.x, s.p1.y, s.p1.z, 0xff9a40, s.big ? 6 : 2.6, s.big ? 0.5 : 0.3, s.big ? 9 : 5);
+        else if (s.kind !== 'arrow') flash(s.p1.x, s.p1.y, s.p1.z, s.color != null ? s.color : (ORB_COLOR[s.kind] || 0xffffff), 2.2, 0.3, 5);
+        if (s.onArrive) s.onArrive();
+      }
+    }
+  }
+  // 技の連射: 技の出来事のあとに続く当たり（kind: 'skill'）を、撃った人ごとに少しずつずらして飛ばす
+  let volley = {}, frameNo = 0, timers = [];
+  /** sec 秒あとに fn を呼ぶ（画面を閉じたら捨てる） */
+  function later(sec, fn) { timers.push({ t: sec, fn }); }
+  function updateTimers(dt) {
+    if (!timers.length) return;
+    const due = [];
+    for (const k of timers) { k.t -= dt; if (k.t <= 0) due.push(k); }
+    if (due.length) { timers = timers.filter(k => k.t > 0); for (const k of due) k.fn(); }
+  }
+
   // ---------- 出来事 → 演出 ----------
   function onEvent(e) {
     if (root.Sound) root.Sound.event(e);
     switch (e.type) {
       case 'hit': {
+        // 第71版: 遠くからの攻撃と、弓・魔法の技は、飛び道具が着いてから当たった演出を出す
+        const from = units[e.from];
+        if (from && e.from !== e.to && units[e.to] && !e.heal) {
+          if (e.kind === 'shot' && shotKind(from)) {
+            from.atkT = 0.4; from.swing = 0;
+            if (launchShot(from, units[e.to], () => hitFx(e, true))) break;
+          } else if (e.kind === 'skill' && volley[e.from] && volley[e.from].frame === frameNo) {
+            const v = volley[e.from];
+            if (v.plan) { techHit(e, v); break; }
+            if (v.aoe) { later(v.aoe, () => hitFx(e, true)); break; }
+            if (launchShot(from, units[e.to], () => hitFx(e, true), { delay: v.n++ * 0.08 })) break;
+          }
+        }
+        hitFx(e);
+        break;
+      }
+      case 'skill': {
+        // 第71版: 弓・魔法の英雄の技は、矢や火の玉を飛ばす（範囲の魔法は、大きい火の玉が着いてから弾ける）
+        const from = units[e.from];
+        if (from) from.castT = 0.6;
+        // 第71版: 技ごとの見た目（TechFX）。前のエフェクト（✦）を選んでいるときは前のまま
+        if (!e.enemy && from && from.u.side === 'hero' && root.TechFX && TechFX.has(e.tech) && sheetStyle() !== 'old') {
+          showSkillName(from, e.name);
+          const plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
+          volley[e.from] = { frame: frameNo, n: 0, aoe: 0, plan, tech: e.tech, to0: e.to };
+          if (e.skill === 'heal_all' || e.skill === 'taunt') delete volley[e.from];
+          break;
+        }
+        if (!e.enemy && from && from.u.side === 'hero' && shotKind(from) && (e.skill === 'single' || e.skill === 'multi' || e.skill === 'aoe')) {
+          showSkillName(from, e.name);
+          const fp = from.mesh.position;
+          flash(fp.x, fp.y + 1, fp.z, 0xe4f2ff, 2.6, 0.3);
+          if (e.skill !== 'aoe') { volley[e.from] = { frame: frameNo, n: 0, aoe: 0 }; break; }
+          const p = toWorld(e.x, e.y, ex.map);
+          const s = launchShot(from, units[e.to] || null, () => skillFx(e, true), { big: true, toPos: { x: p.x, y: heightAt(e.x, e.y), z: p.z } });
+          if (s) { volley[e.from] = { frame: frameNo, n: 0, aoe: s.dur }; break; }
+        }
+        skillFx(e);
+        break;
+      }
+      case 'status': fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
+      default: onEvent2(e);
+    }
+  }
+  /** 当たった演出（数字・火花・光）。landed は飛び道具が着いたとき（撃った人の動きは、もう始まっている） */
+  function hitFx(e, landed, noSpark) {
+    {
+      {
         const tgt = units[e.to];
         if (tgt && tgt.u.side === 'hero' && !e.heal && tgt.u.alive && tgt.u.hp / tgt.u.maxHp < 0.35 && !tgt.saidHurt) { tgt.saidHurt = true; say(e.to, 'hurt'); }
         if (tgt && tgt.u.side === 'hero' && !e.heal && !onEvent.saidEnemy && ex.leader()) { onEvent.saidEnemy = true; say(ex.leader().id, 'enemy'); }
-        if (e.miss) { number(e.to, 'ミス', 'miss'); break; }
-        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); break; }
+        if (e.miss) { number(e.to, 'ミス', 'miss'); return; }
+        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); return; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
-        if (from && e.from !== e.to) { from.atkT = 0.4; from.swing = 0; }
+        if (from && e.from !== e.to && !landed) { from.atkT = 0.4; from.swing = 0; }
         number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : '');
         if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
         if (e.kind === 'attack' || e.kind === 'counter') {
@@ -1215,16 +1395,20 @@
           else if (blade) slashFx('slash_normal', e.to, 'impacts/hit-spark', 1 / 30, e.from);
           else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 30);
         }
-        else if (e.kind === 'shot') {
+        else if (noSpark) { /* 技の演出が描いた */ }
+        else if (e.kind === 'shot' || (landed && e.kind === 'skill')) {
           if (from && from.u.side === 'hero' && WANDS[from.u.weapon]) slashFx('magic_hit', e.to, 'impacts/hit-spark', 1 / 32, e.from);
-          else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 32);
+          else fxAtUnit(e.crit ? 'impacts/crit-hit' : 'impacts/hit-spark', e.to, null, 1 / 32);
         }
         else if (e.kind === 'betray') slashFx('slash_betray', e.to, 'melee/heavy-cleave', 1 / 24, e.from);
-        break;
       }
-      case 'skill': {
+    }
+  }
+  /** 技の演出（技の名前・その場のエフェクト・光）。quiet は名前をもう出したとき */
+  function skillFx(e, quiet) {
+    {
+      {
         const from = units[e.from];
-        if (from) from.castT = 0.6;
         const p = toWorld(e.x, e.y, ex.map);
         const y = heightAt(e.x, e.y);
         const fxName = e.enemy ? (e.skill === 'aoe' ? 'shadow/curse' : 'impacts/blunt-hit')
@@ -1242,15 +1426,54 @@
         }
         if (!(sheet && sheetAt(sheet, p.x, onGround ? y + 0.02 : y + 0.9, p.z + 0.1, onGround ? false : flip)))
           addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
-        if (from && from.u.side === 'hero') showSkillName(from, e.name);
+        if (from && from.u.side === 'hero' && !quiet) showSkillName(from, e.name);
         // 技の光が周りを照らす（範囲の技は大きく長く）
         if (e.enemy) flash(p.x, y + 1, p.z, 0xb070ff, 2.6, 0.45);
         else if (e.skill === 'aoe') flash(p.x, y + 1.2, p.z, 0xffb070, 8, 0.75, 11);
         else if (e.skill === 'heal_all') flash(p.x, y + 1.2, p.z, 0x9cffb8, 3.5, 0.8, 9);
         else flash(p.x, y + 1, p.z, 0xe4f2ff, 3.4, 0.4);
-        break;
       }
-      case 'status': fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
+    }
+  }
+  // ---------- 第71版: 技ごとの見た目（js/techfx.js）に渡す「場」 ----------
+  function chestOf(rec) { const p = rec.mesh.position; return new THREE.Vector3(p.x, p.y + rec.h * 0.5, p.z); }
+  function feetOf(rec) { const p = rec.mesh.position; return new THREE.Vector3(p.x, p.y, p.z); }
+  function techCtx(e, toId) {
+    const A = units[e.from], B = toId != null ? units[toId] : null;
+    let Bf;
+    if (B) Bf = feetOf(B);
+    else { const p = toWorld(e.x, e.y, ex.map); Bf = new THREE.Vector3(p.x, heightAt(e.x, e.y), p.z); }
+    const c = {
+      scene: world.scene,
+      A: A ? chestOf(A) : Bf.clone().setY(Bf.y + 0.8), Af: A ? feetOf(A) : Bf.clone(),
+      B: B ? chestOf(B) : Bf.clone().setY(Bf.y + 0.8), Bf,
+      allies: A ? ex.aliveHeroes().map(h => units[h.id]).filter(r => r && r !== A && r.mesh.position.distanceTo(A.mesh.position) < 7).map(feetOf) : [],
+      ang(a, b) { const p = world.toScreen(a), q = world.toScreen(b); return Math.atan2(-(q.y - p.y), q.x - p.x); },
+      flash(v, color, power, life, dist) { flash(v.x, v.y, v.z, color, power, life, dist); },
+      sheet(key, v, flip, color) { return W3.sheetBillboard && sheetAt(key, v.x, v.y + 0.02, v.z + 0.08, flip, color); },
+      later,
+      // 飛び道具（相手へ。相手がいなければ技の場所へ）
+      launch(o, onArrive) { if (!A) return null; return launchShot(A, B, onArrive, Object.assign({ toPos: B ? null : { x: Bf.x, y: Bf.y, z: Bf.z } }, o)) || null; },
+    };
+    if (A && !c.allies.length) c.allies = [];
+    if (A) c.allies.push(feetOf(A));
+    return c;
+  }
+  /** 技の当たり（kind: 'skill'）を、技の演出の届け方どおりに出す */
+  function techHit(e, v) {
+    const plan = v.plan, i = v.n++;
+    const go = () => { if (!units[e.to]) return hitFx(e, true); TechFX.hit(v.tech, techCtx(e, e.to), e, i); hitFx(e, true, true); };
+    if (plan.mode === 'shot' && units[e.from] && units[e.to]) {
+      const o = Object.assign({}, plan.shot, { delay: (plan.delay || 0) + i * (plan.gap || 0) });
+      if (launchShot(units[e.from], units[e.to], go, o)) return;
+      go();
+    } else if (plan.mode === 'delay') later(plan.t + i * 0.02, go);
+    else if (plan.mode === 'stagger') later(plan.t + i * plan.gap, go);
+    else go();
+  }
+  /** そのほかの出来事の演出 */
+  function onEvent2(e) {
+    switch (e.type) {
       // 第40版: 新しい動き
       case 'dodge': fxAtUnit('spawn/poof', e.id, 0.1, 1 / 40); break;
       case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); number(e.id, 'かばう', 'heal'); break;
@@ -1561,6 +1784,11 @@
     if (fortObj) updateFort(dt, az);
     for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o) || !!(ex.defense && ex.defense.started && !ex.defense.done && ex.defense.o === p.o));
     for (const c of campObjs) { c.group.visible = !c.camp.cleared && ex.explored[c.camp.y * ex.map.w + c.camp.x] === 1; c.flag.rotation.y = Math.sin(t * 2 + c.camp.id) * 0.3; }
+    // 第71版: 飛んでいく矢と魔法・遅れて出す当たり
+    frameNo++;
+    updateShots(dt, az);
+    if (root.TechFX) TechFX.update(dt);
+    updateTimers(dt);
     // エフェクト
     for (const f of fxList.slice()) {
       f.update(dt);
@@ -1631,6 +1859,7 @@
     world = W3.createWorld(container, Object.assign({ dist: 17, az: Math.PI / 4, pol: 0.68, fov: 30, minDist: 7, maxDist: 30, shadowSize: 16, shadowFollow: true,
       pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.3, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
     world.onFrame = (dt) => update(dt);
+    if (root.TechFX) TechFX.setScene(world.scene, W3.CRISP);
     if (layer) container.appendChild(layer);          // 数字の層をいちばん上に
   }
   /** 区域ごとの光と色味（太陽は低めにして影を長く） */
@@ -1767,6 +1996,8 @@
     get world() { return world; },
     /** 第62版: 出ているエフェクト（テスト用。くり返すエフェクトが残り続けないかを見る） */
     fxInfo() { return fxList.map(f => ({ loop: !!f.loop, keep: !!f.keep, age: f.age || 0 })); },
+    shotInfo() { return shots.map(s => ({ kind: s.kind, t: s.t, dur: s.dur })); },          // 第71版: 確かめる用（飛んでいる矢と魔法）
+    unitTile(id) { const r = units[id]; return r ? { x: r.u.x, y: r.u.y } : null; },
     /** テスト用: 今のポーズ */
     unitPoses() { return Object.values(units).map(r => ({ id: r.u.id, key: r.u.key, side: r.u.side, pose: r.pose })); },
     /** テスト用: 体と、ふちの光が見えているか（第49版: 倒れた魔物が消えるかの確認） */

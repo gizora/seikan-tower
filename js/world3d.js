@@ -562,6 +562,7 @@
     mesh.userData.billboard = true;
     mesh.layers.set(CRISP);
     if (o.flip) mesh.scale.x = -1;
+    if (o.color != null) mat.color.set(o.color);          // 第71版: 技ごとに色を変える
     let t = 0, cur = 0, fin = false;
     return {
       mesh, loop: false, sheet: key,
