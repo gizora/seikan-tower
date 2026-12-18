@@ -162,6 +162,7 @@
       daily: { day: '', tries: 0 },                 // 曜日のダンジョンに入った回数（その日の分）
       regions: {},                                  // 第34版: 区域の大地図の進み具合 { key: { seed, explored(base64), cleared, taken, runs, pct } }
       hungry: false,                                // 食料が尽きている
+      sub: { id: null, explore: false, target: 'tower', since: 0, away: 0, report: null },   // 第72版: サブマスター（待機室の管理を任せる英雄）
     };
   }
 
@@ -394,6 +395,9 @@
     const sd = (s.daily && typeof s.daily === 'object') ? s.daily : {};
     out.daily = { day: typeof sd.day === 'string' ? sd.day : '', tries: Math.max(0, int(sd.tries, 0)) };
     out.hungry = !!s.hungry && out.res.food <= 0;
+    { const sb = (s.sub && typeof s.sub === 'object') ? s.sub : {};   // 第72版: サブマスター
+      out.sub = { id: typeof sb.id === 'string' && out.heroes[sb.id] ? sb.id : null, explore: !!sb.explore, target: ['tower', 'daily', 'both'].includes(sb.target) ? sb.target : 'tower',
+        since: Math.max(0, int(sb.since, 0)), away: Math.max(0, int(sb.away, 0)), report: sb.report && typeof sb.report === 'object' ? sb.report : null }; }
     out.freePull = s.freePull === true || (D.HANDMADE_ONLY && Object.keys(out.heroes).length === 0);   // 第11版: 最初の召喚は無料
     out.leader = out.party.includes(s.leader) ? s.leader : (out.party.find(Boolean) || null);
     for (const id of Object.keys(out.heroes)) { const w = out.heroes[id].work; if (w && !D.PROD_BUILDINGS.includes(w) && w !== 'armory') out.heroes[id].work = null; }
@@ -458,7 +462,7 @@
      * online=false（起動したとき）は、閉じていた間の分をまとめて進める（最大 4 時間）。
      * 戻り値: その間に起きたことのまとめ
      */
-    advance(now, online) {
+    advance(now, online, watching) {
       const s = this.state;
       now = now || Date.now();
       let ticks = Math.floor((now - s.clock.last) / D.TICK_MS);
@@ -466,7 +470,7 @@
       const capped = ticks > D.OFFLINE_MAX_TICKS;
       ticks = Math.min(ticks, D.OFFLINE_MAX_TICKS);
       const sum = { ticks, gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {}, hungry: false, acts: {} };
-      for (let i = 0; i < ticks; i++) this.tick(sum, online);
+      for (let i = 0; i < ticks; i++) this.tick(sum, online, !!watching);   // 第72版: watching = マスターが待機室を見ているか（見ていないあいだはサブマスターが管理する）
       s.clock.last = capped ? now : s.clock.last + ticks * D.TICK_MS;
       s.clock.ticks += ticks;
       // 閉じていた間の喧嘩は、マスターが戻ってきてから時間を数えはじめる
@@ -476,8 +480,11 @@
     },
 
     /** 待機室の時間を1つ（1分）進める */
-    tick(sum, online) {
+    tick(sum, online, watching) {
       const s = this.state;
+      const sub = this.subMaster();                                  // 第72版: サブマスター（けがをしていると休む）
+      const rep = !watching && sub ? this.subReport() : null;         // マスターが見ていないあいだのことは報告にためる
+      const foodLow = sub && this.buildingLv('farm') > 0 && s.res.food < Object.keys(s.heroes).length * D.FOOD_PER_HERO * D.SUB.foodMinutes;
       for (const [k, v] of Object.entries({ gains: {}, quarrels: 0, proposals: 0, healed: [], noTalent: {}, res: {}, acts: {} })) if (sum[k] == null) sum[k] = v;
       const actN = (id, k) => { const A = sum.acts[id] = sum.acts[id] || {}; A[k] = (A[k] || 0) + 1; };   // 第49版: 英雄ごとに、何をして過ごしたか（分）
       const ids = Object.keys(s.heroes);
@@ -489,7 +496,11 @@
       for (const id of ids) {
         const h = s.heroes[id];
         const def = D.heroById[id];
-        if (h.injured > 0) { h.injured--; h.activity = 'rest'; actN(id, 'injured'); if (h.injured === 0) sum.healed.push(id); continue; }
+        if (h.injured > 0) {
+          h.injured--;
+          if (sub && h.injured > 0 && this.rng() < D.SUB.nurse * this.subApt(sub, 'nurse')) { h.injured--; if (rep) rep.nursed = (rep.nursed || 0) + 1; }   // 第72版: サブマスターの看病
+          h.activity = 'rest'; actN(id, 'injured'); if (h.injured === 0) sum.healed.push(id); continue;
+        }
         // 何をするかは性格で決まる（勝手に訓練して強くなる・物資づくりを手伝う）
         const w = { brave: [5, 2, 1, 2, 2], careful: [4, 2, 3, 1, 3], loyal: [4, 3, 2, 1, 4], whimsical: [2, 3, 2, 3, 1], caring: [3, 4, 2, 1, 4] }[def.pers].slice();
         const keys = ['train', 'social', 'rest', 'wander', 'work'];
@@ -497,11 +508,14 @@
         if (!workPlaces.length) w[4] = 0;
         let x = this.rng() * w.reduce((a, b) => a + b, 0), act = 'wander';
         for (let k = 0; k < 5; k++) { x -= w[k]; if (x < 0) { act = keys[k]; break; } }
+        let managing = false, toFarm = false;
+        if (id === sub && this.rng() < 0.5) { act = 'wander'; managing = true; }   // 第72版: サブマスターは半分の時間、待機室を見回る（訓練しない）
+        else if (foodLow && (act === 'train' || act === 'wander') && this.rng() < this.subApt(sub, 'food')) { act = 'work'; toFarm = true; if (rep) rep.fed = (rep.fed || 0) + 1; }   // 食料が少ないと農場へ
         h.activity = act;
-        h.work = act === 'work' ? workPlaces[Math.floor(this.rng() * workPlaces.length)] : null;
+        h.work = act === 'work' ? (toFarm ? 'farm' : workPlaces[Math.floor(this.rng() * workPlaces.length)]) : null;
         if (h.work === 'armory') { const up = this.addArtExp(id, 'smith', D.SMITH_EXP.work); if (up) { sum.smith = sum.smith || []; sum.smith.push(Object.assign({ id }, up)); } }
         if (h.work) workers[h.work] = (workers[h.work] || 0) + 1;
-        actN(id, act === 'work' ? 'work:' + h.work : act === 'train' && s.hungry ? 'hungry' : act);
+        actN(id, managing ? 'manage' : act === 'work' ? 'work:' + h.work : act === 'train' && s.hungry ? 'hungry' : act);
         const place = act === 'train' ? 'training' : act === 'social' ? 'plaza' : act === 'rest' ? 'dorm' : act === 'work' ? h.work : 'yard';
         (places[place] = places[place] || []).push(id);
         if (act === 'train') {
@@ -531,6 +545,8 @@
           }
         }
       }
+      // 第72版: マスターが見ていないあいだは、サブマスターが喧嘩を仲裁する
+      if (sub && !watching) this.subMediate(sub, rep);
       // 広場で提案が生まれることがある
       if (this.rng() < 0.02 * plazaLv && this.maybePropose(true)) sum.proposals++;
       // 物資づくり（施設のレベルと、働いている英雄の数で決まる）
@@ -538,8 +554,10 @@
         const lv = this.buildingLv(k);
         for (const [r, p] of Object.entries(D.PRODUCTION[k])) {
           if (p.min && lv < p.min) continue;                     // 第54版: 珍しい鉱石は採掘場のレベルが上がると出る
-          const got = this.addRes(r, p.base * lv + p.worker * (workers[k] || 0));
+          const wm = sub ? 1 + D.SUB.work * this.subApt(sub, 'work') : 1;   // 第72版: サブマスターの仕事の割り振り
+          const got = this.addRes(r, (p.base * lv + p.worker * (workers[k] || 0)) * wm);
           sum.res[r] = (sum.res[r] || 0) + got;
+          if (rep && wm > 1 && got > 0) { rep.work = rep.work || {}; rep.work[r] = (rep.work[r] || 0) + got * (1 - 1 / wm); }
         }
         if (k === 'mine') {                                      // 第54版: 魔晶石（召喚の石）もときどき出る
           this.gemFrac = (this.gemFrac || 0) + D.MINE_GEMS.base * lv + D.MINE_GEMS.worker * (workers.mine || 0);
@@ -557,6 +575,13 @@
         sum.hungry = true;
         this.hungryTicks = (this.hungryTicks || 0) + 1;
         if (this.hungryTicks % 30 === 0) for (const id of ids) s.heroes[id].trust = clampTrust(s.heroes[id].trust - 1);
+      }
+      // 第72版: マスターが見ていないあいだ、サブマスターが探索に出す（設定でオンのとき・20 分ごと・1 回の留守で 6 回まで）
+      if (watching) { s.sub.since = 0; s.sub.away = 0; }
+      else if (sub && s.sub.explore && s.sub.away < D.SUB.exploreMax && ++s.sub.since >= D.SUB.exploreEvery) {
+        s.sub.since = 0;
+        const run = this.subExplore(sub);
+        if (run) { s.sub.away++; if (rep) (rep.runs = rep.runs || []).push(run); }
       }
     },
 
@@ -739,17 +764,18 @@
     },
 
     /** 喧嘩を仲裁しないまま時間がたつと、ひどくなる（殺し合いになることもある） */
-    updateQuarrels(now, online) {
+    updateQuarrels(now, online, watching) {
       if (!online) return [];
       const s = this.state;
       const out = [];
+      const sub = watching ? null : this.subMaster();   // 第72版: マスターが見ていないときは、サブマスターが割って入る（けがで止まる）
       for (const q of s.quarrels.slice()) {
         if (!q.at || now - q.at < D.QUARREL.timeoutMs) continue;
-        out.push(this.escalate(q));
+        out.push(this.escalate(q, sub && sub !== q.a && sub !== q.b ? sub : null));
       }
       return out;
     },
-    escalate(q) {
+    escalate(q, guard) {
       const s = this.state;
       s.quarrels = s.quarrels.filter(x => x.id !== q.id);
       const A = D.heroById[q.a], B = D.heroById[q.b];
@@ -758,7 +784,7 @@
       const pa = this.power(q.a), pb = this.power(q.b);
       const loser = this.rng() < pb / (pa + pb) ? q.a : q.b;
       const winner = loser === q.a ? q.b : q.a;
-      if (r <= D.QUARREL.murderLine && this.rng() < D.QUARREL.murderChance) {
+      if (!guard && r <= D.QUARREL.murderLine && this.rng() < D.QUARREL.murderChance) {
         const h = s.heroes[loser];
         s.fallen.push({ id: loser, name: D.heroById[loser].name, star: h.star, lv: h.lv, floor: 0, battle: s.stats.battles, cause: 'murder', by: D.heroById[winner].name });
         this.removeHero(loser);
@@ -771,10 +797,123 @@
       }
       s.heroes[loser].injured = D.INJURY_TICKS;
       for (const id of [q.a, q.b]) if (s.heroes[id]) s.heroes[id].trust = clampTrust(s.heroes[id].trust - 3);
-      const text = `${A.name}と${B.name}の喧嘩がひどくなり、${D.heroById[loser].name}がけがをした`;
+      const text = guard ? `${A.name}と${B.name}の喧嘩がひどくなった。サブマスターの${D.heroById[guard].name}が割って入り、${D.heroById[loser].name}のけがで済んだ`
+        : `${A.name}と${B.name}の喧嘩がひどくなり、${D.heroById[loser].name}がけがをした`;
       this.addLog(text, 'injury');
+      if (guard) { const rp = this.subReport(); (rp.guarded = rp.guarded || []).push({ a: q.a, b: q.b, loser }); }
       this.save();
-      return { kind: 'injury', a: q.a, b: q.b, loser, text };
+      return { kind: 'injury', a: q.a, b: q.b, loser, text, guard: guard || null };
+    },
+    // ---------- 第72版: サブマスター（マスターが見ていないあいだ、待機室の管理を任せる英雄） ----------
+    /** いま働けるサブマスター（けがをしていると休む）。いなければ null */
+    subMaster() { const id = this.state.sub && this.state.sub.id; return id && this.state.heroes[id] && !(this.state.heroes[id].injured > 0) ? id : null; },
+    /** サブマスターを選ぶ（null で任命を解く） */
+    setSubMaster(id) {
+      const s = this.state;
+      if (id != null && !s.heroes[id]) return false;
+      s.sub.id = id || null; s.sub.since = 0;
+      if (id) this.addLog(`${D.heroById[id].name}をサブマスターに任命した`, 'info');
+      this.save();
+      return true;
+    },
+    /** 探索の設定 { explore: true/false, target: 'tower' | 'daily' | 'both' } */
+    setSubOptions(o) {
+      const sb = this.state.sub;
+      if (o.explore != null) sb.explore = !!o.explore;
+      if (['tower', 'daily', 'both'].includes(o.target)) sb.target = o.target;
+      this.save();
+    },
+    /** 仕事の腕（0〜1）: 性格の向き不向き × 信頼（信頼 0 で 7 割・100 で 10 割） */
+    subApt(id, duty) {
+      const def = D.heroById[id], h = this.owned(id);
+      if (!def || !h) return 0;
+      const a = (D.SUB.apt[def.pers] || D.SUB.apt.loyal)[duty] || 0.5;
+      return Math.round(a * (0.7 + 0.3 * Math.max(0, Math.min(100, h.trust)) / 100) * 1000) / 1000;
+    },
+    /** マスターが見ていないあいだにしたことの報告（戻ってきたら見せて消す） */
+    subReport() { const sb = this.state.sub; if (!sb.report) sb.report = { since: Date.now(), by: sb.id }; return sb.report; },
+    takeSubReport() {
+      const r = this.state.sub.report;
+      this.state.sub.report = null;
+      if (!r) return null;
+      const has = (r.mediated && r.mediated.length) || (r.guarded && r.guarded.length) || r.nursed || r.fed || (r.runs && r.runs.length) || (r.work && Object.values(r.work).some(v => v >= 1));
+      return has ? r : null;
+    },
+    /** 喧嘩を仲裁する（サブマスター自身の喧嘩はできない） */
+    subMediate(sub, rep) {
+      const s = this.state;
+      const apt = this.subApt(sub, 'mediate'), plaza = this.buildingLv('plaza');
+      for (const q of s.quarrels.slice()) {
+        if (q.a === sub || q.b === sub) continue;
+        const like = (this.rel(sub, q.a) + this.rel(sub, q.b)) / 2;              // 二人に好かれているほど聞いてもらえる
+        const p = D.SUB.mediateBase * apt + plaza * 0.04 + like / 400;
+        if (this.rng() >= p) continue;
+        s.quarrels = s.quarrels.filter(x => x.id !== q.id);
+        this.addRel(q.a, q.b, D.SUB.mediateRel);
+        this.addLog(`サブマスターの${D.heroById[sub].name}が、${D.heroById[q.a].name}と${D.heroById[q.b].name}の喧嘩を仲裁した`, 'mediate');
+        if (rep) (rep.mediated = rep.mediated || []).push({ a: q.a, b: q.b });
+      }
+    },
+    /** 探索に出す英雄（サブマスター本人・けが人・喧嘩中は出さない。とても仲の悪い二人は一緒にしない） */
+    subParty(sub) {
+      const s = this.state;
+      const busy = new Set(); for (const q of s.quarrels) { busy.add(q.a); busy.add(q.b); }
+      const list = Object.keys(s.heroes).filter(id => id !== sub && !this.isInjured(id) && !busy.has(id)).sort((a, b) => this.power(b) - this.power(a));
+      const pick = [];
+      for (const id of list) {
+        if (pick.length >= D.PARTY_SIZE) break;
+        if (pick.some(p => this.rel(p, id) <= D.QUARREL.betrayLine)) continue;
+        pick.push(id);
+      }
+      return pick;
+    },
+    /** 探索先を選ぶ。慎重な英雄ほど、パーティーの Lv より低い所を選ぶ。{ kind: 'tower', fi } / { kind: 'daily', tier } / null */
+    subTarget(sub, party) {
+      const s = this.state;
+      if (!party.length) return null;
+      const lv = party.reduce((t, id) => t + this.owned(id).lv, 0) / party.length;
+      const margin = D.SUB.margin[D.heroById[sub].pers] || 3;
+      const want = s.sub.target;
+      if (want !== 'tower' && this.dailyTriesLeft() > 0) {
+        for (let t = D.DAILY_TIERS.length - 1; t >= 0; t--) if (this.dailyTierOpen(t) && D.DAILY_TIERS[t].lv <= lv - margin) return { kind: 'daily', tier: t };
+      }
+      if (want === 'daily') return null;
+      for (let fi = Math.min(s.cleared, D.FLOORS.length) - 1; fi >= 0; fi--) {
+        if (isBossFloor(fi)) continue;                                          // ボスの階と、物語の防衛の階には行かない
+        const st = D.floorStory ? D.floorStory(fi) : null;
+        if (st && st.kind === 'defend') continue;
+        if (D.FLOORS[fi].lv <= lv - margin) return { kind: 'tower', fi };
+      }
+      return null;
+    },
+    /** 探索に出す（画面なしで戦いを最後まで動かす）。倒れた英雄はサブマスターの指示で連れ帰り、けがで済む。ポーションは使わない */
+    subExplore(sub) {
+      if (!E || !E.Expedition) return null;
+      const s = this.state;
+      const ids = this.subParty(sub);
+      if (ids.length < 2) return null;                                      // 2 人そろわなければ出さない
+      const tg = this.subTarget(sub, ids);
+      if (!tg) return null;
+      let extra = {}, fi = tg.fi, daily = null;
+      if (tg.kind === 'daily') {
+        const r = this.dailyStart(tg.tier);
+        if (!r.ok) return null;
+        extra = r.opts; fi = r.opts.floorIndex; daily = { def: r.def, tier: tg.tier };
+      }
+      const party = ids.map(id => ({ def: D.heroById[id], owned: JSON.parse(JSON.stringify(this.owned(id))), row: this.rowOf(id), tactic: null }));
+      const hungry = this.takeRations(party.length);
+      const ex = new E.Expedition(Object.assign({ party, floorIndex: fi, tactics: s.tactics }, this.battleOptions(),
+        { leader: ids[0], potions: {}, seed: 1 + Math.floor(this.rng() * 99990) }, extra, { hungry }));
+      const r = ex.runToEnd(0.1);
+      if (!r) return null;
+      const down = (r.fallen || []).filter(id => s.heroes[id]);
+      const res = this.applyBattleResult(fi, r.win, ids, [], r.reason, Object.assign({}, r, { fallen: [], betrayals: [] }, daily ? { daily: { def: daily.def, tier: daily.tier, caches: r.caches } } : {}));
+      for (const id of down) if (s.heroes[id]) s.heroes[id].injured = D.INJURY_TICKS;
+      const label = daily ? `${daily.def.name}（${D.DAILY_TIERS[daily.tier].name}）` : `${fi + 1}階`;
+      this.addLog(`サブマスターの${D.heroById[sub].name}が${ids.map(id => D.heroById[id].name).join('・')}を${label}へ探索に出した（${r.win ? '勝利' : '撤退'}）`, 'explore');
+      this.save();
+      return { label, win: !!r.win, party: ids, injured: down, gold: res.gold || 0, shards: res.shards || 0, exp: res.exp || 0,
+        drops: res.drops || {}, supplies: res.supplies || {}, levelUps: (res.levelUps || []).length };
     },
     /** 仲裁する。side: 'a'（a の味方）/ 'b' / 'both'（両方を叱る） */
     mediate(qid, side) {
@@ -1030,8 +1169,40 @@
       }
       return this.lack(N.need);
     },
-    /** 作る。mat = 「＋α」に使う魔物の素材、smithId = 作る英雄（なければいちばん腕のいい英雄）、heroId があればその英雄に持たせる */
-    forgeItem(kind, type, tier, mat, smithId, heroId) {
+    /** 第72版: 鍛冶の腕（0〜1）。級 × 10 ＋ Lv を 40 で割る（覚えかけは 0） */
+    smithSkill(id) { const R = this.smithRank(id); return R.r < 0 ? 0 : Math.max(0, Math.min(1, (R.r * 10 + R.lv) / 40)); },
+    /** 第72版: 鍛冶のミニゲームの難しさ。選んだ難易度が上がるほど当たりが狭く速い。作る英雄の腕が良いほど当たりが広く、動きがゆっくり */
+    forgeGameParams(diff, smithId) {
+      const F = D.FORGE_DIFF[diff];
+      if (!F) return null;
+      const s = this.smithSkill(smithId), W = 1 + D.FORGE_SKILL.width * s, T = 1 + D.FORGE_SKILL.time * s;
+      return { diff, name: F.name, maxQ: F.maxQ, skill: s, wide: W, slow: T,
+        heat: { w: F.heat.w * W, period: F.heat.period * T },
+        hammer: { n: F.hammer.n, time: F.hammer.time * T, good: F.hammer.good * W, perfect: F.hammer.perfect * W },
+        quench: { w: F.quench.w * W, speed: F.quench.speed / T } };
+    },
+    /** 第72版: ミニゲームの点（0〜100）・難易度・作る英雄の腕 → 出来ばえのランク（0 粗悪〜5 傑作） */
+    forgeRank(score, diff, smithId) {
+      const F = D.FORGE_DIFF[diff] || D.FORGE_DIFF[0];
+      const pts = Math.max(0, Math.min(100, Number(score) || 0)) + D.FORGE_SKILL.points * this.smithSkill(smithId) + F.bonus;
+      let q = 0;
+      for (let i = 0; i < D.FORGE_SCORE.length; i++) if (pts >= D.FORGE_SCORE[i]) q = i;
+      return Math.min(q, F.maxQ, D.QUALITY.length - 1);
+    },
+    /** 第72版: ランクの効き目（＋α の効き目に倍率を掛け、極上・傑作は特別な効き目を足す） */
+    qualityFx(kind, q, mat) {
+      const Q = D.QUALITY[q] || D.QUALITY[1];
+      const fx = {};
+      const base = mat ? matFx(mat) : null;
+      if (base) for (const [k, v] of Object.entries(base)) fx[k] = v * (Q.f || 1);
+      const ex = Q.extra && Q.extra[kind === 'weapon' ? 'weapon' : 'armor'];
+      if (ex) for (const [k, v] of Object.entries(ex)) fx[k] = (fx[k] || 0) + v;
+      for (const k of Object.keys(fx)) fx[k] = Math.round(fx[k] * 1000) / 1000;
+      return Object.keys(fx).length ? fx : null;
+    },
+    /** 作る。mat = 「＋α」に使う魔物の素材、smithId = 作る英雄（なければいちばん腕のいい英雄）、heroId があればその英雄に持たせる
+     *  第72版: play = 鍛冶のミニゲームの結果 { diff, score }。なければ「おまかせ」（腕と運で、良質まで） */
+    forgeItem(kind, type, tier, mat, smithId, heroId, play) {
       const s = this.state;
       const sid = smithId || this.smiths()[0];
       const block = this.forgeBlock(kind, type, tier, mat, sid);
@@ -1040,22 +1211,29 @@
       this.pay(N.need);
       const useMat = N.mats ? mat : null;
       if (useMat) { s.mats[useMat] -= N.mats; if (s.mats[useMat] <= 0) delete s.mats[useMat]; }
-      // 質: 鍛冶の腕（級と Lv）が高いほど良い
-      const R = this.smithRank(sid);
-      const skill = Math.max(0, R.r) * 10 + R.lv;                    // 0〜40
-      const roll = 0.6 + skill / 16 + (this.rng() - 0.5) * 1.6;
-      const q = Math.max(0, Math.min(D.QUALITY.length - 1, Math.round(roll)));
-      const fx = useMat ? matFx(useMat) : null;
+      // 質（出来ばえのランク）: 第72版からはミニゲームの点と鍛冶の腕で決まる。おまかせは腕と運で、良質まで
+      let q;
+      const played = play && D.FORGE_DIFF[play.diff] && play.score != null;
+      if (played) q = this.forgeRank(play.score, play.diff, sid);
+      else {
+        const R = this.smithRank(sid);
+        const skill = Math.max(0, R.r) * 10 + R.lv;                    // 0〜40
+        const roll = 0.6 + skill / 16 + (this.rng() - 0.5) * 1.6;
+        q = Math.max(0, Math.min(D.FORGE_AUTO_MAXQ, Math.round(roll)));
+      }
+      const fx = this.qualityFx(kind, q, useMat);
       const item = { uid: s.nextUid++, kind, tier, q, smith: D.heroById[sid].name };
       if (kind === 'weapon') item.type = type; else item.type = armorType(type);
       if (useMat) item.mat = useMat;
       if (fx) item.fx = fx;
       item.name = equipName(kind, item.type, tier, useMat, q);
       s.items.push(item);
-      const up = this.addArtExp(sid, 'smith', D.SMITH_EXP.forge[tier] || 8);
+      // 第72版: ミニゲームで良い出来だと、鍛冶の腕も多く上がる（最大 1.5 倍）
+      const expMul = played ? 1 + 0.5 * Math.max(0, Math.min(100, play.score)) / 100 : 1;
+      const up = this.addArtExp(sid, 'smith', Math.round((D.SMITH_EXP.forge[tier] || 8) * expMul));
       if (heroId) this.equip(heroId, item.uid);
       this.save();
-      return { ok: true, item, smith: sid, smithUp: up };
+      return { ok: true, item, smith: sid, smithUp: up, q, played: !!played };
     },
     equipName, matFx,
     /** 拾った武器を倉庫に入れる */

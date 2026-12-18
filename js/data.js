@@ -775,7 +775,31 @@
   // 防具の種類ごとの、鉱石の量の倍率と、魔物の素材の追加（革鎧とローブは鉱石が少なく、素材を多く使う）
   const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
   // 作った装備の質（鍛冶の腕で決まる）。m = 素材の強さに掛ける倍率
-  const QUALITY = [{ name: '粗い', m: 0.9 }, { name: '', m: 1 }, { name: '良質', m: 1.1 }, { name: '上質', m: 1.2 }, { name: '極上', m: 1.35 }];
+  // 第72版: 出来ばえのランク。鍛冶のミニゲームの点と、作る英雄の鍛冶の腕で決まる
+  //   name = 装備の名前の頭につく言葉、label = ランクの呼び名、f = ＋α（魔物の素材）の効き目に掛ける倍率、
+  //   extra = 極上・傑作だけにつく特別な効き目（武器と防具で違う）
+  const QUALITY = [
+    { name: '粗い', label: '粗悪', m: 0.9,  f: 0.8 },
+    { name: '',     label: '並',   m: 1,    f: 1 },
+    { name: '良質', label: '良質', m: 1.1,  f: 1.2 },
+    { name: '上質', label: '上質', m: 1.2,  f: 1.4 },
+    { name: '極上', label: '極上', m: 1.35, f: 1.7, extra: { weapon: { crit: 0.02 }, armor: { hp: 0.03 } } },
+    { name: '傑作', label: '傑作', m: 1.5,  f: 2,   extra: { weapon: { crit: 0.04, spd: 0.03 }, armor: { hp: 0.05, cd: 0.04 } } },
+  ];
+  // 第72版: 鍛冶のミニゲームの難易度。maxQ = 出せるいちばん上のランク、bonus = ランクを決める点に足す分
+  //   heat（火入れ）: w = 当たりの幅（温度 0〜1 の半分の幅）・period = 針が 1 往復する秒
+  //   hammer（槌打ち）: n = 打つ回数・time = 輪が縮みきるまでの秒・good / perfect = 当たりの幅（輪の進み 0〜1 で）
+  //   quench（焼き入れ）: w = 当たりの幅・speed = 1 秒に冷める温度
+  const FORGE_DIFF = [
+    { key: 'easy',   name: 'やさしい', maxQ: 2, bonus: 0, heat: { w: 0.15,  period: 2.4 },  hammer: { n: 4, time: 1.3,  good: 0.2,  perfect: 0.07 },  quench: { w: 0.13,  speed: 0.2 } },
+    { key: 'normal', name: 'ふつう',   maxQ: 3, bonus: 2, heat: { w: 0.11,  period: 1.9 },  hammer: { n: 5, time: 1.05, good: 0.15, perfect: 0.05 },  quench: { w: 0.095, speed: 0.26 } },
+    { key: 'hard',   name: 'むずかしい', maxQ: 4, bonus: 4, heat: { w: 0.075, period: 1.5 }, hammer: { n: 6, time: 0.85, good: 0.11, perfect: 0.035 }, quench: { w: 0.07,  speed: 0.33 } },
+    { key: 'master', name: '名工',     maxQ: 5, bonus: 6, heat: { w: 0.05,  period: 1.2 },  hammer: { n: 7, time: 0.7,  good: 0.08, perfect: 0.025 }, quench: { w: 0.05,  speed: 0.4 } },
+  ];
+  const FORGE_SCORE = [0, 35, 55, 70, 85, 97];   // 第72版: そのランクに要る点（ミニゲームの点 0〜100 ＋ 鍛冶の腕 ＋ 難易度の bonus）
+  // 第72版: 作る英雄の鍛冶の腕（0〜1）の効き方。width = 当たりの幅が最大で何倍広がるか、time = 動きが最大で何倍ゆっくりになるか、points = ランクの点に最大で足す分
+  const FORGE_SKILL = { width: 0.8, time: 0.35, points: 12 };
+  const FORGE_AUTO_MAXQ = 2;                     // 第72版: ミニゲームをしない「おまかせ」は良質まで
   const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 鍛冶場で 1 分働くごと
   // 魔物の素材の系統。fx = 素材の質（grade）1 つあたりの効き目
   const MAT_FAMS = {
@@ -952,6 +976,32 @@
     whimsical: { loyal: -8, brave: -4, careful: -10, whimsical: 4, caring: 2 },
     caring: { loyal: 8, brave: 2, careful: 6, whimsical: 2, caring: 10 },
   };
+  // 第72版: サブマスター（マスターの代わりに待機室の管理を任せる英雄）。性格ごとの向き不向き（0〜1）。信頼が高いほど上手になる
+  const SUB = {
+    apt: {
+      caring:    { mediate: 1,    nurse: 1,    work: 0.7,  food: 0.9, explore: 0.6 },
+      loyal:     { mediate: 0.85, nurse: 0.7,  work: 1,    food: 0.8, explore: 0.8 },
+      careful:   { mediate: 0.75, nurse: 0.8,  work: 0.9,  food: 1,   explore: 0.85 },
+      brave:     { mediate: 0.6,  nurse: 0.45, work: 0.55, food: 0.5, explore: 1 },
+      whimsical: { mediate: 0.45, nurse: 0.5,  work: 0.4,  food: 0.4, explore: 0.6 },
+    },
+    duties: { mediate: '喧嘩の仲裁', nurse: 'けが人の看病', work: '仕事の割り振り', food: '食料の管理', explore: '探索の指揮' },
+    dutyNote: {
+      mediate: 'マスターが見ていないあいだの喧嘩を仲裁する。間に合わなくても割って入り、けがで止める',
+      nurse: 'けがをした英雄が早く治る',
+      work: '物資づくりの量が増える',
+      food: '食料が少ないとき、訓練をやめさせて農場で働かせる',
+      explore: 'マスターが見ていないあいだ、パーティーを組んでクリアした塔の階や曜日のダンジョンへ探索に出す（設定でオン）',
+    },
+    mediateBase: 0.35,   // 1分ごとの仲裁の成功しやすさ（腕 × これ ＋ 広場の Lv × 0.04）
+    mediateRel: 10,      // 仲裁に成功したとき、二人の仲がよくなる量
+    nurse: 0.45,         // 1分ごとに、けががもう 1 分早く治る見込み（腕 × これ）
+    work: 0.12,          // 物資づくりが増える割合（腕 × これ）
+    foodMinutes: 30,     // 食料が英雄全員の何分ぶんより少ないと、農場で働かせるか
+    exploreEvery: 20,    // マスターが見ていないあいだ、何分ごとに探索に出すか
+    exploreMax: 6,       // 1 回の留守で探索に出す回数の上限
+    margin: { careful: 4, caring: 4, loyal: 3, whimsical: 2, brave: 1 },   // 探索先を選ぶとき、英雄の Lv より何 Lv 下の階にするか（慎重な英雄ほど安全な所）
+  };
   const QUARREL = {
     line: -20,          // 仲がこれより悪いと喧嘩が起きる
     chance: 0.06,       // 1分ごとの、同じ場所にいる仲の悪い二人の喧嘩の起きやすさ（仲 -50 のとき）
@@ -1046,11 +1096,11 @@
     DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
-    FORGE_NEED, ARMOR_NEED, QUALITY, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
+    FORGE_NEED, ARMOR_NEED, QUALITY, FORGE_DIFF, FORGE_SCORE, FORGE_SKILL, FORGE_AUTO_MAXQ, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
-    REL_COMPAT, QUARREL, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
+    REL_COMPAT, QUARREL, SUB, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],

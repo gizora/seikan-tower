@@ -56,10 +56,17 @@
   function itemNote(it) {
     if (!it) return '';
     const out = [];
-    if (it.q != null && D.QUALITY[it.q] && D.QUALITY[it.q].name) out.push(D.QUALITY[it.q].name);
-    const M = it.mat && D.MATERIALS[it.mat];
-    if (M && M.fam) out.push(D.MAT_FAMS[M.fam].text(M.grade));
+    if (it.q != null && D.QUALITY[it.q] && it.q !== 1) out.push(D.QUALITY[it.q].label);   // 第72版: 出来ばえのランク（並は書かない）
+    const fxT = fxText(it.fx);
+    if (fxT) out.push(fxT);
+    else { const M = it.mat && D.MATERIALS[it.mat]; if (M && M.fam) out.push(D.MAT_FAMS[M.fam].text(M.grade)); }
     return out.join('・');
+  }
+  /** 第72版: 効き目の短い文（「会心+4%・速さ+3%」） */
+  const FX_NAME = { atk: ['攻撃+', 1], hp: ['HP+', 1], def: ['守り+', 1], spd: ['速さ+', 1], crit: ['会心+', 1], cd: ['技の待ち時間-', 1] };
+  function fxText(fx) {
+    if (!fx) return '';
+    return Object.keys(FX_NAME).filter(k => fx[k]).map(k => FX_NAME[k][0] + (Math.round(fx[k] * 1000) / 10) + '%').join('・');
   }
   /** 第54版: 魔物の素材の短い説明（「牙・爪 / 会心+1%」） */
   const matNote = (k) => { const M = D.MATERIALS[k]; return M && M.fam ? `${D.MAT_FAMS[M.fam].name}・${D.MAT_FAMS[M.fam].text(M.grade)}` : ''; };
@@ -259,6 +266,7 @@
         <button type="button" class="btn" data-action="mediate" data-qid="${qid}" data-side="b">${esc(nameOf(q.b))}の味方</button>
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="mediate" data-qid="${qid}" data-side="both">二人を叱る（仲直りさせる）</button></div>
+      ${Game.subMaster() ? `<p class="muted small center">マスターが見ていないあいだは、サブマスターの${esc(nameOf(Game.subMaster()))}が仲裁する</p>` : '<p class="note">サブマスターがいないので、マスターが見ていないあいだの喧嘩は放っておかれる</p>'}
       ${close}`);
   }
 
@@ -318,7 +326,20 @@
   }
 
   // ---------- 第54版: 鍛冶場（鍛冶）・倉庫 ----------
-  const forgeSel = { kind: 'weapon', tier: 1, mat: null, smith: null };
+  const FORGE_DIFF_KEY = 'seikan-forge-diff';   // 第72版: 選んだ鍛冶の難易度（この端末に保存）
+  const forgeSel = { kind: 'weapon', tier: 1, mat: null, smith: null,
+    diff: (() => { try { const v = Number(localStorage.getItem(FORGE_DIFF_KEY)); return D.FORGE_DIFF[v] && localStorage.getItem(FORGE_DIFF_KEY) != null ? v : 1; } catch (e) { return 1; } })() };
+  /** 第72版: 出来ばえのランクの印と、ランクの効き目の文 */
+  const qualityBadge = (q) => `<i class="qbadge q${q}">${esc((D.QUALITY[q] || D.QUALITY[1]).label)}</i>`;
+  function qualityEffect(kind, q) {
+    const Q = D.QUALITY[q] || D.QUALITY[1], ex = Q.extra && Q.extra[kind === 'weapon' ? 'weapon' : 'armor'];
+    return `素材の強さ ×${Q.m}・＋αの効き目 ×${Q.f}${ex ? '・特別: ' + fxText(ex) : ''}`;
+  }
+  /** 第72版: 鍛冶の腕でミニゲームがどれだけ楽になるか */
+  function smithAssist(id, diff) {
+    const P = id && Game.forgeGameParams(diff, id);
+    return P ? `当たりの幅 ${Math.round(P.wide * 100)}%・動きの速さ ${Math.round(100 / P.slow)}%・ランクの点 +${Math.round(D.FORGE_SKILL.points * P.skill)}` : '';
+  }
   const RANK_NAME = (r) => (r >= 0 ? D.ART_RANKS[r].name : '覚えかけ');
   function smithText(id) { const R = Game.smithRank(id); return R.r >= 0 ? `${D.ART_RANKS[R.r].name}鍛冶 Lv${R.lv}` : `鍛冶 覚えかけ ${R.progress || 0}/${D.ART_LEARN}`; }
   // 第56版: 見やすく ── 要るものを「持っている数 / 要る数」のチップで（足りないものは赤）
@@ -332,6 +353,52 @@
     }).join('')}</div>`;
   }
   const stepH = (n, title, extra) => `<h3 class="fstep"><i>${n}</i>${title}${extra ? `<span class="muted">${extra}</span>` : ''}</h3>`;
+  /** 第72版: 鍛冶のミニゲーム。終わったら素材を使って作り、ランクを見せる */
+  function forgeGameModal() {
+    const kind = forgeSel.kind, type = kind === 'weapon' ? armorySel : armorSel;
+    const block = Game.forgeBlock(kind, type, forgeSel.tier, forgeSel.mat, forgeSel.smith);
+    if (block) { toast(lackText(block)); return; }
+    const sid = forgeSel.smith || Game.smiths()[0];
+    const P = Game.forgeGameParams(forgeSel.diff, sid);
+    const N = Game.forgeNeed(kind, type, forgeSel.tier);
+    const preview = Game.equipName(kind, type, forgeSel.tier, N.mats ? forgeSel.mat : null, null);
+    openModal(`<div class="bhead"><div class="bhead-t"><h2 id="modal-title">⚒ 鍛える <span class="muted">${esc(preview)}</span></h2></div></div>
+      <div id="forge-game"></div>`, { locked: true, focus: '.fg-act', onClose: () => { if (window.ForgeGame && ForgeGame.current) ForgeGame.current.stop(); } });
+    const host = $('#forge-game');
+    ForgeGame.start(host, P, { kind,
+      helper: `${SP.faceImg(sid)}<span><b>${esc(nameOf(sid))}</b>が手伝う（${esc(smithText(sid))}）・${esc(smithAssist(sid, forgeSel.diff))}</span>`,
+      onDone: (res) => {
+        const r = Game.forgeItem(kind, type, forgeSel.tier, forgeSel.mat, sid, null, { diff: forgeSel.diff, score: res.score });
+        if (!r.ok) { openModal(`<p class="note">${esc(lackText(r.reason))}</p>${close}`); return; }
+        renderWallet();
+        forgeResult(r, res, kind);
+      } });
+    const b = $('.fg-act', host); if (b) b.focus({ preventScroll: true });
+  }
+  function forgeResult(r, res, kind) {
+    const it = r.item, q = r.q, Q = D.QUALITY[q];
+    const icon = kind === 'weapon' ? SP.weaponImg({ type: it.type, tier: Math.min(it.tier, 5) }, 'big') : SP.armorImg(it.type, Math.max(1, it.tier), 'big');
+    const eff = kind === 'weapon' ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', it.q);
+    const fxT = fxText(it.fx);
+    const up = r.smithUp ? (r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった') : '';
+    const hm = res.hammer.length ? Math.round(res.hammer.reduce((a, b) => a + b, 0) / res.hammer.length) : 0;
+    if (window.Sound) window.Sound.play(q >= 4 ? 'promote' : q >= 2 ? 'reveal' : 'cardFlip');
+    openModal(`<div class="forge-result q${q}">
+        <p class="fr-rank">${qualityBadge(q)}<span>${q >= 5 ? '傑作ができた！' : q >= 4 ? '見事な出来！' : q >= 2 ? 'いい出来' : q >= 1 ? 'ふつうの出来' : '粗い出来…'}</span></p>
+        <div class="fr-item"><div class="fc-icon">${icon}</div><div><b class="fr-name">${kind === 'weapon' ? rankTag(it) : ''}${esc(it.name)}</b>
+          <p class="fr-eff">${esc(eff)}${fxT ? `<em>＋${esc(fxT)}</em>` : ''}</p>
+          <p class="muted small">${esc(qualityEffect(kind, q))}</p></div></div>
+        <table class="fr-score"><tbody>
+          <tr><th>① 火入れ</th><td>${res.heat}点</td></tr>
+          <tr><th>② 槌打ち</th><td>${res.hammer.map(v => `<i class="fr-hit ${v >= 100 ? 'pf' : v > 0 ? 'gd' : 'ms'}">${v >= 100 ? '◎' : v > 0 ? '○' : '×'}</i>`).join('')} ${hm}点</td></tr>
+          <tr><th>③ 焼き入れ</th><td>${res.quench}点</td></tr>
+          <tr class="fr-total"><th>出来</th><td><b>${res.score}点</b> <small class="muted">（${esc(D.FORGE_DIFF[forgeSel.diff].name)}・${esc(nameOf(r.smith))}の腕 +${Math.round(D.FORGE_SKILL.points * Game.smithSkill(r.smith))}）</small></td></tr>
+        </tbody></table>
+        ${q >= D.FORGE_DIFF[forgeSel.diff].maxQ && forgeSel.diff < D.FORGE_DIFF.length - 1 ? `<p class="note">この難易度の最高のランク。もっと上は「${esc(D.FORGE_DIFF[forgeSel.diff + 1].name)}」から</p>` : ''}
+        ${up ? `<p class="note">${esc(nameOf(r.smith))}: ${esc(up)}</p>` : ''}
+      </div>
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="forge-again">⚒ 続けて作る</button><button type="button" class="btn" data-action="inventory">🗡️ 持ち物</button><button type="button" class="btn btn-small" data-action="close">閉じる</button></div>`);
+  }
   function armoryHTML() {
     const lv = Game.buildingLv('armory');
     const smiths = Game.smiths();
@@ -363,7 +430,15 @@
           <p class="fc-eff">${esc(effect)}${bonus ? `<em>＋${esc(bonus)}</em>` : ''}</p>
           <p class="fc-fit">合う職業: ${fits.map(c => D.CLASSES[c].icon + esc(D.CLASSES[c].name)).join(' ')}</p></div>
         ${costChips(need)}
-        <button type="button" class="btn btn-gold fc-go" data-action="forge-go" ${block ? 'disabled' : ''}>⚒ 作る<small>${block ? esc(lackText(block)) : esc(forgeSel.smith ? nameOf(forgeSel.smith) + 'が作る・質は腕しだい' : '')}</small></button>
+        <div class="fc-diff">
+          <div class="seg diffs" role="group" aria-label="鍛冶の難易度">${D.FORGE_DIFF.map((F, i) => `<button type="button" data-action="forge-diff" data-diff="${i}" aria-pressed="${i === forgeSel.diff}">${esc(F.name)}<small>最高 ${esc(D.QUALITY[F.maxQ].label)}</small></button>`).join('')}</div>
+          ${forgeSel.smith ? `<p class="fc-assist">${SP.faceImg(forgeSel.smith)}<span><b>${esc(nameOf(forgeSel.smith))}</b>が手伝う（${esc(smithText(forgeSel.smith))}）<br>${esc(smithAssist(forgeSel.smith, forgeSel.diff))}</span></p>` : ''}
+        </div>
+        <button type="button" class="btn btn-gold fc-go" data-action="forge-go" ${block ? 'disabled' : ''}>⚒ 鍛える<small>${block ? esc(lackText(block)) : `ミニゲーム・${esc(D.FORGE_DIFF[forgeSel.diff].name)}・最高 ${esc(D.QUALITY[D.FORGE_DIFF[forgeSel.diff].maxQ].label)}`}</small></button>
+        <button type="button" class="btn btn-small fc-auto" data-action="forge-auto" ${block ? 'disabled' : ''}>おまかせで作る<small>ミニゲームなし・腕と運で${esc(D.QUALITY[D.FORGE_AUTO_MAXQ].label)}まで</small></button>
+        <details class="fc-ranks"><summary>出来ばえのランクと効き目</summary>
+          <table><tbody>${D.QUALITY.map((Q, q) => `<tr><th>${qualityBadge(q)}</th><td>${esc(qualityEffect(kind, q))}</td></tr>`).slice().reverse().join('')}</tbody></table>
+          <p class="muted small">ランクは、ミニゲームの点と、作る英雄の鍛冶の腕で決まる。難しい難易度ほど上のランクを出せる</p></details>
       </div>
       ${stepH('1', '作る英雄')}
       ${smiths.length ? `<div class="seg smiths" role="group" aria-label="鍛冶をする英雄">${smiths.map(id => `<button type="button" data-action="forge-smith" data-id="${id}" aria-pressed="${id === forgeSel.smith}">${SP.faceImg(id)}${esc(nameOf(id))}<small>${esc(smithText(id))}</small></button>`).join('')}</div>`
@@ -875,7 +950,7 @@
   }
   function heroListHTML() {
     const owned = Game.ownedList();
-    return `<p class="muted">${owned.length} / ${Game.dormCap()}人</p><div class="hero-grid">${owned.map(id => heroCardHTML(id)).join('')}</div>`;
+    return `${subBarHTML()}<p class="muted">${owned.length} / ${Game.dormCap()}人</p><div class="hero-grid">${owned.map(id => heroCardHTML(id)).join('')}</div>`;
   }
   function landHTML(id) {
     const h = D.heroById[id];
@@ -972,6 +1047,7 @@
         <button type="button" class="btn" data-action="toggle-party" data-id="${id}" data-from="detail" ${full ? 'disabled' : ''}>${inP ? '外す' : '編成'}<small>${inP ? '編成中' : full ? '満員' : ''}</small></button>
         <button type="button" class="btn" data-action="farewell" data-id="${id}">送り出す<small>✦${Game.farewellShards(id)}</small></button>
       </div>
+      <div class="modal-actions">${S().sub.id === id ? '<button type="button" class="btn btn-small" data-action="sub">🎖 サブマスター（任命中）</button>' : `<button type="button" class="btn btn-small" data-action="sub-set" data-id="${id}" data-from="detail" ${o.injured ? 'disabled' : ''}>🎖 サブマスターに任命</button>`}</div>
       ${close}`, { focus: '[data-action="close"]', back: () => heroCard(id), onClose: () => Room.clearSelection() });
   }
   function weaponModal(id) {
@@ -1085,6 +1161,74 @@
         ${D.TACTICS.target.options.map(o => `<button type="button" data-action="hero-target" data-id="${id}" data-value="${o.value}" aria-pressed="${cur === o.value}">${o.name}</button>`).join('')}</div></div>`;
     }).join('');
   }
+  // ---------- 第72版: サブマスター（マスターが見ていないあいだ、待機室の管理を任せる英雄） ----------
+  const SUB_ICON = { mediate: '🤝', nurse: '🩹', work: '⚒', food: '🌾', explore: '🗺' };
+  const aptMark = (v) => v >= 0.85 ? '◎' : v >= 0.65 ? '○' : v >= 0.5 ? '△' : '×';
+  /** 編成・宿舎の画面に出す、サブマスターの欄 */
+  function subBarHTML() {
+    const id = S().sub.id, ok = Game.subMaster();
+    return `<button type="button" class="sub-bar ${id ? '' : 'none'}" data-action="sub">${id ? SP.faceImg(id) : '<span class="sub-ic" aria-hidden="true">🎖</span>'}
+      <span><b>サブマスター</b>${id ? `${esc(nameOf(id))}${ok ? '' : '（けがで休み中）'}` : '未任命'}<small>${id ? (S().sub.explore ? '待機室の管理・探索の指揮' : '待機室の管理') : '選ぶと、見ていないあいだの喧嘩や看病を任せられる'}</small></span><i aria-hidden="true">›</i></button>`;
+  }
+  function subModal(note) {
+    const s = S(), id = s.sub.id, sb = s.sub;
+    const duties = Object.keys(D.SUB.duties);
+    const cur = id ? `<div class="sub-cur">${faceHTML(id, 'big')}<div><b class="sub-name">${esc(nameOf(id))}</b> <span class="muted">${esc(D.PERSONALITIES[D.heroById[id].pers].name)}・♥${Game.owned(id).trust}</span>
+        ${Game.subMaster() ? '' : '<p class="note">けがで休んでいる。治るまで管理できない</p>'}
+        <table class="sub-apt"><tbody>${duties.map(k => { const v = Game.subApt(id, k); return `<tr><th>${SUB_ICON[k]} ${esc(D.SUB.duties[k])}</th><td><i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i></td><td class="mk">${aptMark(v)}</td></tr>`; }).join('')}</tbody></table>
+        <p class="muted small">半分の時間は待機室を見回るので、そのあいだは訓練しない。腕は性格で決まり、信頼が高いほど上手になる</p></div></div>`
+      : '<p class="note">サブマスターがいない。マスターが見ていないあいだの喧嘩は放っておかれ、殺し合いになることがある</p>';
+    const cands = Game.ownedList().map(h => {
+      const best = duties.filter(k => ((D.SUB.apt[D.heroById[h].pers] || {})[k] || 0) >= 0.85).map(k => SUB_ICON[k] + D.SUB.duties[k].replace(/^(喧嘩の|けが人の|仕事の|食料の|探索の)/, '')).join(' ');
+      return `<button type="button" class="sub-cand" data-action="sub-set" data-id="${h}" aria-pressed="${h === id}" ${Game.isInjured(h) ? 'disabled' : ''}>${SP.faceImg(h)}<span><b>${esc(nameOf(h))}</b><small>${esc(D.PERSONALITIES[D.heroById[h].pers].name)}・♥${Game.owned(h).trust}${Game.isInjured(h) ? '・けが' : ''}</small><small class="sub-good">${best ? '得意: ' + esc(best) : ''}</small></span></button>`;
+    }).join('');
+    openModal(`
+      <h2 id="modal-title">🎖 サブマスター</h2>
+      <p class="muted small">マスターが待機室を見ていないあいだ（アプリを閉じた・裏に回した・塔の中にいる・鍛冶のミニゲーム中）、待機室の管理を任せる英雄</p>
+      ${note ? `<p class="note">${esc(note)}</p>` : ''}
+      ${cur}
+      <h3>任せる仕事</h3>
+      <ul class="sub-duties">${duties.map(k => `<li>${SUB_ICON[k]} <b>${esc(D.SUB.duties[k])}</b><span>${esc(D.SUB.dutyNote[k])}</span></li>`).join('')}</ul>
+      <h3>探索の指揮</h3>
+      <div class="modal-actions"><button type="button" class="btn ${sb.explore ? 'btn-gold' : ''}" data-action="sub-explore" aria-pressed="${sb.explore}">${sb.explore ? '🗺 留守のあいだに探索に出す: オン' : '🗺 留守のあいだに探索に出す: オフ'}</button></div>
+      <div class="seg" role="group" aria-label="探索に行く所">${[['tower', '塔のクリアした階'], ['daily', '曜日のダンジョン'], ['both', '両方']].map(([k, n]) => `<button type="button" data-action="sub-target" data-t="${k}" aria-pressed="${sb.target === k}">${n}</button>`).join('')}</div>
+      <p class="muted small">${D.SUB.exploreEvery}分ごとに、サブマスター以外の英雄（けが人・喧嘩中は除く）でパーティーを組み、パーティーの Lv より低い所へ向かう（1 回の留守で ${D.SUB.exploreMax} 回まで）。倒れた英雄は連れ帰り、けがで済む。ポーションは使わず、食料は持っていく。ボスの階と防衛の階には行かない。曜日のダンジョンは、その日の回数を使う</p>
+      <h3>サブマスターを選ぶ</h3>
+      <div class="sub-cands">${cands}</div>
+      ${id ? '<div class="modal-actions"><button type="button" class="btn btn-small" data-action="sub-set" data-id="">任命を解く</button></div>' : ''}
+      ${close}`);
+  }
+  /** マスターが見ていないあいだにサブマスターがしたことの報告 */
+  function subReportHTML(r) {
+    const nm = (id) => esc(nameOf(id) || '（もういない英雄）');
+    const rows = [];
+    if (r.mediated && r.mediated.length) rows.push(`🤝 喧嘩を仲裁した: ${r.mediated.map(m => `${nm(m.a)}と${nm(m.b)}`).join('、')}`);
+    if (r.guarded && r.guarded.length) rows.push(`🛡 ひどくなった喧嘩に割って入った: ${r.guarded.map(m => `${nm(m.a)}と${nm(m.b)}（${nm(m.loser)}がけが）`).join('、')}`);
+    if (r.nursed) rows.push(`🩹 看病で、けがが のべ ${r.nursed}分 早く治った`);
+    const wk = Object.entries(r.work || {}).filter(([, v]) => v >= 1);
+    if (wk.length) rows.push(`⚒ 仕事の割り振りで物資が増えた: ${wk.map(([k, v]) => `${ic(k)}+${num(Math.round(v))}`).join(' ')}`);
+    if (r.fed) rows.push(`🌾 食料が少ないので、英雄を のべ ${r.fed}分 農場で働かせた`);
+    for (const x of r.runs || []) {
+      const got = [];
+      if (x.gold) got.push(`${ic('gold')}${num(x.gold)}`);
+      if (x.shards) got.push(`${ic('shards')}${num(x.shards)}`);
+      for (const [k, v] of Object.entries(x.supplies || {})) if (v) got.push(`${ic(k)}${num(v)}`);
+      for (const [k, v] of Object.entries(x.drops || {})) got.push(`${esc((D.MATERIALS[k] || {}).name || k)}×${v}`);
+      rows.push(`🗺 ${esc(x.label)}へ探索: <b class="${x.win ? 'win' : 'lose'}">${x.win ? '勝利' : '撤退'}</b>（${x.party.map(nm).join('・')}）${got.length ? '<br>' + got.join(' ') : ''}${x.levelUps ? `・レベルアップ ${x.levelUps}人` : ''}${x.injured && x.injured.length ? `<br>けが: ${x.injured.map(nm).join('・')}（連れ帰った）` : ''}`);
+    }
+    if (!rows.length) return '';
+    const by = r.by && S().heroes[r.by] ? r.by : S().sub.id;
+    return `<div class="sub-report"><h3>${by ? SP.faceImg(by) : '🎖'}サブマスター${by ? esc(nameOf(by)) : ''}の報告</h3><ul>${rows.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+  }
+  function showSubReport(r) {
+    r = r || Game.takeSubReport();
+    if (!r) return false;
+    const html = subReportHTML(r);
+    if (!html) return false;
+    renderWallet();
+    openModal(`<h2 id="modal-title">留守のあいだに</h2>${html}${close}`);
+    return true;
+  }
   function partyModal() {
     const s = S();
     const slots = s.party.map((id, i) => {
@@ -1100,6 +1244,7 @@
     openModal(`
       <h2 id="modal-title">${ic('party')} 編成 <span class="muted">⚔ ${num(Game.partyPower())}</span></h2>
       <div class="slots">${slots}</div>
+      ${subBarHTML()}
       ${Game.leader() ? `<p class="muted">👑 リーダー: <b>${esc(nameOf(Game.leader()))}</b>（${esc(D.PERSONALITIES[D.heroById[Game.leader()].pers].name)}）。先頭を歩き、塔の中で仲間に指示を出す（まとまって進む・二手に分かれる・偵察を出す・守りを固める）</p>` : ''}
       ${bad.length ? `<p class="note">⚠ ${bad.map(b => `${esc(nameOf(b.a))}と${esc(nameOf(b.b))}`).join('、')}はとても仲が悪い（裏切りに注意）</p>` : ''}
       <div class="modal-actions"><button type="button" class="btn btn-small" data-action="auto-party">おまかせ</button></div>
@@ -1155,7 +1300,7 @@
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
       this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
-      Room.stop();
+      Room.stop(); unwatched = true;   // 第72版: 塔の中にいるあいだ、待機室はサブマスターに任せる
       $('#scene').hidden = true;
       $('#hud').hidden = true;
       $('#expedition').hidden = false;
@@ -1565,7 +1710,7 @@
 
   // ---------- 待機室の時間（現実の時間で進む） ----------
   // 第64版: 留守のあいだに伸びた能力値を「前 → 今 ▲伸び」で、伸びた英雄を上に。何をして過ごしたか（分）も添える
-  const ACT_NAMES = { train: '訓練', social: '広場で話す', rest: '休む', wander: '散歩', injured: 'けがの手当て', hungry: '空腹で訓練にならない' };
+  const ACT_NAMES = { manage: '待機室の見回り', train: '訓練', social: '広場で話す', rest: '休む', wander: '散歩', injured: 'けがの手当て', hungry: '空腹で訓練にならない' };
   const awayActName = (k) => k.startsWith('work:') ? ((D.BUILDINGS[k.slice(5)] || {}).name || '仕事') + 'で働く' : (ACT_NAMES[k] || k);
   const fmt1 = (v) => (Math.round(v * 10) / 10).toFixed(1);
   /** 第64版: 留守のあいだの記録を足し合わせる（アプリを裏に回していたあいだも、少しずつ時間が進むので） */
@@ -1577,7 +1722,8 @@
     return a;
   }
   function awayModal(sum) {
-    if (!sum || sum.ticks < 3) return false;
+    const subRep = Game.takeSubReport();   // 第72版: サブマスターの報告
+    if (!sum || sum.ticks < 3) { if (subRep) { showSubReport(subRep); return true; } return false; }
     const info = Game.ownedList().map((id) => {
       const at = Game.attrs(id), b = Game.owned(id).bonus || {}, g = (sum.gains || {})[id] || {};
       let total = 0;
@@ -1598,18 +1744,26 @@
       <h2 id="modal-title">留守のあいだに</h2>
       <p class="muted">${h ? h + '時間' : ''}${m}分</p>
       ${note}
+      ${subRep ? subReportHTML(subRep) : ''}
       ${info.length ? `<ul class="ups list away-list">${info.map(x => x.html).join('')}</ul>` : ''}
       ${close}`);
     return true;
   }
   let awayAcc = null;        // 第64版: アプリを裏に回していたあいだの記録
+  let unwatched = false;     // 第72版: 塔の中・裏に回した・ログアウトのあいだ（次の時計の分は「見ていなかった」として進める）
+  /** 第72版: マスターが待機室を見ているか（裏に回した・塔の中・途中で閉じられない画面のあいだは見ていない） */
+  const watchingRoom = () => !document.hidden && !unwatched && $('#expedition').hidden && $('#bye').hidden && !($('#modal').dataset.locked && !$('#modal').hidden);
   function clockTick() {
     if (!$('#expedition').hidden || !$('#bye').hidden) return null;
-    const sum = Game.advance(Date.now(), true);
-    if (sum && document.hidden && awayAcc) mergeAway(awayAcc, sum);      // 第64版: 裏に回っているあいだの伸びもためておく
-    const escalated = Game.updateQuarrels(Date.now(), true);
+    const watching = watchingRoom();
+    if (!document.hidden) unwatched = false;
+    const sum = Game.advance(Date.now(), true, watching);
+    if (sum && document.hidden && awayAcc) mergeAway(awayAcc, sum);
+    { const r = Game.state.sub.report;   // 第72版: 塔から戻ったとき・ミニゲームのあとなど。仲裁・割って入った・探索があればすぐ見せる（小さなことは次の「留守のあいだに」へ）
+      if (r && watching && $('#modal').hidden && ((r.mediated && r.mediated.length) || (r.guarded && r.guarded.length) || (r.runs && r.runs.length))) showSubReport(); }      // 第64版: 裏に回っているあいだの伸びもためておく
+    const escalated = Game.updateQuarrels(Date.now(), true, watching);
     for (const r of escalated || []) {
-      if (r.kind === 'murder') { Room.refresh(); renderNotices(); openModal(`<h2 id="modal-title">⚠ 殺し合い</h2><p class="center">${esc(r.text)}</p><p class="muted center">仲裁が間に合わなかった。待機室の英雄たちのマスターへの信頼が下がった。</p>${close}`); }
+      if (r.kind === 'murder') { Room.refresh(); renderNotices(); openModal(`<h2 id="modal-title">⚠ 殺し合い</h2><p class="center">${esc(r.text)}</p><p class="muted center">仲裁が間に合わなかった。待機室の英雄たちのマスターへの信頼が下がった。</p>${Game.subMaster() ? '' : '<p class="note">サブマスターを選んでおくと、マスターが見ていないあいだの喧嘩を任せられる</p><div class="modal-actions"><button type="button" class="btn btn-gold" data-action="sub">🎖 サブマスターを選ぶ</button></div>'}${close}`); }
       else toast(r.text);
     }
     if (sum || (escalated && escalated.length)) { renderWallet(); renderNotices(); Room.refresh(); }
@@ -1619,6 +1773,7 @@
 
   // ---------- ログアウト（保存して、アプリを閉じる） ----------
   function logout() {
+    unwatched = true;
     Game.save();
     closeModal();
     Room.stop();
@@ -1723,6 +1878,10 @@
       case 'tower': towerModal(); break;
       case 'gacha': gachaModal(); break;
       case 'party': partyModal(); break;
+      case 'sub': subModal(); break;
+      case 'sub-set': { const sid = el.dataset.id || null; Game.setSubMaster(sid); if (el.dataset.from === 'detail') { heroDetail(sid, `${esc(nameOf(sid))}をサブマスターに任命した`); break; } subModal(sid ? `${nameOf(sid)}をサブマスターに任命した` : '任命を解いた'); break; }
+      case 'sub-explore': Game.setSubOptions({ explore: !S().sub.explore }); subModal(); break;
+      case 'sub-target': Game.setSubOptions({ target: el.dataset.t }); subModal(); break;
       case 'zone': towerZone = Number(el.dataset.z); towerModal(); break;
       case 'floor': floorInfo(Number(el.dataset.floor)); break;
       case 'start': {
@@ -1769,7 +1928,10 @@
       case 'forge-mat': forgeSel.mat = el.dataset.mat; buildingModal('armory'); break;
       case 'forge-smith': forgeSel.smith = el.dataset.id; buildingModal('armory'); break;
       case 'forge-for': forgeSel.kind = el.dataset.kind; if (el.dataset.kind === 'weapon') armorySel = el.dataset.type; else armorSel = el.dataset.type; buildingModal('armory'); break;
-      case 'forge-go': {
+      case 'forge-diff': forgeSel.diff = Number(el.dataset.diff) || 0; try { localStorage.setItem(FORGE_DIFF_KEY, String(forgeSel.diff)); } catch (e) { /* 保存できなくても選べる */ } buildingModal('armory'); break;
+      case 'forge-go': forgeGameModal(); break;
+      case 'forge-again': buildingModal('armory'); break;
+      case 'forge-auto': {
         const r = Game.forgeItem(forgeSel.kind, forgeSel.kind === 'weapon' ? armorySel : armorSel, forgeSel.tier, forgeSel.mat, forgeSel.smith);
         if (!r.ok) { toast(lackText(r.reason)); break; }
         renderWallet();
@@ -1863,7 +2025,7 @@
   });
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !$('#modal').dataset.locked) closeModal(); });
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { Room.stop(); awayAcc = { ticks: 0, gains: {}, acts: {} }; }
+    if (document.hidden) { Room.stop(); awayAcc = { ticks: 0, gains: {}, acts: {} }; unwatched = true; }
     else if ($('#expedition').hidden && $('#bye').hidden) {
       const tot = mergeAway(awayAcc, clockTick()); awayAcc = null;
       if (tot && $('#modal').hidden) awayModal(tot);        // 第64版: 戻ってきたら、留守のあいだの伸びを見せる（前は起動したときだけだった）

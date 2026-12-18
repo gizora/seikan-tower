@@ -144,6 +144,14 @@
     cardIn() { const o = make(0.55); sweep(o, { dur: 0.5, f0: 380, f1: 3000, amp: 1, peakAt: 0.7 }); return norm(o); },
     cardFlip() { const o = make(0.45); burst(o, { from: 6000, to: 2500, fall: 0.02, dec: 0.025, amp: 0.8, hp: 1800 }); bells(o, glass(1760, 0.45, 0.16), { at: 0.02 }); return norm(o); },
     reveal() { const o = make(1.2); arpGlass(o, [784, 987.8, 1174.7, 1568], 0.07, 0.5, 0.45); glints(o, { count: 12, span: 0.5, amp: 0.2, at: 0.2 }); return norm(o); },
+    // 第72版: 鍛冶のミニゲーム。金床を打つ音（金属の鳴りは倍音が整数倍でない）・外れの鈍い音・焼き入れのジュッ・火入れのごうっ
+    anvil() { const o = make(0.9); thump(o, { f0: 260, f1: 110, drop: 0.015, dec: 0.05, amp: 0.8 }); burst(o, { from: 9000, to: 2500, fall: 0.01, dec: 0.012, amp: 0.9, hp: 1200 });
+      bells(o, [[1480, 0.55, 0.5], [2093, 0.3, 0.32], [3328, 0.22, 0.2], [4410, 0.12, 0.12], [5920, 0.06, 0.07]], { vib: 0, attack: 0.001 }); pops(o, { count: 14, span: 0.18, amp: 0.3, fmin: 3000, fmax: 7000 }); return norm(o); },
+    anvilGood() { const o = make(0.6); thump(o, { f0: 220, f1: 100, drop: 0.015, dec: 0.05, amp: 0.9 }); burst(o, { from: 7000, to: 1800, fall: 0.01, dec: 0.012, amp: 0.8, hp: 900 });
+      bells(o, [[1318.5, 0.4, 0.3], [1980, 0.2, 0.18], [3100, 0.1, 0.1]], { vib: 0, attack: 0.001 }); pops(o, { count: 6, span: 0.1, amp: 0.2, fmin: 2500 }); return norm(o); },
+    anvilMiss() { const o = make(0.35); thump(o, { f0: 150, f1: 60, drop: 0.02, dec: 0.08, amp: 1 }); burst(o, { from: 1800, to: 300, fall: 0.02, dec: 0.04, amp: 0.7 }); bells(o, [[620, 0.12, 0.08], [913, 0.06, 0.05]], { vib: 0 }); return norm(o); },
+    quench() { const o = make(1.6); burst(o, { from: 9000, to: 3500, fall: 0.5, dec: 0.45, amp: 1, attack: 0.01, hp: 2200 }); pops(o, { count: 60, span: 1.1, amp: 0.35, fmin: 2500, fmax: 8000 }); thump(o, { f0: 120, f1: 60, drop: 0.03, dec: 0.12, amp: 0.4 }); return norm(o); },
+    forgeFire() { const o = make(0.8); sweep(o, { dur: 0.7, f0: 300, f1: 1400, amp: 1, peakAt: 0.35, q: 0.3 }); pops(o, { count: 18, span: 0.6, amp: 0.25 }); return norm(o); },
     // 戦い（何度も鳴るので、短く・低めに）
     hit() { const o = make(0.22); thump(o, { f0: 170, f1: 70, drop: 0.02, dec: 0.07, amp: 1 }); burst(o, { from: 4000, to: 600, fall: 0.02, dec: 0.035, amp: 0.7 }); pops(o, { count: 5, span: 0.05, amp: 0.25 }); return norm(o); },
     crit() { const o = make(0.6); thump(o, { f0: 210, f1: 50, drop: 0.03, dec: 0.14, amp: 1 }); burst(o, { from: 7000, to: 700, fall: 0.05, dec: 0.09, amp: 0.9 }); pops(o, { count: 30, span: 0.35, amp: 0.4 }); bells(o, glass(1318.5, 0.2, 0.22), { vib: 0 }); return norm(o); },
@@ -191,6 +199,7 @@
     tap: [0.056, 1], open: [0.056, 1], coin: [0.062], summonCharge: [0.45], summonPillar: [0.3], summonFlash: [0.46], cardIn: [0.055], cardFlip: [0.18], reveal: [0.092],
     hit: [0.106, 1], crit: [0.2, 1], shot: [0.056, 1], miss: [0.057, 1], heal: [0.062, 1], skill: [0.061, 1], death: [0.135, 1], heroDown: [0.124],
     inspire: [0.18], levelup: [0.076], victory: [0.18], defeat: [0.096], promote: [0.14],
+    anvil: [0.14, 1], anvilGood: [0.11, 1], anvilMiss: [0.1, 1], quench: [0.09], forgeFire: [0.07],   // 第72版: 鍛冶のミニゲーム
   };
 
   // ---------- 環境音（待機室: 昼は風と鳥、夜は虫・遠い和音・灯のパチパチ） ----------
