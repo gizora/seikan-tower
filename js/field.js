@@ -1846,12 +1846,14 @@
   // ---------- 第36版: 見え方は 3D（斜め上からの固定カメラ・90° ずつ回す・ミニチュア風のぼかし・色味）。画質は 低・中・高 ----------
   const QUALITY_KEY = 'seikan-tower-quality';
   const QUALITY = {
-    low:  { pixelRatio: 1,   shadowRes: 1024, softShadows: false, bloom: 0,    tilt: false },
+    low:  { pixelRatio: 1,   shadowRes: 1024, softShadows: false, bloom: 0,    tilt: false, shadows: false },   // 第73版: 低は影を描かない（足もとの丸い影は残る）
     mid:  { pixelRatio: 1.5, shadowRes: 1024, softShadows: true,  bloom: 0.45, tilt: true, tiltAmount: 3 },   // 第45版: ぼかしは弱く（くっきり見せる）
     high: { pixelRatio: 2,   shadowRes: 2048, softShadows: true,  bloom: 0.5,  tilt: true, tiltAmount: 3.5 },
   };
   const QUALITY_NAME = { low: '低', mid: '中', high: '高' };
-  let quality = (() => { try { const q = root.localStorage.getItem(QUALITY_KEY); return QUALITY[q] ? q : 'mid'; } catch (e) { return 'mid'; } })();
+  // 第73版: まだ選んでいなければ、スマホ（指で触る画面）は「低」、PC は「中」から
+  const QUALITY_DEF = root.matchMedia && root.matchMedia('(pointer: coarse)').matches ? 'low' : 'mid';
+  let quality = (() => { try { const q = root.localStorage.getItem(QUALITY_KEY); return QUALITY[q] ? q : QUALITY_DEF; } catch (e) { return QUALITY_DEF; } })();
   let running = false;
   const isTown = () => !!(ex && ex.castle && ex.castle.town);
   const homeDist = () => (isTown() ? 27 : 17);          // 第45版: 少し引いて上から見下ろす（14 → 17・角度 0.8 → 0.68）。第57版: 町は全体が見えるよう、もっと引く

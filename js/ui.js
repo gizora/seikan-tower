@@ -549,7 +549,7 @@
     openModal(`<h2 id="modal-title">📦 物資</h2>
       ${S().hungry ? '<p class="note">食料が尽きている。英雄は空腹で、訓練しても伸びず、信頼度が下がっていく</p>' : ''}
       <div class="prod">${rows}</div>
-      <p class="muted">食料は英雄が食べ、塔へ持っていく（1人 🍞${D.RATION_PER_HERO}）。木材と石材は建物と陣地に、鉱石（鉄・銀・ミスリル・星鉄）は装備と昇級に、魔石はポーションと強い装備に使う。採掘場と曜日のダンジョンで手に入る。ためておける量は倉庫のレベルで決まる。</p>
+      <p class="muted small">ためておける量は倉庫のレベルで決まる</p>
       <div class="big-actions">${D.PROD_BUILDINGS.map(k => `<button type="button" class="btn" data-action="building" data-key="${k}">${D.BUILDINGS[k].icon} ${D.BUILDINGS[k].name}<small>${Game.buildingLv(k) ? 'Lv' + Game.buildingLv(k) : '未建設'}</small></button>`).join('')}</div>
       <div class="modal-actions"><button type="button" class="btn" data-action="building" data-key="storage">📦 倉庫</button><button type="button" class="btn" data-action="fort">🏰 陣地</button></div>${close}`);
   }
@@ -735,7 +735,7 @@
     openModal(`
       <h2 id="modal-title">${dailyIcon(def)} ${esc(def.name)} <span class="muted">${D.DAY_NAMES[today]}曜日</span></h2>
       <div class="week" role="list" aria-label="曜日ごとのダンジョン">${week}</div>
-      <p class="muted">${esc(def.desc)}。任務ははじめからわかっている（魔物の巣をすべて潰す）。物資の箱を見つけると報酬が増え、負けても箱の分は持ち帰れる。</p>
+      <p class="muted">${esc(def.desc)}</p>
       <p class="tries">今日あと <b>${left}</b> / ${Game.dailyTries()} 回</p>
       <div class="tiers">${tiers}</div>
       ${partyBoxHTML()}
@@ -902,7 +902,7 @@
     const cards = own.map(id => `<button type="button" class="zk-card" data-action="card" data-from="zukan" data-id="${id}" aria-label="${esc(D.heroById[id].name)}のカードを見る">${cardHTML(id)}</button>`).join('');
     const empty = Array.from({ length: unmet }, () => '<div class="zk-card zk-none" aria-label="まだ会っていない英雄"><span>？</span></div>').join('');
     openModal(`<h2 id="modal-title" class="center">図鑑</h2>
-      <p class="muted center small">手に入れた英雄 ${own.length}人${unmet ? `・まだ会っていない英雄 ${unmet}人` : ''}。カードをタップすると大きく見られる</p>
+      <p class="muted center small">手に入れた英雄 ${own.length}人${unmet ? `・まだ会っていない英雄 ${unmet}人` : ''}</p>
       ${own.length || unmet ? `<div class="zukan">${cards}${empty}</div>` : '<p class="muted center">まだ英雄がいない。召喚で呼ぼう</p>'}
       ${close}`);
   }
@@ -1105,11 +1105,11 @@
     const pct = (a, b) => Math.min(100, Math.round(a / b * 100));
     const words = ai.canSpeak ? Game.awakenWords(id) : null;
     openModal(`<h2 id="modal-title" class="center">覚醒</h2>
-      <p class="muted small center">★${D.MAX_STAR}・Lv上限の英雄は、心の奥の力を引き出せる。2つの道のどちらかで、覚醒の試練に挑める</p>
+      
       ${note ? `<p class="note">${note}</p>` : ''}
       <div class="awk-path ${o.understood ? 'done' : ''}">
         <h3>マスターの理解</h3>
-        <p class="small">英雄の性格を見きわめ、心に届く言葉をかける。信頼が「絆」（${A.trustNeed}）以上のときだけ話せる。合わない言葉は信頼を下げる</p>
+        <p class="small">信頼が「絆」（${A.trustNeed}）以上で話せる。合わない言葉は信頼を下げる</p>
         ${o.understood ? '<p class="ok-line">✦ 言葉が届いた</p>' : words ? `<div class="awk-words">${words.map(w => `<button type="button" class="btn awk-word" data-action="awaken-word" data-id="${id}" data-key="${w.key}">「${esc(w.text)}」</button>`).join('')}</div>`
           : `<p class="muted small">信頼 ${o.trust} / ${A.trustNeed}${o.star < D.MAX_STAR ? '' : ''}</p><i class="awk-bar"><b style="width:${pct(o.trust, A.trustNeed)}%"></b></i>`}
       </div>
@@ -1168,32 +1168,28 @@
   function subBarHTML() {
     const id = S().sub.id, ok = Game.subMaster();
     return `<button type="button" class="sub-bar ${id ? '' : 'none'}" data-action="sub">${id ? SP.faceImg(id) : '<span class="sub-ic" aria-hidden="true">🎖</span>'}
-      <span><b>サブマスター</b>${id ? `${esc(nameOf(id))}${ok ? '' : '（けがで休み中）'}` : '未任命'}<small>${id ? (S().sub.explore ? '待機室の管理・探索の指揮' : '待機室の管理') : '選ぶと、見ていないあいだの喧嘩や看病を任せられる'}</small></span><i aria-hidden="true">›</i></button>`;
+      <span><b>サブマスター</b>${id ? `${esc(nameOf(id))}${ok ? '' : '（けがで休み中）'}` : '未任命'}${id && S().sub.explore ? '<small>🗺 探索オン</small>' : ''}</span><i aria-hidden="true">›</i></button>`;
   }
+  // 第74版: 説明を減らして短く。腕は「🤝○ 🩹△ …」の 1 行、行き先は探索がオンのときだけ
+  const SUB_SHORT = { mediate: '仲裁', nurse: '看病', work: '割り振り', food: '食料', explore: '探索' };
+  const aptLine = (id) => Object.keys(D.SUB.duties).map(k => `<span title="${esc(D.SUB.duties[k])}">${SUB_ICON[k]}${SUB_SHORT[k]}<b>${aptMark(Game.subApt(id, k))}</b></span>`).join('');
   function subModal(note) {
     const s = S(), id = s.sub.id, sb = s.sub;
+    if (note) toast(note);
     const duties = Object.keys(D.SUB.duties);
-    const cur = id ? `<div class="sub-cur">${faceHTML(id, 'big')}<div><b class="sub-name">${esc(nameOf(id))}</b> <span class="muted">${esc(D.PERSONALITIES[D.heroById[id].pers].name)}・♥${Game.owned(id).trust}</span>
-        ${Game.subMaster() ? '' : '<p class="note">けがで休んでいる。治るまで管理できない</p>'}
-        <table class="sub-apt"><tbody>${duties.map(k => { const v = Game.subApt(id, k); return `<tr><th>${SUB_ICON[k]} ${esc(D.SUB.duties[k])}</th><td><i class="bar"><b style="width:${Math.round(v * 100)}%"></b></i></td><td class="mk">${aptMark(v)}</td></tr>`; }).join('')}</tbody></table>
-        <p class="muted small">半分の時間は待機室を見回るので、そのあいだは訓練しない。腕は性格で決まり、信頼が高いほど上手になる</p></div></div>`
-      : '<p class="note">サブマスターがいない。マスターが見ていないあいだの喧嘩は放っておかれ、殺し合いになることがある</p>';
+    const cur = id ? `<div class="sub-cur">${faceHTML(id, 'big')}<div><b class="sub-name">${esc(nameOf(id))}</b>${Game.subMaster() ? '' : ' <span class="muted">（けがで休み中）</span>'}
+        <p class="sub-apt">${aptLine(id)}</p></div></div>`
+      : '<p class="note">いないと、見ていないあいだの喧嘩が殺し合いになることがある</p>';
     const cands = Game.ownedList().map(h => {
-      const best = duties.filter(k => ((D.SUB.apt[D.heroById[h].pers] || {})[k] || 0) >= 0.85).map(k => SUB_ICON[k] + D.SUB.duties[k].replace(/^(喧嘩の|けが人の|仕事の|食料の|探索の)/, '')).join(' ');
-      return `<button type="button" class="sub-cand" data-action="sub-set" data-id="${h}" aria-pressed="${h === id}" ${Game.isInjured(h) ? 'disabled' : ''}>${SP.faceImg(h)}<span><b>${esc(nameOf(h))}</b><small>${esc(D.PERSONALITIES[D.heroById[h].pers].name)}・♥${Game.owned(h).trust}${Game.isInjured(h) ? '・けが' : ''}</small><small class="sub-good">${best ? '得意: ' + esc(best) : ''}</small></span></button>`;
+      const best = duties.filter(k => ((D.SUB.apt[D.heroById[h].pers] || {})[k] || 0) >= 0.85).map(k => SUB_ICON[k]).join('');
+      return `<button type="button" class="sub-cand" data-action="sub-set" data-id="${h}" aria-pressed="${h === id}" ${Game.isInjured(h) ? 'disabled' : ''}>${SP.faceImg(h)}<span><b>${esc(nameOf(h))}</b><small class="sub-good">${Game.isInjured(h) ? 'けが' : best ? '得意 ' + best : ''}</small></span></button>`;
     }).join('');
     openModal(`
       <h2 id="modal-title">🎖 サブマスター</h2>
-      <p class="muted small">マスターが待機室を見ていないあいだ（アプリを閉じた・裏に回した・塔の中にいる・鍛冶のミニゲーム中）、待機室の管理を任せる英雄</p>
-      ${note ? `<p class="note">${esc(note)}</p>` : ''}
       ${cur}
-      <h3>任せる仕事</h3>
-      <ul class="sub-duties">${duties.map(k => `<li>${SUB_ICON[k]} <b>${esc(D.SUB.duties[k])}</b><span>${esc(D.SUB.dutyNote[k])}</span></li>`).join('')}</ul>
-      <h3>探索の指揮</h3>
-      <div class="modal-actions"><button type="button" class="btn ${sb.explore ? 'btn-gold' : ''}" data-action="sub-explore" aria-pressed="${sb.explore}">${sb.explore ? '🗺 留守のあいだに探索に出す: オン' : '🗺 留守のあいだに探索に出す: オフ'}</button></div>
-      <div class="seg" role="group" aria-label="探索に行く所">${[['tower', '塔のクリアした階'], ['daily', '曜日のダンジョン'], ['both', '両方']].map(([k, n]) => `<button type="button" data-action="sub-target" data-t="${k}" aria-pressed="${sb.target === k}">${n}</button>`).join('')}</div>
-      <p class="muted small">${D.SUB.exploreEvery}分ごとに、サブマスター以外の英雄（けが人・喧嘩中は除く）でパーティーを組み、パーティーの Lv より低い所へ向かう（1 回の留守で ${D.SUB.exploreMax} 回まで）。倒れた英雄は連れ帰り、けがで済む。ポーションは使わず、食料は持っていく。ボスの階と防衛の階には行かない。曜日のダンジョンは、その日の回数を使う</p>
-      <h3>サブマスターを選ぶ</h3>
+      ${id ? `<div class="modal-actions"><button type="button" class="btn ${sb.explore ? 'btn-gold' : ''}" data-action="sub-explore" aria-pressed="${sb.explore}">🗺 留守のあいだに探索: ${sb.explore ? 'オン' : 'オフ'}</button></div>
+      ${sb.explore ? `<div class="seg" role="group" aria-label="探索に行く所">${[['tower', '塔'], ['daily', '曜日のダンジョン'], ['both', '両方']].map(([k, n]) => `<button type="button" data-action="sub-target" data-t="${k}" aria-pressed="${sb.target === k}">${n}</button>`).join('')}</div>` : ''}` : ''}
+      <h3>英雄を選ぶ</h3>
       <div class="sub-cands">${cands}</div>
       ${id ? '<div class="modal-actions"><button type="button" class="btn btn-small" data-action="sub-set" data-id="">任命を解く</button></div>' : ''}
       ${close}`);
@@ -1870,7 +1866,7 @@
       }
       case 'region-confirmed': S().seenDeathWarning = true; Game.save(); EX.start(0, null, null, el.dataset.key); break;
       // 第34版: 塔の中の見え方（2D風 ⇔ 3D）
-      case 'quality': { const order = ['low', 'mid', 'high']; const q = Field.setQuality(order[(order.indexOf(Field.quality()) + 1) % 3]); syncFieldViewBtn(); toast('画質: ' + Field.qualityName(q) + (q === 'low' ? '（軽い・ぼかしと光のにじみなし）' : q === 'high' ? '（きれい・重い）' : '')); break; }
+      case 'quality': { const order = ['low', 'mid', 'high']; const q = Field.setQuality(order[(order.indexOf(Field.quality()) + 1) % 3]); syncFieldViewBtn(); toast('画質: ' + Field.qualityName(q) + (q === 'low' ? '（軽い・影とぼかしなし）' : q === 'high' ? '（きれい・重い）' : '')); break; }
       case 'building': buildingModal(el.dataset.key); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;

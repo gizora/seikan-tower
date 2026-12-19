@@ -504,6 +504,8 @@
   const WIND = 16;                                     // 風の速さ（マップの単位/秒・右へ）
   const calm = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let life = null;
+  // 第73版: スマホ（指で触る画面）では 30 fps で描く（1 フレームおきに休む）。動きの速さは経過時間で決まるので変わらない。滝の筋も CSS ではなく、この 30 fps の中で動かす
+  const SLOW = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
   function makeLife() {
     life = null;
     if (calm) return;                                  // 動きを減らす設定のときは、何も足さない
@@ -521,7 +523,7 @@
     let h = defs;
     for (const [cx, y0, w, len] of FALLS) {
       h += '<g mask="url(#lfFallM)">';
-      const n = Math.max(4, Math.round(w / 4));
+      const n = Math.max(3, Math.round(w / 8));   // 第73版: 筋を半分に（筋ごとの動きはスマホで重い）
       for (let i = 0; i < n; i++) {
         const x = (cx - w / 2 + (i + 0.5) * w / n + rnd(-1.5, 1.5)).toFixed(1), dash = rnd(10, 26);
         h += `<line class="bm-fall" x1="${x}" y1="${y0}" x2="${x}" y2="${y0 + len}" stroke="#fff" stroke-width="${rnd(1.4, 3.2).toFixed(1)}" stroke-opacity="${rnd(0.28, 0.6).toFixed(2)}" stroke-dasharray="${dash.toFixed(0)} ${(48 - dash).toFixed(0)}" style="animation-duration:${rnd(0.55, 0.95).toFixed(2)}s;animation-delay:-${rnd(0, 1).toFixed(2)}s"/>`;
@@ -529,6 +531,8 @@
       h += '</g>';
     }
     low.innerHTML = h;
+    const falls = [];
+    if (SLOW) for (const e of low.querySelectorAll('.bm-fall')) { falls.push({ e, v: 96 / parseFloat(e.style.animationDuration), o: 96 * parseFloat(e.style.animationDelay) / parseFloat(e.style.animationDuration) }); e.style.animation = 'none'; }
     // 雲の影と煙（建物と英雄の上・夜の暗さの幕の下）
     const mid = mk('g', { class: 'bm-life-mid', 'pointer-events': 'none' });
     svg.insertBefore(mid, layers.grade);
@@ -549,7 +553,7 @@
       e.innerHTML = '<circle r="18" fill="url(#lfGlow)"/><circle r="3" fill="#f6ffc4"/>';
       flies.push({ e, gx: gx + rnd(-r, r) * 0.6, gy: gy + rnd(-r, r) * 0.35, r: r * 0.5, ph: rnd(0, 6.3), sp: rnd(0.15, 0.35), bl: rnd(1.2, 2.6) });
     }
-    life = { shades, smokeG, smokes: [], smokeT: {}, sparkG, sparks: [], birdG, flocks: [], birdT: rnd(3, 8), flyG, flies, nightV: -1 };
+    life = { falls, shades, smokeG, smokes: [], smokeT: {}, sparkG, sparks: [], birdG, flocks: [], birdT: rnd(3, 8), flyG, flies, nightV: -1 };
   }
   /** 煙突の位置（マップの座標）。建っていなければ空 */
   function chimneys(key) {
@@ -574,6 +578,7 @@
     const L = life;
     if (!L) return;
     const night = nightLevel(), day = 1 - night;
+    for (const f of L.falls) f.e.setAttribute('stroke-dashoffset', ((f.o - f.v * t) % 96).toFixed(1));   // 第73版: スマホの滝の筋
     // 雲の影（夜は消える）
     for (const c of L.shades) {
       c.x += c.v * dt;
@@ -753,6 +758,7 @@
   function frame(now) {
     if (!running) return;
     raf = requestAnimationFrame(frame);
+    if (SLOW && last && now - last < 30) return;
     const dt = Math.min(0.1, (now - (last || now)) / 1000);
     last = now;
     t += dt;

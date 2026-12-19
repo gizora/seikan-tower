@@ -223,7 +223,7 @@
     const canvas = document.createElement('canvas');
     canvas.className = 'w3d';
     container.appendChild(canvas);
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });   // 第73版: preserveDrawingBuffer はやめた（読み取っていない・スマホで重い）
     renderer.setPixelRatio(Math.min(opts.pixelRatio || 2, root.devicePixelRatio || 1));
     renderer.shadowMap.enabled = opts.shadows !== false;
     renderer.shadowMap.type = opts.softShadows === false ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
@@ -469,8 +469,11 @@
       setTilt(k) { if (world._tilt0 === undefined) world._tilt0 = opts.tiltAmount; opts.tiltAmount = k == null ? world._tilt0 : k; resize(); },   // 第56版: ぼかしの強さ（null で元に戻す）
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
+    // 第73版: スマホ（指で触る画面）では 30 fps で描く
+    const SLOW = !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches);
     function loop(now) {
       if (!running) return;
+      if (SLOW && now - last < 30) { raf = requestAnimationFrame(loop); return; }
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (world.onFrame) world.onFrame(dt);

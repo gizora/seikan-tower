@@ -2,13 +2,13 @@
    第6版: すりガラスの近未来風（半透明の板・ぼかし・細く光る水色と紫の線） */
 :root {
   --bg: #070b16; --bg2: rgba(8, 14, 30, .7);
-  --glass: rgba(14, 22, 42, .46); --glass-2: rgba(20, 30, 56, .56); --glass-strong: rgba(10, 16, 32, .72);
+  --glass: rgba(14, 22, 42, .74); --glass-2: rgba(20, 30, 56, .8); --glass-strong: rgba(10, 16, 32, .88);   /* 第73版: すりガラスをやめた分、少し濃く */
   --edge: rgba(130, 214, 255, .22); --edge-2: rgba(130, 214, 255, .42); --edge-hi: rgba(150, 230, 255, .85);
   --cyan: #6fe3ff; --violet: #a98bff; --pink: #ff7ab8;
   --text: #ebf6ff; --muted: #97abc6; --gold: #ffd36a; --gold-deep: #c8912a;
   --accent: var(--cyan);
   --hp: #4ff0a0; --hp-low: #ffc04a; --hp-crit: #ff5a6e; --r1: #8fa0b8; --r2: #6fc8ff; --r3: #ffd36a; --focus: #7ff0ff;
-  --blur: blur(16px) saturate(150%);
+  --blur: none;   /* 第73版: すりガラス（backdrop-filter）は動く絵の上だとスマホで重いのでやめた */
   --sheet-w: 560px;
   --mono: "Consolas", "SF Mono", "Menlo", "Roboto Mono", monospace;
   --safe-b: env(safe-area-inset-bottom, 0px); --safe-t: env(safe-area-inset-top, 0px); --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
@@ -624,7 +624,7 @@ body.view-2d .cam-tools:not(.x-cam) [data-v="l"], body.view-2d .cam-tools:not(.x
 
 /* ===== 第15版: システムウインドウ（ダークファンタジー: 黒・銀・青白、ゴシックの枠） ===== */
 :root {
-  --sw-bg: rgba(9, 10, 15, .8); --sw-bg2: rgba(22, 25, 34, .74);
+  --sw-bg: rgba(9, 10, 15, .97); --sw-bg2: rgba(22, 25, 34, .97);   /* 第73版: すりガラスをやめた分、濃く */
   --sw-silver: #d9e2ef; --sw-silver-2: rgba(205, 216, 232, .42); --sw-silver-3: rgba(205, 216, 232, .16);
   --sw-ice: #bfe3ff; --sw-ice-glow: rgba(160, 210, 255, .35);
   --sw-serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif JP", "MS PMincho", serif;
@@ -707,7 +707,7 @@ body.view-2d .cam-tools:not(.x-cam) [data-v="l"], body.view-2d .cam-tools:not(.x
 .dock { position: absolute; left: calc(10px + var(--safe-l)); bottom: calc(14px + var(--safe-b)); display: flex; gap: 6px; }
 body.in-tower .dock { display: none; }
 .dock button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 54px; height: 52px; padding: 0; border-radius: 3px;
-  border: 1px solid rgba(205, 216, 232, .38); background: linear-gradient(180deg, rgba(30, 34, 46, .72), rgba(8, 10, 15, .78)); color: #e9eff8;
+  border: 1px solid rgba(205, 216, 232, .38); background: linear-gradient(180deg, rgba(30, 34, 46, .86), rgba(8, 10, 15, .9)); color: #e9eff8;
   font: 700 11px/1.1 var(--sw-serif, serif); letter-spacing: .12em; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .1);
   backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); transition: border-color .2s, box-shadow .2s; }
 .dock button span { font-size: 19px; line-height: 1; color: #cfe6ff; text-shadow: 0 0 8px rgba(160, 210, 255, .55); letter-spacing: 0; }
@@ -855,7 +855,7 @@ body.in-tower .dock { display: none; }
 .ch-pop { animation: bm-float 1.8s ease-in-out infinite; }
 /* 上の表示: 英雄の数・拠点の合計レベル・物資の1時間あたり */
 .base-info { position: absolute; top: calc(126px + var(--safe-t)); left: calc(10px + var(--safe-l)); display: flex; flex-wrap: wrap; gap: 4px 10px; padding: 3px 10px; border-radius: 3px; font-size: 11px; color: #e9eff8;
-  background: rgba(10, 12, 18, .62); border: 1px solid rgba(205, 216, 232, .3); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+  background: rgba(10, 12, 18, .8); border: 1px solid rgba(205, 216, 232, .3); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
 .base-info b { font-family: var(--mono); font-size: 12px; }
 .res .rate { display: block; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%); font: 700 9px var(--mono); color: #9fe0a8; font-style: normal; white-space: nowrap; }
 .res .rate.neg { color: #ffb0a0; }
@@ -929,7 +929,7 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 /* ===== 第52版: 塔の中のログをシステムウインドウに（任務と英雄の異常だけ） ===== */
 .x-sys { position: absolute; left: 10px; right: 10px; bottom: calc(10px + var(--safe-b)); z-index: 6; padding: 15px 14px 8px; border-radius: 3px; pointer-events: none;
   border: 1px solid var(--sw-silver-2);
-  background: radial-gradient(120% 90% at 50% 0%, rgba(150, 190, 235, .09), transparent 60%), linear-gradient(180deg, rgba(22, 25, 34, .8), rgba(9, 10, 15, .88));
+  background: radial-gradient(120% 90% at 50% 0%, rgba(150, 190, 235, .09), transparent 60%), linear-gradient(180deg, rgba(22, 25, 34, .9), rgba(9, 10, 15, .94));
   box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 0 0 3px rgba(12, 14, 20, .55), 0 0 0 4px var(--sw-silver-3), 0 10px 30px rgba(0, 0, 0, .5), inset 0 0 0 3px rgba(0, 0, 0, .25), inset 0 0 30px rgba(0, 0, 0, .45);
   backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); animation: sw-open .32s cubic-bezier(.2, .8, .2, 1); }
 .x-sys[hidden] { display: none; }
@@ -1280,15 +1280,9 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .sub-cur { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border-radius: 10px; border: 1px solid rgba(255, 215, 106, .4); background: rgba(255, 215, 106, .05); }
 .sub-cur > div { flex: 1; }
 .sub-name { font-size: 18px; color: #ffe3a6; }
-.sub-apt { width: 100%; border-collapse: collapse; margin: 6px 0 2px; font-size: 13px; }
-.sub-apt th { text-align: left; font-weight: 600; white-space: nowrap; padding: 2px 8px 2px 0; }
-.sub-apt td { padding: 2px 0; }
-.sub-apt .bar { display: block; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .12); overflow: hidden; }
-.sub-apt .bar b { display: block; height: 100%; background: linear-gradient(90deg, #ffd76a, #ffb04a); }
-.sub-apt td.mk { width: 1.6em; text-align: center; color: #ffe3a6; font-weight: 800; }
-.sub-duties { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
-.sub-duties li { display: grid; grid-template-columns: auto 1fr; gap: 2px 6px; }
-.sub-duties li span { grid-column: 2; color: var(--muted); font-size: 12px; }
+.sub-apt { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; font-size: 14px; }   /* 第74版: 腕は 1 行 */
+.sub-apt span { white-space: nowrap; }
+.sub-apt b { margin-left: 2px; color: #ffe3a6; }
 .sub-cands { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
 .sub-cand { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--edge-2); background: rgba(255, 255, 255, .04); color: #fff; text-align: left; min-height: 48px; }
 .sub-cand[aria-pressed="true"] { border-color: #ffd76a; background: rgba(255, 215, 106, .14); }
@@ -1303,3 +1297,8 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .sub-report ul { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; }
 .sub-report .win { color: #9fffc8; } .sub-report .lose { color: #ff9a9a; }
 .sub-report i.ii { width: 1.2em; height: 1.2em; vertical-align: -3px; }
+
+/* 第73版: スマホ（指で触る画面）では、毎フレーム描き直しが要る飾りの動きを止めて軽くする */
+@media (pointer: coarse) {
+  .ch-pop, .sw-frame::before, .bm-zzz text { animation: none; }
+}
