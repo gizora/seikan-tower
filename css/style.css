@@ -1302,3 +1302,67 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 @media (pointer: coarse) {
   .ch-pop, .sw-frame::before, .bm-zzz text { animation: none; }
 }
+
+/* 第74版: 鍛冶の方法・ポーションの種類のカード、8 つの難易度、等級の大きい印、持っているポーション */
+.sub-h { margin: 10px 0 6px; font-size: 13px; font-weight: 700; color: #ffe3a6; }
+.sub-h .muted { font-weight: 400; font-size: 12px; }
+.mcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.mcard { display: grid; grid-template-columns: 34px 1fr; grid-template-rows: auto auto; align-items: center; gap: 0 8px; padding: 8px 10px; text-align: left; border-radius: 9px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); color: inherit; font: inherit; cursor: pointer; }
+.mcard .mc-i { grid-row: span 2; font-size: 24px; text-align: center; }
+.mcard .mc-i img { width: 30px; height: 30px; }
+.mcard b { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+.mcard small { font-size: 11.5px; color: #c9d6e6; line-height: 1.35; }
+.mcard.on { border-color: var(--gold); background: rgba(255, 211, 106, .16); box-shadow: 0 0 0 1px var(--gold) inset; }
+.mcard.off b, .mcard.off small { color: var(--muted); }
+.diffs8 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+.diffs8 button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 48px; padding: 4px 2px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .04); color: #e8f0fa; font: inherit; cursor: pointer; }
+.diffs8 button b { font-size: 13.5px; }
+.diffs8 button small { font-size: 10.5px; opacity: .85; }
+.diffs8 .d5 b, .diffs8 .d6 b, .diffs8 .d7 b { color: #ff9a8a; }
+.diffs8 button[aria-pressed="true"] { border-color: var(--gold); background: rgba(255, 211, 106, .18); box-shadow: 0 0 0 1px var(--gold) inset; }
+.forge-card { margin-top: 14px; }
+.forge-card .fc-grade { display: flex; align-items: center; gap: 2px; font-size: 13px; color: #fff; }
+.forge-card .fc-grade small { margin-left: 6px; }
+.pot-icon { font-size: 40px; }
+.pot-icon img { width: 52px; height: 52px; }
+.pstocks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 2px 0 4px; font-size: 13px; }
+.pstock { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 8px; background: rgba(255, 255, 255, .06); }
+.pstock small { display: inline-flex; gap: 2px; margin-left: 2px; }
+.pstock .wrank { margin-right: 0; }
+.gbadge { display: inline-block; min-width: 2.6em; padding: 2px 12px; border-radius: 8px; font: italic 900 28px/1.1 var(--sw-serif, serif); text-align: center; color: #10131a; }
+.gbadge.gr-E { background: #a9b2bf; } .gbadge.gr-D { background: #8fc6a2; } .gbadge.gr-C { background: #8cc4ff; } .gbadge.gr-B { background: #b9a2ff; }
+.gbadge.gr-A { background: linear-gradient(135deg, #ffe7a0, #e0a83a); box-shadow: 0 0 14px rgba(255, 215, 106, .55); }
+.gbadge.gr-S { color: #fff; background: linear-gradient(135deg, #ff6a8a, #b44cff 45%, #4cc9ff); text-shadow: 0 0 4px rgba(0, 0, 0, .6); box-shadow: 0 0 16px rgba(200, 120, 255, .8); }
+.forge-result.gr-S .fr-rank .gbadge, .forge-result.gr-A .fr-rank .gbadge { animation: fr-shine 1.6s ease-in-out infinite; }
+.fg-steps { flex-wrap: wrap; flex: 1; min-width: 0; }
+.fg-diff { flex: none; white-space: nowrap; }
+.forge-card .fc-assist { grid-column: 1 / -1; }
+.mcard.pcard b { font-size: 13.5px; white-space: nowrap; }
+.mcard small .wrank { margin-right: 4px; }
+.fg-steps i { font-size: 11.5px; padding: 2px 7px; }
+.fg-alch .fg-stage { border-color: rgba(190, 150, 255, .45); }
+@media (max-width: 480px) { .diffs8 button b { font-size: 12.5px; } .mcards { grid-template-columns: 1fr 1fr; } }
+.fg-act { touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+/* 第74版: 選ぶ欄（最初は空欄・タップでその欄だけ開く） */
+.picks { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 4px; }
+.pick { border-radius: 10px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .03); }
+.pick.open { border-color: rgba(255, 211, 106, .7); background: rgba(255, 211, 106, .06); }
+.pick-row { display: grid; grid-template-columns: 26px 5.2em 1fr 18px; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 6px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 10px; }
+.pick-row:disabled { cursor: default; opacity: .6; }
+.pick-row:focus-visible { outline: 2px solid #ffd76a; outline-offset: 2px; }
+.pk-n { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; font-style: normal; font-weight: 800; font-size: 13px; color: #06101e; background: linear-gradient(135deg, var(--cyan), #9db4ff); }
+.pick.done .pk-n { background: linear-gradient(135deg, #9fffc8, #5ad08a); }
+.pk-t { font-weight: 800; font-size: 14.5px; color: #e8f4ff; }
+.pk-v { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; font-weight: 700; font-size: 14px; color: #ffe3a6; }
+.pk-v small { font-weight: 400; font-size: 11.5px; color: #c9d6e6; }
+.pk-v img, .pk-v canvas, .pk-v .wicon { width: 26px; height: 26px; image-rendering: pixelated; }
+.pk-v .wrank { margin-right: 0; }
+.pk-empty { font-weight: 400; font-size: 13px; color: var(--muted); }
+.pk-ar { font-size: 11px; color: var(--muted); text-align: center; }
+.pick-body { padding: 2px 10px 12px; }
+.pick-body > .seg { margin-top: 2px; }
+.pk-help { margin: 0 0 8px; font-size: 12.5px; color: #c9d6e6; }
+.forge-card.pending { opacity: .92; }
+.forge-card .fc-q { font-size: 34px; font-weight: 800; color: var(--muted); }
+@media (hover: hover) { .pick-row:not(:disabled):hover { background: rgba(255, 255, 255, .05); } }

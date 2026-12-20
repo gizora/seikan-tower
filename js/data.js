@@ -774,32 +774,59 @@
   ];
   // 防具の種類ごとの、鉱石の量の倍率と、魔物の素材の追加（革鎧とローブは鉱石が少なく、素材を多く使う）
   const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
-  // 作った装備の質（鍛冶の腕で決まる）。m = 素材の強さに掛ける倍率
-  // 第72版: 出来ばえのランク。鍛冶のミニゲームの点と、作る英雄の鍛冶の腕で決まる
-  //   name = 装備の名前の頭につく言葉、label = ランクの呼び名、f = ＋α（魔物の素材）の効き目に掛ける倍率、
-  //   extra = 極上・傑作だけにつく特別な効き目（武器と防具で違う）
-  const QUALITY = [
-    { name: '粗い', label: '粗悪', m: 0.9,  f: 0.8 },
-    { name: '',     label: '並',   m: 1,    f: 1 },
-    { name: '良質', label: '良質', m: 1.1,  f: 1.2 },
-    { name: '上質', label: '上質', m: 1.2,  f: 1.4 },
-    { name: '極上', label: '極上', m: 1.35, f: 1.7, extra: { weapon: { crit: 0.02 }, armor: { hp: 0.03 } } },
-    { name: '傑作', label: '傑作', m: 1.5,  f: 2,   extra: { weapon: { crit: 0.04, spd: 0.03 }, armor: { hp: 0.05, cd: 0.04 } } },
+  // ---------- 第74版: 等級（E- 〜 S+ の 18 段）。装備とポーションの強さは等級で決まる ----------
+  //   鉱石ごとの「もとの等級」から、ミニゲームの出来で上がる（難易度が高いほど、たくさん上げられる）。下手だと 2 つまで下がる
+  const GRADES = ['E-', 'E', 'E+', 'D-', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+', 'S-', 'S', 'S+'];
+  const GRADE_MAX = GRADES.length - 1;
+  const GRADE_BASE_W = [0, 2, 4, 7, 10, 13, 16];       // 武器の鉱石（木・鉄・鋼・銀・ミスリル・星鉄・オリハルコン）のもとの等級
+  const GRADE_BASE_A = [0, 2, 4, 7, 10, 13];           // 防具の鉱石（1 鉄〜5 星鉄）のもとの等級
+  const Q_OFF = [-1, 0, 1, 2, 3, 4];                   // 第72版までの出来ばえ（粗悪・並・良質・上質・極上・傑作）→ 等級のずれ
+  // 等級ごとの強さ（あいだは直線でつなぐ）。武器の攻撃・防具の守りと体力
+  const GRADE_ATK = [[0, 0], [2, 0.08], [4, 0.16], [7, 0.25], [10, 0.35], [13, 0.5], [16, 0.85], [17, 1]];
+  const GRADE_DEF = [[0, 0.02], [2, 0.08], [4, 0.16], [7, 0.25], [10, 0.35], [13, 0.5], [16, 0.62], [17, 0.7]];
+  const GRADE_HP = [[0, 0.02], [2, 0.06], [4, 0.12], [7, 0.18], [10, 0.25], [13, 0.35], [16, 0.44], [17, 0.5]];
+  const lerpT = (T, g) => { g = Math.max(0, Math.min(GRADE_MAX, g)); for (let i = 1; i < T.length; i++) if (g <= T[i][0]) { const [x0, y0] = T[i - 1], [x1, y1] = T[i]; return y0 + (y1 - y0) * (g - x0) / (x1 - x0); } return T[T.length - 1][1]; };
+  // 等級が高い装備だけの特別な効き目（A- から・S- から）
+  const GRADE_EXTRA = [{ g: 12, weapon: { crit: 0.02 }, armor: { hp: 0.03 } }, { g: 15, weapon: { crit: 0.04, spd: 0.03 }, armor: { hp: 0.05, cd: 0.04 } }];
+  // 第74版: ミニゲームの難易度（8 つ）。工程の数 = 何番目か（最下級 1 つ 〜 超地獄級 8 つ）
+  //   wide = 当たりの幅の倍率・speed = 動きの速さの倍率・raise = 等級をいくつまで上げられるか
+  const CRAFT_DIFF = [
+    { name: '最下級',   wide: 1.7,  speed: 0.7,  raise: 1 },
+    { name: '下級',     wide: 1.45, speed: 0.8,  raise: 2 },
+    { name: '中級',     wide: 1.25, speed: 0.9,  raise: 3 },
+    { name: '上級',     wide: 1.08, speed: 1,    raise: 4 },
+    { name: '超上級',   wide: 0.92, speed: 1.12, raise: 5 },
+    { name: '超絶級',   wide: 0.78, speed: 1.25, raise: 6 },
+    { name: '地獄級',   wide: 0.66, speed: 1.4,  raise: 8 },
+    { name: '超地獄級', wide: 0.55, speed: 1.55, raise: 10 },
   ];
-  // 第72版: 鍛冶のミニゲームの難易度。maxQ = 出せるいちばん上のランク、bonus = ランクを決める点に足す分
-  //   heat（火入れ）: w = 当たりの幅（温度 0〜1 の半分の幅）・period = 針が 1 往復する秒
-  //   hammer（槌打ち）: n = 打つ回数・time = 輪が縮みきるまでの秒・good / perfect = 当たりの幅（輪の進み 0〜1 で）
-  //   quench（焼き入れ）: w = 当たりの幅・speed = 1 秒に冷める温度
-  const FORGE_DIFF = [
-    { key: 'easy',   name: 'やさしい', maxQ: 2, bonus: 0, heat: { w: 0.15,  period: 2.4 },  hammer: { n: 4, time: 1.3,  good: 0.2,  perfect: 0.07 },  quench: { w: 0.13,  speed: 0.2 } },
-    { key: 'normal', name: 'ふつう',   maxQ: 3, bonus: 2, heat: { w: 0.11,  period: 1.9 },  hammer: { n: 5, time: 1.05, good: 0.15, perfect: 0.05 },  quench: { w: 0.095, speed: 0.26 } },
-    { key: 'hard',   name: 'むずかしい', maxQ: 4, bonus: 4, heat: { w: 0.075, period: 1.5 }, hammer: { n: 6, time: 0.85, good: 0.11, perfect: 0.035 }, quench: { w: 0.07,  speed: 0.33 } },
-    { key: 'master', name: '名工',     maxQ: 5, bonus: 6, heat: { w: 0.05,  period: 1.2 },  hammer: { n: 7, time: 0.7,  good: 0.08, perfect: 0.025 }, quench: { w: 0.05,  speed: 0.4 } },
-  ];
-  const FORGE_SCORE = [0, 35, 55, 70, 85, 97];   // 第72版: そのランクに要る点（ミニゲームの点 0〜100 ＋ 鍛冶の腕 ＋ 難易度の bonus）
-  // 第72版: 作る英雄の鍛冶の腕（0〜1）の効き方。width = 当たりの幅が最大で何倍広がるか、time = 動きが最大で何倍ゆっくりになるか、points = ランクの点に最大で足す分
+  // ミニゲームの工程（鍛冶とポーション）。mech = 遊び方の種類（同じ遊び方でも絵が違う）
+  const CRAFT_PHASES = {
+    hammer:  { name: '槌打ち',     mech: 'ring' },    heat:    { name: '火入れ',   mech: 'needle' },  quench: { name: '焼き入れ', mech: 'color' },
+    grind:   { name: '研ぎ',       mech: 'sweep' },   fold:    { name: '折り返し', mech: 'rhythm' },  engrave: { name: '彫金', mech: 'circle' },
+    enchant: { name: '魔力の付与', mech: 'balance' }, polish:  { name: '仕上げ磨き', mech: 'react' }, pour:   { name: '流し込み', mech: 'pour' },
+    stir:    { name: 'かき混ぜる', mech: 'circle' },  simmer:  { name: '煮込む',   mech: 'balance' }, chop:   { name: '刻む',     mech: 'sweep' },
+    measure: { name: '計る',       mech: 'pour' },    color:   { name: '色を見る', mech: 'color' },   infuse: { name: '魔力を注ぐ', mech: 'ring' },
+    strain:  { name: '漉す',       mech: 'react' },   bottle:  { name: '瓶に詰める', mech: 'rhythm' },
+  };
+  // 第74版: 鍛冶の方法。order = 工程の順（難易度の数だけ前から使う）。ore = 鉱石の量の倍率・grade = 等級のずれ・fx = 特別な効き目・lv = 要る鍛冶場のレベル
+  const FORGE_METHODS = {
+    forge: { name: '鍛造',         icon: '🔨', lv: 1, ore: 1,   order: ['hammer', 'heat', 'quench', 'grind', 'fold', 'engrave', 'enchant', 'polish'], note: 'たたいて鍛える。ふつうの作り方' },
+    cast:  { name: '鋳造',         icon: '🫗', lv: 1, ore: 0.7, grade: -1, order: ['pour', 'quench', 'grind', 'polish', 'heat', 'engrave', 'hammer', 'enchant'], note: '型に流す。鉱石が少なくて済むが、等級が 1 つ下がる' },
+    fold:  { name: '折り返し鍛錬', icon: '📜', lv: 2, ore: 1.3, fx: { weapon: { crit: 0.02 }, armor: { hp: 0.03 } }, order: ['fold', 'hammer', 'heat', 'quench', 'grind', 'engrave', 'polish', 'enchant'], note: '何度も折り返す。鉱石が多く要るが、会心（防具は体力）が上がる' },
+    magic: { name: '魔法鍛冶',     icon: '✨', lv: 3, ore: 1,   mana: 12, fx: { weapon: { cd: 0.03 }, armor: { cd: 0.03 } }, order: ['enchant', 'hammer', 'heat', 'quench', 'engrave', 'grind', 'fold', 'polish'], note: '魔石を込める。技の待ち時間が短くなる' },
+  };
+  const FORGE_METHOD_ORDER = ['forge', 'cast', 'fold', 'magic'];
+  // 第74版: ポーション。工程の順・要る薬草の数・もとの等級（回復の量は等級で上下する: 1 つにつき 4%）・錬金の練度
+  // 作る英雄の腕（0〜1）の効き方。width = 当たりの幅が最大で何倍広がるか、time = 動きが最大で何倍ゆっくりになるか、points = 点に最大で足す分
   const FORGE_SKILL = { width: 0.8, time: 0.35, points: 12 };
-  const FORGE_AUTO_MAXQ = 2;                     // 第72版: ミニゲームをしない「おまかせ」は良質まで
+  const POTION_ORDER = ['stir', 'simmer', 'chop', 'measure', 'color', 'infuse', 'strain', 'bottle'];
+  const POTION_HERB = { lesser: 2, mid: 4, high: 6 };
+  const POTION_BASE_G = { lesser: 2, mid: 7, high: 13 };
+  const POTION_G_STEP = 0.04;
+  const ALCH_EXP = { lesser: 10, mid: 18, high: 30 };
+  const HERB_FARM = { base: 0.03, worker: 0.05, moon: 0.006 };   // 農場で 1 分に採れる薬草（Lv × base ＋ 働く英雄 × worker）と、月光草が見つかる見込み（Lv ごと）
+  const HERB_FIND = 0.22;                                          // 塔で勝ったとき、めずらしい薬草が見つかる見込み
   const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 鍛冶場で 1 分働くごと
   // 魔物の素材の系統。fx = 素材の質（grade）1 つあたりの効き目
   const MAT_FAMS = {
@@ -841,6 +868,11 @@
     angelFeather: { name: '天使の羽',       fam: 'feather', grade: 6, pre: '天翼', boss: true },
     heroBlade:    { name: '勇者の折れた剣', fam: 'bone',    grade: 6, pre: '勇者', boss: true },
     eaterEye:     { name: '星喰らいの瞳',   fam: 'spirit',  grade: 6, pre: '星喰', boss: true },
+    // 第74版: 薬草（ポーションの材料）。薬草は農場で採れる。めずらしい薬草は塔で見つかる。g = 等級を上げる・n = 作れる数を増やす
+    herb:          { name: '薬草',         herb: true, icon: '🌿' },
+    moonGrass:     { name: '月光草',       herb: true, icon: '🌙', g: 1, note: '等級 +1' },
+    sunPetal:      { name: '陽だまりの花', herb: true, icon: '🌼', n: 1, note: '作れる数 +1' },
+    dragonBlossom: { name: '竜血花',       herb: true, icon: '🌺', g: 3, note: '等級 +3', floor: 30 },
     // 倉庫で合成するもの（装備の「＋α」には使わない）
     steel:        { name: '鋼塊',           made: true, icon: '🔩' },
     orichalcum:   { name: 'オリハルコン塊', made: true, icon: '🌟' },
@@ -899,6 +931,7 @@
     bow: { name: '弓術' }, magic: { name: '魔術' }, holy: { name: '神聖術' }, fist: { name: '体術' },
     spear: { name: '槍術' },   // 第52版
     smith: { name: '鍛冶', craft: true },   // 第54版: 武器と防具を作る腕（戦いでは使わない）
+    alchemy: { name: '錬金', craft: true },  // 第74版: ポーションを作る腕
   };
   const WEAPON_ART = { sword: 'sword', greatsword: 'sword', axe: 'axe', fork: 'axe', shield: 'shield', daggers: 'dagger', bow: 'bow', staff: 'magic', wand: 'magic', orb: 'magic',
     katana: 'sword', spear: 'spear', mace: 'holy', knuckle: 'fist', crossbow: 'bow', tome: 'holy' };   // 第52版: 鎚矛と聖典で神聖術、籠手で体術を磨ける
@@ -930,7 +963,7 @@
   //   SKILL_TALENT はその術に使う能力の才能（— C B A S）ごとの倍率。才能 S（凄まじい才能）の英雄だけは速く伸びる
   const SKILL_GROWTH = 0.35;
   const SKILL_TALENT = [0.6, 0.8, 1, 1.4, 2.6];
-  const ART_STAT = { sword: 'str', axe: 'str', shield: 'vit', spear: 'str', fist: 'str', dagger: 'agi', bow: 'agi', magic: 'int', holy: 'int', smith: 'agi' };
+  const ART_STAT = { sword: 'str', axe: 'str', shield: 'vit', spear: 'str', fist: 'str', dagger: 'agi', bow: 'agi', magic: 'int', holy: 'int', smith: 'agi', alchemy: 'int' };
   const ART_SIDE = 0.25;                               // 第52版: 近くで戦う英雄は、殴る・蹴るで体術の練度も少したまる（武器の術の 25%。訓練所でも）
   // 技（戦いの中で閃いて覚える。極限ほど閃きやすい）。art: その術の武器を持っていると使える
   const TECHS = {
@@ -1089,13 +1122,23 @@
     DOCK_MULT, DOCK_TRIES, DIFFICULTIES, BUILDINGS, BUILDING_ORDER, BUILDING_MAX, BUILD_COST, BUILD_REQ, DORM_CAP, TRAINING_SHARE, GATE_RATE3,
     PLAZA_CHANCE, PLAZA_MAX, POTION_CAP, TACTIC_UNLOCK, CMD_COST, BASE_NAMES, EQUIP_TIERS, EQUIP_KINDS, POTIONS, ORDERS,
     WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
-    FORGE_NEED, ARMOR_NEED, QUALITY, FORGE_DIFF, FORGE_SCORE, FORGE_SKILL, FORGE_AUTO_MAXQ, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
+    FORGE_NEED, ARMOR_NEED, GRADES, GRADE_MAX, GRADE_BASE_W, GRADE_BASE_A, Q_OFF, GRADE_EXTRA, CRAFT_DIFF, CRAFT_PHASES, FORGE_METHODS, FORGE_METHOD_ORDER, POTION_ORDER, POTION_HERB, POTION_BASE_G, POTION_G_STEP, ALCH_EXP, HERB_FARM, HERB_FIND, FORGE_SKILL, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
     CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, SUB, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
+    /** 第74版: 装備の等級（0〜17）。g があればそれ、なければ鉱石のもとの等級 ＋ 前の出来ばえのずれ */
+    itemGrade(it, kind) {
+      if (!it) return 0;
+      if (it.g != null) return Math.max(0, Math.min(GRADE_MAX, Math.round(it.g)));
+      const base = (kind === 'armor' ? GRADE_BASE_A : GRADE_BASE_W)[it.tier] || 0;
+      return Math.max(0, Math.min(GRADE_MAX, base + (it.q != null ? (Q_OFF[it.q] || 0) : 0)));
+    },
+    gradeAtk: (g) => lerpT(GRADE_ATK, g),
+    gradeArmor: (g) => ({ def: lerpT(GRADE_DEF, g), hp: lerpT(GRADE_HP, g) }),
+    potionHeal: (key, g) => { const P = POTIONS[key] || POTIONS.lesser; return P.heal * (1 + POTION_G_STEP * ((g == null ? POTION_BASE_G[key] : g) - POTION_BASE_G[key])); },
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
     /** 第58版: 物資・素材・ポーションの絵の HTML（img/items.webp の 1 マス。css の i.ii）。絵がないキーは '' */
     itemIcon: (k) => { const i = ITEM_ICONS.keys.indexOf(k); if (i < 0) return ''; const c = ITEM_ICONS.cols, r = ITEM_ICONS.rows; return `<i class="ii" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },

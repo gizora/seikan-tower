@@ -1591,6 +1591,7 @@
     const dm = /^(f|b|bd)(idle|walk)([0-9]?)$/.exec(pose);
     if (dm) {
       if (!S.hasDirAnim || !S.hasDirAnim(u.heroId)) return pose;
+      if (dm[2] === 'walk' && u.running) return dm[1] + 'run_' + (Math.floor(t / 0.06 + u.uid * 3) % 8);   // 第75版: 駆けるときは小走り
       return dm[2] === 'walk' ? dm[1] + 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8) : dm[1] + 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
     }
     if (!set) return pose;
@@ -1603,7 +1604,7 @@
     }
     if (!/^(idle|walk|atk)[0-9]$/.test(pose)) return pose;      // 正面・後ろ向き・術・座るなどは今までの絵
     if (u.action === 'attack' && u.atkT > 0 && u.atkT < 0.44) return 'atk_' + (u.atkT > 0.32 ? 0 : u.atkT > 0.24 ? 1 : 2);
-    if (/^walk/.test(pose)) return 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8);
+    if (/^walk/.test(pose)) return u.running ? 'run_' + (Math.floor(t / 0.06 + u.uid * 3) % 8) : 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8);   // 第75版: 駆けるとき（敵へ向かう・突撃・逃げる・遅れを取り戻す）は小走り
     if (/^atk/.test(pose)) return 'idle_0';
     return 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
   }

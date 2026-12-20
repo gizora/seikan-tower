@@ -78,13 +78,13 @@
     const at = D.EQUIP_TIERS[eq.armor || 0];
     // 第52版: 防具の種類（鎧・重鎧・革鎧・ローブ）で、素材の強さの効き方が変わる
     const am0 = (eq.armor && D.ARMORS[eq.armorType || 'mail']) ? D.ARMORS[eq.armorType || 'mail'].mod : {};
-    const aq = (D.QUALITY[eq.armorQ == null ? 1 : eq.armorQ] || D.QUALITY[1]).m;      // 第54版: 防具の質
-    const aHp = at ? at.hp * (am0.hp || 1) * aq : 0, aDef = at ? at.def * (am0.def || 1) * aq : 0;
+    const aG = at ? D.gradeArmor(D.itemGrade({ tier: eq.armor, g: eq.armorG, q: eq.armorQ }, 'armor')) : null;   // 第74版: 防具の等級（E-〜S+）
+    const aHp = aG ? aG.hp * (am0.hp || 1) : 0, aDef = aG ? aG.def * (am0.def || 1) : 0;
     const ef = equipFx(owned);
     // 武器: 合う武器なら強く技も使える。合わない武器は弱め・技なし。素手はもっと弱い（体術の技だけ）
     const wp = owned.weapon && D.WEAPONS[owned.weapon.type] ? owned.weapon : null;
     const fit = !!wp && D.WEAPONS[wp.type].classes.includes(def.cls);
-    const wb = wp ? (D.WEAPON_TIERS[wp.tier] ? D.WEAPON_TIERS[wp.tier].atk : 0) * (D.QUALITY[wp.q == null ? 1 : wp.q] || D.QUALITY[1]).m + (wp.bonus || 0) : 0;   // 第54版: 武器の質
+    const wb = wp ? D.gradeAtk(D.itemGrade(wp, 'weapon')) + (wp.bonus || 0) : 0;   // 第74版: 武器の等級（E-〜S+）
     const wm = wp ? (D.WEAPONS[wp.type].mod || {}) : {};
     const atkW = !wp ? D.UNARMED_ATK : fit ? 1 + wb : D.WEAPON_UNFIT.atk * (1 + wb * D.WEAPON_UNFIT.bonus);
     const art = artOfWeapon(wp);
@@ -130,7 +130,7 @@
     const n = lv - 1;
     return { hp: Math.round(tpl.hp * (1 + 0.08 * n)), atk: Math.round(tpl.atk * (1 + 0.11 * n)), def: Math.round(tpl.def * (1 + 0.05 * n)), spd: tpl.spd };
   }
-  function weaponRank(w) { return w && D.WEAPON_TIERS[w.tier] ? D.WEAPON_TIERS[w.tier].rank : ''; }
+  function weaponRank(w) { return w && D.WEAPON_TIERS[w.tier] ? D.GRADES[D.itemGrade(w, 'weapon')] : ''; }   // 第74版: 等級
   function weaponName(w) { return !w ? '素手' : w.name || (D.WEAPON_TIERS[w.tier].name + 'の' + D.WEAPONS[w.type].name); }
 
   function power(st) { return Math.round(st.hp * 0.25 + st.atk * 3 + st.def * 2 + st.spd * 0.5); }
@@ -636,6 +636,9 @@
     this.rels = opts.rels || (() => 0);
     this.potions = Object.assign({ lesser: 0, mid: 0, high: 0 }, opts.potions || {});   // 第54版: 初級・中級・上級ポーション
     this.potionsUsed = { lesser: 0, mid: 0, high: 0 };
+    // 第74版: ポーションの等級（強い順）。なければもとの等級
+    this.potionG = {};
+    for (const k of Object.keys(this.potions)) { const a = (opts.potionG && Array.isArray(opts.potionG[k])) ? opts.potionG[k].slice(0, this.potions[k]) : []; while (a.length < this.potions[k]) a.push(D.POTION_BASE_G[k]); this.potionG[k] = a.sort((x, y) => y - x); }
     this.time = 0;
     this.state = 'running';
     this.result = null;
@@ -1044,6 +1047,7 @@
   P.usePotion = function (u, key, giver) {
     if (this.potions[key] <= 0) return false;
     this.potions[key]--; this.potionsUsed[key]++;
+    this.lastPotionG = this.potionG[key] && this.potionG[key].length ? this.potionG[key].shift() : D.POTION_BASE_G[key];
     if (giver && giver !== u) this.note(`${giver.name}が${u.name}に${D.POTIONS[key].name}を渡した`, 'potion', giver);
     else this.note(`${u.name}が${D.POTIONS[key].name}を使った`, 'potion', u);
     this.emit({ type: 'potion', id: u.id, potion: key, from: giver && giver !== u ? giver.id : null });
@@ -1056,7 +1060,7 @@
     return order.find(k => this.potions[k] > 0) || null;
   };
   P.potionHeal = function (u, giver, key) {
-    const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * ((D.POTIONS[key] || D.POTIONS.lesser).heal)));
+    const a = Math.min(u.maxHp - u.hp, Math.round(u.maxHp * D.potionHeal(key, this.lastPotionG)));   // 第74版: 等級で効き目が変わる
     u.hp += a;
     this.emit({ type: 'hit', from: giver.id, to: u.id, amount: a, heal: true, kind: 'potion' });
   };
@@ -1779,6 +1783,7 @@
     if (Math.abs(dx) > 0.05) u.face = dx < 0 ? -1 : 1;
     if (dd > 0.01) { u.dirX = dx / dd; u.dirY = dy / dd; }
     u.moving = true;
+    u.running = (u.pace || 1) >= 1.1 || (u.side === 'hero' && u.action === 'move' && !!(u.target && u.target.alive));   // 第75版: 駆けている（絵を小走りにする）
     if (u.side === 'hero') this.reveal(u.x, u.y, this.region ? 5 : SIGHT);   // 第34版: 大地図は見える範囲を少し狭く
     return false;
   };

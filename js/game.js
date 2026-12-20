@@ -7,7 +7,7 @@
   const HG = isNode ? require('./herogen.js') : root.HeroGen;
 
   const SAVE_KEY = 'seikan-tower-save-v1';
-  const VERSION = 10;   // 第54版: 素材・鍛冶・ポーション・倉庫
+  const VERSION = 11;   // 第74版: 等級・薬草・ポーションの等級   // 第54版: 素材・鍛冶・ポーション・倉庫
 
   function expToNext(lv) { return 30 + 25 * (lv - 1); }
   const isBossFloor = (fi) => (fi + 1) % D.FLOORS_PER_ZONE === 0;
@@ -63,6 +63,7 @@
     for (const k of Object.keys(D.MATERIALS)) if (cost[k]) out.push(D.MATERIALS[k].name + '×' + cost[k]);   // 第54版: 素材・昇級石
     return out.join(' ');
   }
+  const ORE_KEYS = ['ore', 'silver', 'mithril', 'starIron', 'steel', 'orichalcum'];   // 第74版: 鍛冶の方法で量が変わる鉱石
   const relKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
   // ---------- 第54版: 装備の名前（素材から自動で作る） ----------
   const WEAPON_SHORT = { sword: '剣', greatsword: '大剣', katana: '刀', axe: '斧', spear: '槍', shield: '盾剣', mace: '鎚矛', daggers: '双短剣', knuckle: '籠手', bow: '弓',
@@ -73,8 +74,7 @@
     const tierName = kind === 'weapon' ? D.WEAPON_TIERS[tier].name : D.EQUIP_TIERS[tier].name;
     const body = tierName + (kind === 'weapon' ? WEAPON_SHORT[type] || '' : ARMOR_SHORT[type] || '鎧');
     const m = mat && D.MATERIALS[mat] && D.MATERIALS[mat].pre;
-    const qn = q != null && D.QUALITY[q] && D.QUALITY[q].name;
-    return (qn ? qn + '・' : '') + (m ? m + 'の' : '') + body;
+    return (m ? m + 'の' : '') + body;   // 第74版: 等級は名前に入れず、印で見せる
   }
   /** 魔物の素材の効き目（素材の系統 × 質）。q は装備の質 */
   function matFx(mat) {
@@ -142,8 +142,9 @@
       heroTactics: {},                              // 英雄ごとの「狙う敵」（戦略室 Lv5）
       proposals: [],                                // 英雄からの提案（待機所）
       items: [],                                    // 鍛冶場にある装備 [{ uid, kind, tier }]
-      potions: { lesser: 0, mid: 0, high: 0 },      // 錬金場で作ったポーション（第54版: 初級・中級・上級）
-      mats: {},                                     // 第54版: 魔物の素材と、倉庫で合成したもの（鋼塊・オリハルコン塊・昇級石）
+      potions: { lesser: 0, mid: 0, high: 0 }, potionG: { lesser: [], mid: [], high: [] },   // 第74版: ポーションの等級（強い順）
+           // 錬金場で作ったポーション（第54版: 初級・中級・上級）
+      mats: { herb: 6 },                            // 第74版: 薬草も。第54版: 魔物の素材と、倉庫で合成したもの（鋼塊・オリハルコン塊・昇級石）
       nextUid: 1,
       worldSaved: false,
       // 第5版
@@ -180,7 +181,9 @@
     const out = { type: w.type, tier: Math.max(0, Math.min(D.WEAPON_TIERS.length - 1, int(w.tier, 0))) };
     if (typeof w.name === 'string' && w.name) out.name = w.name.slice(0, 24);
     if (w.bonus) out.bonus = Math.max(0, Math.min(0.3, Number(w.bonus) || 0));
-    if (w.q != null && D.QUALITY[int(w.q, 1)]) out.q = int(w.q, 1);          // 第54版: 質・魔物の素材・効き目・作った英雄
+    if (w.q != null && D.Q_OFF[int(w.q, 1)] != null) out.q = int(w.q, 1);    // 第54版: 質（第72版までの出来ばえ）・魔物の素材・効き目・作った英雄
+    if (w.g != null) out.g = Math.max(0, Math.min(D.GRADE_MAX, int(w.g, 0)));   // 第74版: 等級
+    if (D.FORGE_METHODS[w.method]) out.method = w.method;
     if (typeof w.mat === 'string' && D.MATERIALS[w.mat]) out.mat = w.mat;
     const fx = cleanFx(w.fx); if (fx) out.fx = fx;
     if (typeof w.smith === 'string') out.smith = w.smith.slice(0, 24);
@@ -198,14 +201,16 @@
     const t = int(it.tier, 0);
     if (t < 1 || t > 5) return null;
     const out = { uid, kind: 'armor', tier: t, type: armorType(it.type) };
-    if (it.q != null && D.QUALITY[int(it.q, 1)]) out.q = int(it.q, 1);
+    if (it.q != null && D.Q_OFF[int(it.q, 1)] != null) out.q = int(it.q, 1);
+    if (it.g != null) out.g = Math.max(0, Math.min(D.GRADE_MAX, int(it.g, 0)));
+    if (D.FORGE_METHODS[it.method]) out.method = it.method;
     if (typeof it.mat === 'string' && D.MATERIALS[it.mat]) out.mat = it.mat;
     const fx = cleanFx(it.fx); if (fx) out.fx = fx;
     if (typeof it.name === 'string' && it.name) out.name = it.name.slice(0, 30);
     return out;
   }
   /** 英雄が着ている防具 → 倉庫の防具 */
-  const armorItemOf = (eq, uid) => cleanArmor({ tier: eq.armor, type: eq.armorType, q: eq.armorQ, mat: eq.armorMat, fx: eq.armorFx, name: eq.armorName }, uid);
+  const armorItemOf = (eq, uid) => cleanArmor({ tier: eq.armor, type: eq.armorType, q: eq.armorQ, g: eq.armorG, method: eq.armorMethod, mat: eq.armorMat, fx: eq.armorFx, name: eq.armorName }, uid);
 
   function sanitizeOwned(id, h, version) {
     const def = D.heroById[id];
@@ -239,7 +244,7 @@
       out.trust = clampTrust(int(h.trust, out.trust));
       const eq = (h.equip && typeof h.equip === 'object') ? h.equip : {};
       out.equip = { armor: Math.max(0, Math.min(5, int(eq.armor, 0))), armorType: armorType(eq.armorType) };
-      if (out.equip.armor) { const a = cleanArmor({ tier: out.equip.armor, type: eq.armorType, q: eq.armorQ, mat: eq.armorMat, fx: eq.armorFx, name: eq.armorName }, 0); if (a) Object.assign(out.equip, { armorQ: a.q, armorMat: a.mat, armorFx: a.fx, armorName: a.name }); }
+      if (out.equip.armor) { const a = cleanArmor({ tier: out.equip.armor, type: eq.armorType, q: eq.armorQ, g: eq.armorG, method: eq.armorMethod, mat: eq.armorMat, fx: eq.armorFx, name: eq.armorName }, 0); if (a) Object.assign(out.equip, { armorG: a.g, armorMethod: a.method, armorQ: a.q, armorMat: a.mat, armorFx: a.fx, armorName: a.name }); }
       const tr = Array.isArray(h.traits) ? h.traits.filter(t => t && D.TRAITS[t.id]) : [];
       const seen = new Set();
       const clean = [];
@@ -271,7 +276,7 @@
   /** 保存データを確かめて整える（前の版のデータもここで引き継ぐ） */
   function sanitize(s) {
     const base = newState();
-    if (!s || typeof s !== 'object' || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(s.v)) return base;
+    if (!s || typeof s !== 'object' || !(Number.isInteger(s.v) && s.v >= 1 && s.v <= VERSION)) return base;
     if (D.HANDMADE_ONLY && s.v < 8) return base;      // 第9版: 英雄が手作りだけになったので、前の版の保存データは引き継がない（はじめから）
     const version = s.v;
     // 自動で作った英雄の定義を先に登録する
@@ -339,11 +344,20 @@
     const sp = (s.potions && typeof s.potions === 'object') ? s.potions : {};
     out.potions = {};
     for (const k of Object.keys(D.POTIONS)) out.potions[k] = Math.max(0, Math.min(20, int(sp[k], 0)));
-    if (version < 10) { out.potions.mid += int(sp.heal, 0); out.potions.lesser += int(sp.styptic, 0) + int(sp.calm, 0); }   // 第54版: 回復薬は中級、止血薬と鎮静薬は初級に
+    if (version < 10) { out.potions.mid += int(sp.heal, 0); out.potions.lesser += int(sp.styptic, 0) + int(sp.calm, 0); }
+    // 第74版: ポーションの等級（数と合わせる。足りない分はもとの等級）
+    const sg = (s.potionG && typeof s.potionG === 'object') ? s.potionG : {};
+    out.potionG = {};
+    for (const k of Object.keys(D.POTIONS)) {
+      const a = (Array.isArray(sg[k]) ? sg[k] : []).map(v => Math.max(0, Math.min(D.GRADE_MAX, int(v, D.POTION_BASE_G[k])))).slice(0, out.potions[k]);
+      while (a.length < out.potions[k]) a.push(D.POTION_BASE_G[k]);
+      out.potionG[k] = a.sort((x, y) => y - x);
+    }   // 第54版: 回復薬は中級、止血薬と鎮静薬は初級に
     // 第54版: 素材
     const sm = (s.mats && typeof s.mats === 'object') ? s.mats : {};
     out.mats = {};
     for (const [k, v] of Object.entries(sm)) if (D.MATERIALS[k] && int(v, 0) > 0) out.mats[k] = Math.min(99999, int(v, 0));
+    if (version < 11) out.mats.herb = (out.mats.herb || 0) + 6;   // 第74版: 薬草を少し配る（ポーションを作ってみられるように）
     // 第54版: 前の版から: 鍛冶のできる英雄がいなければ、手先の器用な（敏捷の才能が高い）英雄が鍛冶を覚えている
     if (version < 10 && Object.keys(out.heroes).length && !Object.values(out.heroes).some(h => h.arts.smith != null)) {
       const best = Object.keys(out.heroes).sort((a, b) => (((D.heroById[b] || {}).talents || {}).agi || 0) - (((D.heroById[a] || {}).talents || {}).agi || 0))[0];
@@ -558,6 +572,12 @@
           const got = this.addRes(r, (p.base * lv + p.worker * (workers[k] || 0)) * wm);
           sum.res[r] = (sum.res[r] || 0) + got;
           if (rep && wm > 1 && got > 0) { rep.work = rep.work || {}; rep.work[r] = (rep.work[r] || 0) + got * (1 - 1 / wm); }
+        }
+        if (k === 'farm') {                                      // 第74版: 農場で薬草が採れる。ときどき月光草も
+          this.herbFrac = (this.herbFrac || 0) + D.HERB_FARM.base * lv + D.HERB_FARM.worker * (workers.farm || 0);
+          const n = Math.floor(this.herbFrac);
+          if (n > 0) { this.herbFrac -= n; s.mats.herb = Math.min(99999, (s.mats.herb || 0) + n); sum.herbs = (sum.herbs || 0) + n; }
+          if (this.rng() < D.HERB_FARM.moon * lv) { s.mats.moonGrass = (s.mats.moonGrass || 0) + 1; sum.herbs = (sum.herbs || 0) + 1; }
         }
         if (k === 'mine') {                                      // 第54版: 魔晶石（召喚の石）もときどき出る
           this.gemFrac = (this.gemFrac || 0) + D.MINE_GEMS.base * lv + D.MINE_GEMS.worker * (workers.mine || 0);
@@ -989,7 +1009,7 @@
     },
 
     /** 戦闘に渡す設定（難易度・命令ゲージ） */
-    battleOptions() { return { leader: this.leader(), enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
+    battleOptions() { return { leader: this.leader(), enemyMult: this.difficulty().enemy, cmdCost: this.cmdCost(), potions: Object.assign({}, this.state.potions), potionG: Object.fromEntries(Object.entries(this.state.potionG || {}).map(([k, a]) => [k, a.slice()])), rels: (a, b) => this.rel(a, b), seed: this.state.seed, scout: this.fortLv('tower') }; },
 
     // ---------- 能力値・術・技（第10版） ----------
     attrs(id) { return E.attrsOf(D.heroById[id], this.owned(id)); },
@@ -1140,24 +1160,27 @@
       return Object.keys(this.state.heroes).filter(id => this.smithRank(id).r >= -1 && !(this.owned(id).injured > 0))
         .sort((a, b) => { const A = this.smithRank(a), B = this.smithRank(b); return B.r - A.r || B.lv - A.lv || (B.progress || 0) - (A.progress || 0); });
     },
-    /** 作るのに要るもの { need: 費用, mats: 魔物の素材の数, smith: 要る鍛冶の級, armory: 要る鍛冶場のレベル } */
-    forgeNeed(kind, type, tier) {
+    /** 作るのに要るもの { need: 費用, mats: 魔物の素材の数, smith: 要る鍛冶の級, armory: 要る鍛冶場のレベル }。第74版: method = 鍛冶の方法 */
+    forgeNeed(kind, type, tier, method) {
       const F = D.FORGE_NEED[tier];
       if (!F) return null;
+      const M = D.FORGE_METHODS[method] || D.FORGE_METHODS.forge;
       const need = Object.assign({}, F.need);
       let mats = F.mats;
       if (kind === 'armor') {
         delete need.wood;
         const A = D.ARMOR_NEED[armorType(type)];
-        for (const k of ['ore', 'silver', 'mithril', 'starIron', 'steel', 'orichalcum']) if (need[k]) need[k] = Math.max(1, Math.round(need[k] * A.ore));
+        for (const k of ORE_KEYS) if (need[k]) need[k] = Math.max(1, Math.round(need[k] * A.ore));
         if (A.mana) need.mana = (need.mana || 0) + A.mana * tier;
         mats += A.mats;
       }
-      return { need, mats, smith: F.smith, armory: Math.min(5, tier) };
+      if (M.ore !== 1) for (const k of ORE_KEYS) if (need[k]) need[k] = Math.max(1, Math.round(need[k] * M.ore));
+      if (M.mana) need.mana = (need.mana || 0) + M.mana * Math.max(1, tier);
+      return { need, mats, smith: F.smith, armory: Math.max(Math.min(5, tier), M.lv || 1) };
     },
     /** 作れるか。理由（armory / smith / mats / 足りない物の名前）を返す。作れるなら null */
-    forgeBlock(kind, type, tier, mat, smithId) {
-      const N = this.forgeNeed(kind, type, tier);
+    forgeBlock(kind, type, tier, mat, smithId, method) {
+      const N = this.forgeNeed(kind, type, tier, method);
       if (!N || (kind === 'weapon' && (!D.WEAPONS[type] || D.WEAPONS[type].special)) || (kind === 'armor' && (tier < 1 || tier > 5))) return 'bad';
       if (this.buildingLv('armory') < N.armory) return 'armory';
       const sid = smithId || this.smiths()[0];
@@ -1171,69 +1194,145 @@
     },
     /** 第72版: 鍛冶の腕（0〜1）。級 × 10 ＋ Lv を 40 で割る（覚えかけは 0） */
     smithSkill(id) { const R = this.smithRank(id); return R.r < 0 ? 0 : Math.max(0, Math.min(1, (R.r * 10 + R.lv) / 40)); },
-    /** 第72版: 鍛冶のミニゲームの難しさ。選んだ難易度が上がるほど当たりが狭く速い。作る英雄の腕が良いほど当たりが広く、動きがゆっくり */
-    forgeGameParams(diff, smithId) {
-      const F = D.FORGE_DIFF[diff];
-      if (!F) return null;
-      const s = this.smithSkill(smithId), W = 1 + D.FORGE_SKILL.width * s, T = 1 + D.FORGE_SKILL.time * s;
-      return { diff, name: F.name, maxQ: F.maxQ, skill: s, wide: W, slow: T,
-        heat: { w: F.heat.w * W, period: F.heat.period * T },
-        hammer: { n: F.hammer.n, time: F.hammer.time * T, good: F.hammer.good * W, perfect: F.hammer.perfect * W },
-        quench: { w: F.quench.w * W, speed: F.quench.speed / T } };
+    /** 第74版: ミニゲームの難しさ（鍛冶・ポーション共通）。diff = 難易度（0 最下級〜7 超地獄級）、skill = 作る英雄の腕、order = 工程の順
+     *  wide = 当たりの幅の倍率（大きいほどやさしい）、slow = 動きのゆっくりさ（大きいほどやさしい）、phases = 遊ぶ工程（難易度の数だけ） */
+    craftParams(diff, skill, order) {
+      const C = D.CRAFT_DIFF[diff];
+      if (!C) return null;
+      skill = Math.max(0, Math.min(1, skill || 0));
+      return { diff, name: C.name, raise: C.raise, skill, wide: C.wide * (1 + D.FORGE_SKILL.width * skill), slow: (1 + D.FORGE_SKILL.time * skill) / C.speed, phases: order.slice(0, diff + 1), level: diff };
     },
-    /** 第72版: ミニゲームの点（0〜100）・難易度・作る英雄の腕 → 出来ばえのランク（0 粗悪〜5 傑作） */
-    forgeRank(score, diff, smithId) {
-      const F = D.FORGE_DIFF[diff] || D.FORGE_DIFF[0];
-      const pts = Math.max(0, Math.min(100, Number(score) || 0)) + D.FORGE_SKILL.points * this.smithSkill(smithId) + F.bonus;
-      let q = 0;
-      for (let i = 0; i < D.FORGE_SCORE.length; i++) if (pts >= D.FORGE_SCORE[i]) q = i;
-      return Math.min(q, F.maxQ, D.QUALITY.length - 1);
+    forgeGameParams(diff, smithId, method) { return this.craftParams(diff, this.smithSkill(smithId), (D.FORGE_METHODS[method] || D.FORGE_METHODS.forge).order); },
+    /** 第74版: ミニゲームの点（0〜100）→ 等級をいくつ上げるか（難易度で上限が違う。下手だと 2 つまで下がる） */
+    craftRaise(score, diff, skill) {
+      const C = D.CRAFT_DIFF[diff] || D.CRAFT_DIFF[0];
+      const pts = Math.max(0, Math.min(100, Number(score) || 0)) + D.FORGE_SKILL.points * Math.max(0, Math.min(1, skill || 0));
+      return Math.max(-2, Math.min(C.raise, Math.round((pts - 50) / 50 * C.raise)));
     },
-    /** 第72版: ランクの効き目（＋α の効き目に倍率を掛け、極上・傑作は特別な効き目を足す） */
-    qualityFx(kind, q, mat) {
-      const Q = D.QUALITY[q] || D.QUALITY[1];
+    /** ミニゲームをしない「おまかせ」: 腕と運で -1〜+1 */
+    autoRaise(skill) { return Math.max(-1, Math.min(1, Math.round(-0.4 + skill * 1.5 + (this.rng() - 0.5) * 1.6))); },
+    /** 第74版: 鉱石のもとの等級と、その難易度で出せるいちばん上の等級 */
+    forgeBase(kind, tier) { return (kind === 'armor' ? D.GRADE_BASE_A : D.GRADE_BASE_W)[tier] || 0; },
+    forgeMaxGrade(kind, tier, diff, method) {
+      const M = D.FORGE_METHODS[method] || D.FORGE_METHODS.forge;
+      return Math.max(0, Math.min(D.GRADE_MAX, this.forgeBase(kind, tier) + (M.grade || 0) + (D.CRAFT_DIFF[diff] || D.CRAFT_DIFF[0]).raise));
+    },
+    /** 第74版: 等級の効き目（＋α の効き目に倍率を掛け、A- から・S- からの特別な効き目と、方法の効き目を足す） */
+    gradeFx(kind, g, base, mat, method) {
       const fx = {};
-      const base = mat ? matFx(mat) : null;
-      if (base) for (const [k, v] of Object.entries(base)) fx[k] = v * (Q.f || 1);
-      const ex = Q.extra && Q.extra[kind === 'weapon' ? 'weapon' : 'armor'];
-      if (ex) for (const [k, v] of Object.entries(ex)) fx[k] = (fx[k] || 0) + v;
+      const m = mat ? matFx(mat) : null;
+      const k0 = kind === 'weapon' ? 'weapon' : 'armor';
+      const f = Math.max(0.6, Math.min(2, 1 + 0.1 * (g - base)));
+      if (m) for (const [k, v] of Object.entries(m)) fx[k] = v * f;
+      const ex = D.GRADE_EXTRA.filter(E => g >= E.g).pop();
+      if (ex) for (const [k, v] of Object.entries(ex[k0])) fx[k] = (fx[k] || 0) + v;
+      const M = D.FORGE_METHODS[method];
+      if (M && M.fx) for (const [k, v] of Object.entries(M.fx[k0])) fx[k] = (fx[k] || 0) + v;
       for (const k of Object.keys(fx)) fx[k] = Math.round(fx[k] * 1000) / 1000;
       return Object.keys(fx).length ? fx : null;
     },
     /** 作る。mat = 「＋α」に使う魔物の素材、smithId = 作る英雄（なければいちばん腕のいい英雄）、heroId があればその英雄に持たせる
-     *  第72版: play = 鍛冶のミニゲームの結果 { diff, score }。なければ「おまかせ」（腕と運で、良質まで） */
-    forgeItem(kind, type, tier, mat, smithId, heroId, play) {
+     *  play = ミニゲームの結果 { diff, score }（なければ「おまかせ」）。第74版: method = 鍛冶の方法。等級 g（E-〜S+）が決まる */
+    forgeItem(kind, type, tier, mat, smithId, heroId, play, method) {
       const s = this.state;
+      method = D.FORGE_METHODS[method] ? method : 'forge';
+      const M = D.FORGE_METHODS[method];
       const sid = smithId || this.smiths()[0];
-      const block = this.forgeBlock(kind, type, tier, mat, sid);
+      const block = this.forgeBlock(kind, type, tier, mat, sid, method);
       if (block) return { ok: false, reason: block };
-      const N = this.forgeNeed(kind, type, tier);
+      const N = this.forgeNeed(kind, type, tier, method);
       this.pay(N.need);
       const useMat = N.mats ? mat : null;
       if (useMat) { s.mats[useMat] -= N.mats; if (s.mats[useMat] <= 0) delete s.mats[useMat]; }
-      // 質（出来ばえのランク）: 第72版からはミニゲームの点と鍛冶の腕で決まる。おまかせは腕と運で、良質まで
-      let q;
-      const played = play && D.FORGE_DIFF[play.diff] && play.score != null;
-      if (played) q = this.forgeRank(play.score, play.diff, sid);
-      else {
-        const R = this.smithRank(sid);
-        const skill = Math.max(0, R.r) * 10 + R.lv;                    // 0〜40
-        const roll = 0.6 + skill / 16 + (this.rng() - 0.5) * 1.6;
-        q = Math.max(0, Math.min(D.FORGE_AUTO_MAXQ, Math.round(roll)));
-      }
-      const fx = this.qualityFx(kind, q, useMat);
-      const item = { uid: s.nextUid++, kind, tier, q, smith: D.heroById[sid].name };
+      const played = !!(play && D.CRAFT_DIFF[play.diff] && play.score != null);
+      const skill = this.smithSkill(sid);
+      const raise = played ? this.craftRaise(play.score, play.diff, skill) : this.autoRaise(skill);
+      const base = this.forgeBase(kind, tier);
+      const g = Math.max(0, Math.min(D.GRADE_MAX, base + raise + (M.grade || 0)));
+      const fx = this.gradeFx(kind, g, base, useMat, method);
+      const item = { uid: s.nextUid++, kind, tier, g, smith: D.heroById[sid].name };
+      if (method !== 'forge') item.method = method;
       if (kind === 'weapon') item.type = type; else item.type = armorType(type);
       if (useMat) item.mat = useMat;
       if (fx) item.fx = fx;
-      item.name = equipName(kind, item.type, tier, useMat, q);
+      item.name = equipName(kind, item.type, tier, useMat);
       s.items.push(item);
-      // 第72版: ミニゲームで良い出来だと、鍛冶の腕も多く上がる（最大 1.5 倍）
-      const expMul = played ? 1 + 0.5 * Math.max(0, Math.min(100, play.score)) / 100 : 1;
+      // ミニゲームで良い出来・難しい難易度だと、鍛冶の腕も多く上がる
+      const expMul = played ? (1 + 0.5 * Math.max(0, Math.min(100, play.score)) / 100) * (1 + 0.08 * play.diff) : 1;
       const up = this.addArtExp(sid, 'smith', Math.round((D.SMITH_EXP.forge[tier] || 8) * expMul));
       if (heroId) this.equip(heroId, item.uid);
       this.save();
-      return { ok: true, item, smith: sid, smithUp: up, q, played: !!played };
+      return { ok: true, item, smith: sid, smithUp: up, g, raise, base, played };
+    },
+
+    // ---------- 第74版: 錬金（ポーション作り）。作る英雄の錬金の腕・薬草・ミニゲームで、等級と作れる数が決まる ----------
+    alchRank(id) {
+      const h = this.owned(id);
+      if (!h) return { r: -2, lv: 0 };
+      if (h.arts.alchemy == null) return { r: (h.artProgress.alchemy || 0) > 0 ? -1 : -2, lv: 0, progress: h.artProgress.alchemy || 0 };
+      const L = E.artLevel(h.arts, 'alchemy');
+      return { r: L.t, lv: L.lv };
+    },
+    alchSkill(id) { const R = this.alchRank(id); return R.r < 0 ? 0 : Math.max(0, Math.min(1, (R.r * 10 + R.lv) / 40)); },
+    /** ポーションを作れる英雄（だれでも手伝える。腕のいい順。けが人は除く） */
+    alchemists() {
+      return Object.keys(this.state.heroes).filter(id => !(this.owned(id).injured > 0))
+        .sort((a, b) => { const A = this.alchRank(a), B = this.alchRank(b); return B.r - A.r || B.lv - A.lv || (B.progress || 0) - (A.progress || 0); });
+    },
+    herbs() { return Object.keys(D.MATERIALS).filter(k => D.MATERIALS[k].herb && k !== 'herb'); },
+    brewNeed(key, extra) {
+      const P = D.POTIONS[key];
+      if (!P) return null;
+      const need = { mana: P.mana || 0, herb: D.POTION_HERB[key] };
+      if (extra && D.MATERIALS[extra] && D.MATERIALS[extra].herb && extra !== 'herb') need[extra] = 1;
+      return need;
+    },
+    brewBlock(key, extra, alchId) {
+      if (!D.POTIONS[key]) return 'bad';
+      if (!this.canBrew(key)) return 'alchemy';
+      if (this.potionTotal() >= this.potionCap()) return 'cap';
+      if (!alchId || !this.owned(alchId) || this.owned(alchId).injured > 0) return 'noalch';
+      return this.lack(this.brewNeed(key, extra));
+    },
+    brewParams(diff, alchId) { return this.craftParams(diff, this.alchSkill(alchId), D.POTION_ORDER); },
+    brewMaxGrade(key, extra, diff) { const H = D.MATERIALS[extra] || {}; return Math.max(0, Math.min(D.GRADE_MAX, D.POTION_BASE_G[key] + (H.g || 0) + (D.CRAFT_DIFF[diff] || D.CRAFT_DIFF[0]).raise)); },
+    /** 作る。play = { diff, score }（なければおまかせ）。返り値 { ok, n: 作った数, g: 等級, ... } */
+    brewPotion(key, extra, alchId, play) {
+      const s = this.state;
+      alchId = alchId || this.alchemists()[0];
+      const block = this.brewBlock(key, extra, alchId);
+      if (block) return { ok: false, reason: block };
+      const need = this.brewNeed(key, extra);
+      this.pay(need);
+      const H = (extra && need[extra]) ? D.MATERIALS[extra] : {};
+      const played = !!(play && D.CRAFT_DIFF[play.diff] && play.score != null);
+      const skill = this.alchSkill(alchId);
+      const raise = played ? this.craftRaise(play.score, play.diff, skill) : this.autoRaise(skill);
+      const g = Math.max(0, Math.min(D.GRADE_MAX, D.POTION_BASE_G[key] + raise + (H.g || 0)));
+      const pts = played ? Math.max(0, Math.min(100, play.score)) + D.FORGE_SKILL.points * skill : 0;
+      let n = played ? 1 + (pts >= 60 ? 1 : 0) + (pts >= 90 ? 1 : 0) : 1 + (this.rng() < 0.2 + skill * 0.3 ? 1 : 0);
+      n += H.n || 0;
+      n = Math.max(1, Math.min(n, this.potionCap() - this.potionTotal()));
+      this.addPotion(key, g, n);
+      const expMul = played ? (1 + 0.5 * Math.max(0, Math.min(100, play.score)) / 100) * (1 + 0.08 * play.diff) : 1;
+      const up = this.addArtExp(alchId, 'alchemy', Math.round(D.ALCH_EXP[key] * expMul));
+      this.save();
+      return { ok: true, key, n, g, raise, alch: alchId, alchUp: up, played, extra: H.name ? extra : null };
+    },
+    addPotion(key, g, n) {
+      const s = this.state;
+      if (!s.potionG) s.potionG = { lesser: [], mid: [], high: [] };
+      if (!s.potionG[key]) s.potionG[key] = [];
+      for (let i = 0; i < n; i++) s.potionG[key].push(g);
+      s.potionG[key].sort((a, b) => b - a);
+      s.potions[key] = (s.potions[key] || 0) + n;
+    },
+    /** 使ったポーションを減らす（戦いの中と同じく、強い順に使う） */
+    takePotions(key, n) {
+      const s = this.state;
+      n = Math.min(n, s.potions[key] || 0);
+      s.potions[key] -= n;
+      if (s.potionG && s.potionG[key]) s.potionG[key].splice(0, n);
     },
     equipName, matFx,
     /** 拾った武器を倉庫に入れる */
@@ -1266,7 +1365,7 @@
         h.starter = true;
       } else {
         if (h.equip.armor) s.items.push(armorItemOf(h.equip, s.nextUid++));
-        h.equip = { armor: item.tier, armorType: armorType(item.type), armorQ: item.q, armorMat: item.mat, armorFx: item.fx, armorName: item.name };
+        h.equip = { armor: item.tier, armorType: armorType(item.type), armorQ: item.q, armorG: item.g, armorMethod: item.method, armorMat: item.mat, armorFx: item.fx, armorName: item.name };
       }
       this.save();
       return true;
@@ -1291,19 +1390,8 @@
     potionCap() { return D.POTION_CAP[this.buildingLv('alchemy')]; },
     potionTotal() { return Object.values(this.state.potions).reduce((a, b) => a + b, 0); },
     canBrew(key) { return this.buildingLv('alchemy') >= D.POTIONS[key].lv; },
-    brew(key) {
-      const s = this.state;
-      const p = D.POTIONS[key];
-      if (!p || !this.canBrew(key)) return { ok: false, reason: 'alchemy' };
-      if (this.potionTotal() >= this.potionCap()) return { ok: false, reason: 'cap' };
-      const price = { mana: p.mana || 0 };   // 第57版: 金貨は使わない
-      const l = this.lack(price);
-      if (l) return { ok: false, reason: l, price };
-      this.pay(price);
-      s.potions[key]++;
-      this.save();
-      return { ok: true };
-    },
+    /** おまかせでポーションを作る（いちばん腕のいい英雄が、薬草だけで） */
+    brew(key) { return this.brewPotion(key, null, this.alchemists()[0], null); },
 
     // ---------- 第54版: 倉庫の合成（星のかけら → 昇級石・鉄鉱石 → 鋼塊・星鉄鉱石 → オリハルコン塊） ----------
     synthCost(key, n) { const R = D.SYNTH[key]; if (!R) return null; const c = {}; for (const [k, v] of Object.entries(R.from)) c[k] = v * (n || 1); return c; },
@@ -1396,7 +1484,7 @@
       }
       if (p.kind === 'tactic') s.tactics[p.data.key] = p.data.value;
       if (p.kind === 'feast') for (const id of Object.keys(s.heroes)) s.heroes[id].trust = clampTrust(s.heroes[id].trust + 2);
-      if (p.kind === 'potion') { if (this.potionTotal() < this.potionCap()) s.potions[p.data.potion]++; }
+      if (p.kind === 'potion') { if (this.potionTotal() < this.potionCap()) this.addPotion(p.data.potion, D.POTION_BASE_G[p.data.potion], 1); }
       const d = D.PROPOSALS[p.kind].trust;
       h.trust = clampTrust(h.trust + d);
       s.proposals.splice(s.proposals.findIndex(x => x.id === pid), 1);
@@ -1768,7 +1856,7 @@
       fallenIds = fallenIds || [];
       extra = extra || {};
       // 使った薬
-      for (const [k, n] of Object.entries(extra.potionsUsed || {})) if (s.potions[k] != null) s.potions[k] = Math.max(0, s.potions[k] - n);
+      for (const [k, n] of Object.entries(extra.potionsUsed || {})) if (s.potions[k] != null && n > 0) this.takePotions(k, n);
       s.stats.battles++;
       const survivors = partyIds.filter(id => !fallenIds.includes(id) && s.heroes[id]);
       const daily = extra.daily || null;          // 曜日のダンジョン { def, tier, caches }
@@ -1813,6 +1901,11 @@
       // 第54版: 塔でとれるのは、倒した魔物が落とした素材だけ（誰かが帰ってくれば持ち帰れる）
       const drops = {};
       if (survivors.length) for (const [k, n] of Object.entries(extra.drops || {})) if (D.MATERIALS[k] && n > 0) { s.mats[k] = Math.min(99999, (s.mats[k] || 0) + n); drops[k] = n; }
+      if (survivors.length && win && this.rng() < D.HERB_FIND) {   // 第74版: 勝つと、めずらしい薬草が見つかることがある
+        const pool = ['moonGrass', 'sunPetal'].concat(fi + 1 >= D.MATERIALS.dragonBlossom.floor ? ['dragonBlossom'] : []);
+        const k = pool[Math.floor(this.rng() * pool.length)];
+        s.mats[k] = (s.mats[k] || 0) + 1; drops[k] = (drops[k] || 0) + 1;
+      }
       // 物資（曜日のダンジョンで持ち帰ったもの）
       const supplies = daily ? dailyGot : {};
       if (region && survivors.length) {           // 物資の箱は、誰かが帰ってくれば持ち帰れる

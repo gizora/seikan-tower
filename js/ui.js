@@ -20,9 +20,9 @@
   const traitChip = (t) => `<span class="trait" title="${esc(traitText(t))}">${esc(D.TRAITS[t.id].name)}<b>${['Ⅰ', 'Ⅱ', 'Ⅲ'][t.lv - 1]}</b></span>`;
   const ACT_NAME = { train: '訓練中', social: '広場で過ごしている', rest: '休んでいる', wander: '歩き回っている', work: '働いている' };
   const actName = (o) => o.activity === 'work' && o.work && D.BUILDINGS[o.work] ? `${D.BUILDINGS[o.work].name}で働いている` : (ACT_NAME[o.activity] || '');
-  const LACK = { gold: '金貨', shards: '星のかけら', armory: '鍛冶場のレベル', smith: '鍛冶の腕', matcount: '魔物の素材', storage: '倉庫のレベル' };   // 第54版
+  const LACK = { gold: '金貨', shards: '星のかけら', armory: '鍛冶場のレベル', smith: '鍛冶の腕', matcount: '魔物の素材', storage: '倉庫のレベル', alchemy: '錬金場のレベル' };   // 第54版・第74版
   const lackName = (r) => LACK[r] || (D.RESOURCES[r] && D.RESOURCES[r].name) || (D.MATERIALS[r] && D.MATERIALS[r].name) || '';
-  const lackText = (r) => lackName(r) ? `${lackName(r)}が足りません` : r === 'nosmith' ? '鍛冶のできる英雄がいません' : r === 'mat' ? '「＋α」の魔物の素材を選んでください' : r === 'floor' ? 'まだ解放されていません' : r === 'wall' ? '城壁のレベルを上げてください' : r === 'max' ? '最大です' : 'できません';
+  const lackText = (r) => lackName(r) ? `${lackName(r)}が足りません` : r === 'nosmith' ? '鍛冶のできる英雄がいません' : r === 'noalch' ? 'ポーションを作れる英雄がいません' : r === 'cap' ? 'これ以上持てません' : r === 'mat' ? '「＋α」の魔物の素材を選んでください' : r === 'floor' ? 'まだ解放されていません' : r === 'wall' ? '城壁のレベルを上げてください' : r === 'max' ? '最大です' : 'できません';
   const resNum = (k) => Math.floor(S().res[k] || 0);
   // 第58版: 物資・お金・素材・ポーションの絵（img/items.webp。並びは D.ITEM_ICONS）。絵のないものは絵文字
   const ICON_AT = {}; D.ITEM_ICONS.keys.forEach((k, i) => { ICON_AT[k] = i; });
@@ -50,13 +50,16 @@
   const dailyIcon = (d) => (DAILY_ICON[d.day] ? ic(DAILY_ICON[d.day]) : d.icon);
   const facIcon = (key, lv) => `<img class="fac-ic" src="img/base/fac_${key}_${Math.max(1, Math.min(5, lv || 1))}.webp" alt="" aria-hidden="true">`;
   // ---------- 武器（第7版） ----------
-  const qm = (q) => (D.QUALITY[q == null ? 1 : q] || D.QUALITY[1]).m;
-  const weaponPct = (w) => Math.round((D.WEAPON_TIERS[w.tier].atk * qm(w.q) + (w.bonus || 0)) * 100);
+  // 第74版: 等級（E- 〜 S+）。印の色は頭の文字（E〜S）で決まる
+  const gradeOf = (it) => D.itemGrade(it, it && it.kind === 'armor' ? 'armor' : 'weapon');
+  const gradeTag = (g) => `<i class="wrank rk-${D.GRADES[g][0]}" aria-label="等級${D.GRADES[g]}">${D.GRADES[g]}</i>`;
+  const gradeBadge = (g) => `<i class="gbadge gr-${D.GRADES[g][0]}">${D.GRADES[g]}</i>`;
+  const weaponPct = (w) => Math.round((D.gradeAtk(D.itemGrade(w, 'weapon')) + (w.bonus || 0)) * 100);
   /** 第54版: 装備の質と「＋α」の効き目の短い文（「良質・会心+2%」） */
   function itemNote(it) {
     if (!it) return '';
     const out = [];
-    if (it.q != null && D.QUALITY[it.q] && it.q !== 1) out.push(D.QUALITY[it.q].label);   // 第72版: 出来ばえのランク（並は書かない）
+    if (it.method && D.FORGE_METHODS[it.method]) out.push(D.FORGE_METHODS[it.method].name);   // 第74版: 鍛冶の方法（鍛造は書かない）
     const fxT = fxText(it.fx);
     if (fxT) out.push(fxT);
     else { const M = it.mat && D.MATERIALS[it.mat]; if (M && M.fam) out.push(D.MAT_FAMS[M.fam].text(M.grade)); }
@@ -70,21 +73,19 @@
   }
   /** 第54版: 魔物の素材の短い説明（「牙・爪 / 会心+1%」） */
   const matNote = (k) => { const M = D.MATERIALS[k]; return M && M.fam ? `${D.MAT_FAMS[M.fam].name}・${D.MAT_FAMS[M.fam].text(M.grade)}` : ''; };
-  /** 第15版: 武器のランクの印（F〜S） */
-  const rankTag = (w) => { const r = w && Game.weaponRank(w); return r ? `<i class="wrank rk-${r}" aria-label="${r}ランク">${r}</i>` : ''; };
-  const rankTier = (tier) => rankTag({ tier });
+  /** 第74版: 装備の等級の印（E-〜S+）。武器も防具も */
+  const rankTag = (it) => it && (it.kind === 'armor' ? it.tier : D.WEAPON_TIERS[it.tier]) ? gradeTag(gradeOf(it)) : '';
+  const rankTier = (tier) => gradeTag(D.GRADE_BASE_W[tier] || 0);
   function fitTag(id, w) {
     if (!w) return '<small class="wt bad">素手・スキルなし</small>';
     return Game.weaponFits(id, w) ? '<small class="wt ok">合う</small>' : '<small class="wt bad">合わない・スキルなし</small>';
   }
   const SYS_LOG = new Set(['n-mission', 'n-clue', 'n-story', 'n-down', 'n-fear', 'n-bleed', 'n-cold', 'n-hunger', 'n-sense']);   // 第52版: 塔の中のログに出す種類
   const SYS_ALERT = new Set(['n-down', 'n-sense']);
-  let armorySel = 'sword';            // 鍛冶場で選んでいる武器の種類
-  let armorSel = 'mail';              // 第52版: 鍛冶場・防具の窓で選んでいる防具の種類
   /** 第52版: 防具の効き目（素材 tier・種類 type）の短い文 */
-  function armorEffect(tier, type, q) {
-    const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, t = D.EQUIP_TIERS[tier], k = qm(q);
-    const out = [`守り+${Math.round(t.def * (m.def || 1) * k * 100)}%`, `体力+${Math.round(t.hp * (m.hp || 1) * k * 100)}%`];
+  function armorEffect(tier, type, g) {   // 第74版: g = 等級（なければ素材のもとの等級）
+    const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, G = D.gradeArmor(g == null ? (D.GRADE_BASE_A[tier] || 0) : g);
+    const out = [`守り+${Math.round(G.def * (m.def || 1) * 100)}%`, `体力+${Math.round(G.hp * (m.hp || 1) * 100)}%`];
     if (m.spd) out.push(`速さ${m.spd > 1 ? '+' : ''}${Math.round((m.spd - 1) * 100)}%`);
     if (m.evade) out.push(`回避+${Math.round(m.evade * 100)}%`);
     if (m.cd) out.push(`技の間隔-${Math.round((1 - m.cd) * 100)}%`);
@@ -314,8 +315,7 @@
     else if (key === 'plaza') body = plazaHTML();
     else if (key === 'training') body = trainingHTML();
     else if (key === 'armory' && lv) body = armoryHTML();
-    else if (key === 'alchemy' && lv) body = `<h3>ポーションを作る <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></h3><div class="forge"><div class="frow">${Object.entries(D.POTIONS).map(([k, p]) =>
-      `<button type="button" class="btn btn-small" data-action="brew" data-key="${k}" ${!Game.canBrew(k) || Game.lack({ mana: p.mana }) || Game.potionTotal() >= Game.potionCap() ? 'disabled' : ''} title="${esc(p.desc)}">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${Game.canBrew(k) ? esc(p.desc) + '・' + costHTML({ mana: p.mana }) : '錬金場Lv' + p.lv}</small></button>`).join('')}</div></div><p class="muted">戦いの中で英雄が自分で使う（とても危ないときは強いものから）</p>`;
+    else if (key === 'alchemy' && lv) body = alchemyHTML();
     else if (key === 'storage') body = storageHTML();
     openModal(`
       <div class="bhead"><div class="bhead-t"><h2 id="modal-title">${key === 'strategy' ? ic('rift') + ' 時空の隙間' : (key === 'gate' ? ic('summon') + ' ' : key === 'dock' ? '' : def.icon + ' ') + '<span class="bname">' + (key === 'dock' ? facIcon('dock', lv) : '') + esc(def.name) + '</span>'} <span class="muted">${key === 'strategy' ? (lv ? '作戦の間 Lv' + lv : '作戦の間 未建設') : lv ? 'Lv' + lv : '未建設'}</span></h2>
@@ -325,21 +325,58 @@
       ${close}`);
   }
 
-  // ---------- 第54版: 鍛冶場（鍛冶）・倉庫 ----------
-  const FORGE_DIFF_KEY = 'seikan-forge-diff';   // 第72版: 選んだ鍛冶の難易度（この端末に保存）
-  const forgeSel = { kind: 'weapon', tier: 1, mat: null, smith: null,
-    diff: (() => { try { const v = Number(localStorage.getItem(FORGE_DIFF_KEY)); return D.FORGE_DIFF[v] && localStorage.getItem(FORGE_DIFF_KEY) != null ? v : 1; } catch (e) { return 1; } })() };
-  /** 第72版: 出来ばえのランクの印と、ランクの効き目の文 */
-  const qualityBadge = (q) => `<i class="qbadge q${q}">${esc((D.QUALITY[q] || D.QUALITY[1]).label)}</i>`;
-  function qualityEffect(kind, q) {
-    const Q = D.QUALITY[q] || D.QUALITY[1], ex = Q.extra && Q.extra[kind === 'weapon' ? 'weapon' : 'armor'];
-    return `素材の強さ ×${Q.m}・＋αの効き目 ×${Q.f}${ex ? '・特別: ' + fxText(ex) : ''}`;
+  // ---------- 第54版: 鍛冶場（鍛冶）・倉庫。第74版: 種類・形態・方法・材料と 8 つの難易度、等級 E-〜S+ ----------
+  // 選んでいるもの。最初は空欄（null）。open = いま開いている欄。続けて作るときは前の選択が残る
+  const forgeSel = { kind: null, type: null, method: null, tier: null, mat: null, smith: null, diff: null, open: null };
+  const brewSel = { key: null, extra: undefined, alch: null, diff: null, open: null };   // extra: undefined = まだ選んでいない・'' = 薬草だけ
+  /** 第74版: 選ぶ欄。最初は空欄で、タップするとその欄の選択肢だけが開く */
+  function pickRow(scope, step, n, title, value, open, lockText, body) {
+    return `<div class="pick${open ? ' open' : ''}${value ? ' done' : ''}">
+      <button type="button" class="pick-row" data-action="${scope}-open" data-step="${step}" aria-expanded="${open ? 'true' : 'false'}" ${lockText ? 'disabled' : ''}>
+        <i class="pk-n">${n}</i><span class="pk-t">${title}</span>
+        <span class="pk-v">${value || `<span class="pk-empty">${lockText ? esc(lockText) : 'タップして選ぶ'}</span>`}</span>
+        <span class="pk-ar" aria-hidden="true">${open ? '▲' : '▼'}</span></button>
+      ${open && body ? `<div class="pick-body">${body()}</div>` : ''}</div>`;
   }
-  /** 第72版: 鍛冶の腕でミニゲームがどれだけ楽になるか */
-  function smithAssist(id, diff) {
-    const P = id && Game.forgeGameParams(diff, id);
-    return P ? `当たりの幅 ${Math.round(P.wide * 100)}%・動きの速さ ${Math.round(100 / P.slow)}%・ランクの点 +${Math.round(D.FORGE_SKILL.points * P.skill)}` : '';
+  const missingText = (list) => `まだ選んでいない: ${list.join('・')}`;
+  /** 選んだあとで描き直す（開いていた位置を保ち、フォーカスを次に使う所へ移す） */
+  function pickRerender(key, focusSel) {
+    const top = $('#modal-body') ? $('#modal-body').scrollTop : 0;
+    buildingModal(key);
+    $('#modal-body').scrollTop = top;
+    const op = $('#modal .pick.open');
+    if (op) op.scrollIntoView({ block: 'nearest' });
+    const fEl = focusSel && $(focusSel);
+    if (fEl) fEl.focus({ preventScroll: true });
   }
+  function picked(scope, step) {
+    const sel = scope === 'forge' ? forgeSel : brewSel;
+    sel.open = null;
+    pickRerender(scope === 'forge' ? 'armory' : 'alchemy', `#modal [data-action=${scope}-open][data-step="${step}"]`);
+  }
+  /** 第74版: 作る英雄の腕でミニゲームがどれだけ楽になるか */
+  function craftAssist(P) {
+    return P ? `当たりの幅 ${Math.round(P.wide * 100)}%・動きの速さ ${Math.round(100 / P.slow)}%・点 +${Math.round(D.FORGE_SKILL.points * P.skill)}` : '';
+  }
+  /** 第74版: 等級の効き目の表（等級が高いほど素材の強さ・＋α の効き目が上がる） */
+  function gradeTable(kind) {
+    const rows = [0, 3, 6, 9, 12, 15, 17].map(g => {
+      const ex = D.GRADE_EXTRA.filter(E => g >= E.g).pop();
+      const main = kind === 'weapon' ? `攻撃 +${Math.round(D.gradeAtk(g) * 100)}%` : `守り +${Math.round(D.gradeArmor(g).def * 100)}%・体力 +${Math.round(D.gradeArmor(g).hp * 100)}%`;
+      return `<tr><th>${gradeBadge(g)}</th><td>${esc(main)}${ex ? '・特別: ' + esc(fxText(ex[kind === 'weapon' ? 'weapon' : 'armor'])) : ''}</td></tr>`;
+    }).reverse().join('');
+    return `<table><tbody>${rows}</tbody></table>`;
+  }
+  /** 難易度の 8 つのボタン（最高の等級つき） */
+  function diffButtons(action, sel, maxOf) {
+    return `<div class="diffs8" role="group" aria-label="ミニゲームの難易度">${D.CRAFT_DIFF.map((C, i) => `<button type="button" class="d${i}" data-action="${action}" data-diff="${i}" aria-pressed="${i === sel}"><b>${esc(C.name)}</b><small>${i + 1}工程${maxOf(i) != null ? '・' + D.GRADES[maxOf(i)] + 'まで' : ''}</small></button>`).join('')}</div>`;
+  }
+  /** ミニゲームの工程ごとの点の表 */
+  function partsTable(res, total) {
+    return `<table class="fr-score"><tbody>${res.parts.map((p, i) => `<tr><th>${'①②③④⑤⑥⑦⑧'[i]} ${esc(p.name)}</th><td><i class="fr-hit ${p.score >= 90 ? 'pf' : p.score >= 60 ? 'gd' : 'ms'}">${p.score >= 90 ? '◎' : p.score >= 60 ? '○' : '×'}</i> ${p.score}点</td></tr>`).join('')}
+      <tr class="fr-total"><th>出来</th><td><b>${res.score}点</b> <small class="muted">${total}</small></td></tr></tbody></table>`;
+  }
+  const raiseText = (r, diff) => r.raise >= D.CRAFT_DIFF[diff].raise ? 'この難易度の最高の出来！' : r.raise >= 4 ? '見事な出来！' : r.raise >= 1 ? 'いい出来' : r.raise === 0 ? 'ふつうの出来' : '粗い出来…';
   const RANK_NAME = (r) => (r >= 0 ? D.ART_RANKS[r].name : '覚えかけ');
   function smithText(id) { const R = Game.smithRank(id); return R.r >= 0 ? `${D.ART_RANKS[R.r].name}鍛冶 Lv${R.lv}` : `鍛冶 覚えかけ ${R.progress || 0}/${D.ART_LEARN}`; }
   // 第56版: 見やすく ── 要るものを「持っている数 / 要る数」のチップで（足りないものは赤）
@@ -353,22 +390,23 @@
     }).join('')}</div>`;
   }
   const stepH = (n, title, extra) => `<h3 class="fstep"><i>${n}</i>${title}${extra ? `<span class="muted">${extra}</span>` : ''}</h3>`;
-  /** 第72版: 鍛冶のミニゲーム。終わったら素材を使って作り、ランクを見せる */
+  /** 第72版: 鍛冶のミニゲーム。第74版: 方法で工程の順が変わり、難易度の数だけ工程を遊ぶ。終わったら作って等級を見せる */
   function forgeGameModal() {
-    const kind = forgeSel.kind, type = kind === 'weapon' ? armorySel : armorSel;
-    const block = Game.forgeBlock(kind, type, forgeSel.tier, forgeSel.mat, forgeSel.smith);
+    const kind = forgeSel.kind, type = forgeSel.type, method = forgeSel.method;
+    if (!kind || !type || !method || forgeSel.tier == null || forgeSel.smith == null || forgeSel.diff == null) { toast('まだ選んでいない欄があります'); return; }
+    const block = Game.forgeBlock(kind, type, forgeSel.tier, forgeSel.mat, forgeSel.smith, method);
     if (block) { toast(lackText(block)); return; }
     const sid = forgeSel.smith || Game.smiths()[0];
-    const P = Game.forgeGameParams(forgeSel.diff, sid);
-    const N = Game.forgeNeed(kind, type, forgeSel.tier);
+    const P = Game.forgeGameParams(forgeSel.diff, sid, method);
+    const N = Game.forgeNeed(kind, type, forgeSel.tier, method);
     const preview = Game.equipName(kind, type, forgeSel.tier, N.mats ? forgeSel.mat : null, null);
-    openModal(`<div class="bhead"><div class="bhead-t"><h2 id="modal-title">⚒ 鍛える <span class="muted">${esc(preview)}</span></h2></div></div>
-      <div id="forge-game"></div>`, { locked: true, focus: '.fg-act', onClose: () => { if (window.ForgeGame && ForgeGame.current) ForgeGame.current.stop(); } });
+    openModal(`<div class="bhead"><div class="bhead-t"><h2 id="modal-title">${D.FORGE_METHODS[method].icon} ${esc(D.FORGE_METHODS[method].name)} <span class="muted">${esc(preview)}</span></h2></div></div>
+      <div id="forge-game"></div>`, { locked: true, focus: '.fg-act', onClose: () => { if (window.CraftGame && CraftGame.current) CraftGame.current.stop(); } });
     const host = $('#forge-game');
-    ForgeGame.start(host, P, { kind,
-      helper: `${SP.faceImg(sid)}<span><b>${esc(nameOf(sid))}</b>が手伝う（${esc(smithText(sid))}）・${esc(smithAssist(sid, forgeSel.diff))}</span>`,
+    CraftGame.start(host, P, { scene: 'forge', kind,
+      helper: `${SP.faceImg(sid)}<span><b>${esc(nameOf(sid))}</b>が手伝う（${esc(smithText(sid))}）・${esc(craftAssist(P))}</span>`,
       onDone: (res) => {
-        const r = Game.forgeItem(kind, type, forgeSel.tier, forgeSel.mat, sid, null, { diff: forgeSel.diff, score: res.score });
+        const r = Game.forgeItem(kind, type, forgeSel.tier, forgeSel.mat, sid, null, { diff: forgeSel.diff, score: res.score }, method);
         if (!r.ok) { openModal(`<p class="note">${esc(lackText(r.reason))}</p>${close}`); return; }
         renderWallet();
         forgeResult(r, res, kind);
@@ -376,25 +414,20 @@
     const b = $('.fg-act', host); if (b) b.focus({ preventScroll: true });
   }
   function forgeResult(r, res, kind) {
-    const it = r.item, q = r.q, Q = D.QUALITY[q];
+    const it = r.item, g = r.g, diff = forgeSel.diff;
     const icon = kind === 'weapon' ? SP.weaponImg({ type: it.type, tier: Math.min(it.tier, 5) }, 'big') : SP.armorImg(it.type, Math.max(1, it.tier), 'big');
-    const eff = kind === 'weapon' ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', it.q);
+    const eff = kind === 'weapon' ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', g);
     const fxT = fxText(it.fx);
     const up = r.smithUp ? (r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった') : '';
-    const hm = res.hammer.length ? Math.round(res.hammer.reduce((a, b) => a + b, 0) / res.hammer.length) : 0;
-    if (window.Sound) window.Sound.play(q >= 4 ? 'promote' : q >= 2 ? 'reveal' : 'cardFlip');
-    openModal(`<div class="forge-result q${q}">
-        <p class="fr-rank">${qualityBadge(q)}<span>${q >= 5 ? '傑作ができた！' : q >= 4 ? '見事な出来！' : q >= 2 ? 'いい出来' : q >= 1 ? 'ふつうの出来' : '粗い出来…'}</span></p>
-        <div class="fr-item"><div class="fc-icon">${icon}</div><div><b class="fr-name">${kind === 'weapon' ? rankTag(it) : ''}${esc(it.name)}</b>
+    const top = Game.forgeMaxGrade(kind, it.tier, diff, it.method);
+    if (window.Sound) window.Sound.play(r.raise >= 4 ? 'promote' : r.raise >= 1 ? 'reveal' : 'cardFlip');
+    openModal(`<div class="forge-result gr-${D.GRADES[g][0]}">
+        <p class="fr-rank">${gradeBadge(g)}<span>${raiseText(r, diff)}</span></p>
+        <div class="fr-item"><div class="fc-icon">${icon}</div><div><b class="fr-name">${esc(it.name)}</b>
           <p class="fr-eff">${esc(eff)}${fxT ? `<em>＋${esc(fxT)}</em>` : ''}</p>
-          <p class="muted small">${esc(qualityEffect(kind, q))}</p></div></div>
-        <table class="fr-score"><tbody>
-          <tr><th>① 火入れ</th><td>${res.heat}点</td></tr>
-          <tr><th>② 槌打ち</th><td>${res.hammer.map(v => `<i class="fr-hit ${v >= 100 ? 'pf' : v > 0 ? 'gd' : 'ms'}">${v >= 100 ? '◎' : v > 0 ? '○' : '×'}</i>`).join('')} ${hm}点</td></tr>
-          <tr><th>③ 焼き入れ</th><td>${res.quench}点</td></tr>
-          <tr class="fr-total"><th>出来</th><td><b>${res.score}点</b> <small class="muted">（${esc(D.FORGE_DIFF[forgeSel.diff].name)}・${esc(nameOf(r.smith))}の腕 +${Math.round(D.FORGE_SKILL.points * Game.smithSkill(r.smith))}）</small></td></tr>
-        </tbody></table>
-        ${q >= D.FORGE_DIFF[forgeSel.diff].maxQ && forgeSel.diff < D.FORGE_DIFF.length - 1 ? `<p class="note">この難易度の最高のランク。もっと上は「${esc(D.FORGE_DIFF[forgeSel.diff + 1].name)}」から</p>` : ''}
+          <p class="muted small">鉱石のもとの等級 ${D.GRADES[r.base]} → ${r.raise >= 0 ? '+' : ''}${r.raise}${it.method === 'cast' ? '（鋳造 -1）' : ''}</p></div></div>
+        ${partsTable(res, `（${esc(D.CRAFT_DIFF[diff].name)}・${esc(nameOf(r.smith))}の腕 +${Math.round(D.FORGE_SKILL.points * Game.smithSkill(r.smith))}）`)}
+        ${g >= top && diff < D.CRAFT_DIFF.length - 1 ? `<p class="note">この難易度の最高の等級。もっと上は「${esc(D.CRAFT_DIFF[diff + 1].name)}」から</p>` : ''}
         ${up ? `<p class="note">${esc(nameOf(r.smith))}: ${esc(up)}</p>` : ''}
       </div>
       <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="forge-again">⚒ 続けて作る</button><button type="button" class="btn" data-action="inventory">🗡️ 持ち物</button><button type="button" class="btn btn-small" data-action="close">閉じる</button></div>`);
@@ -402,58 +435,186 @@
   function armoryHTML() {
     const lv = Game.buildingLv('armory');
     const smiths = Game.smiths();
-    if (!forgeSel.smith || !smiths.includes(forgeSel.smith)) forgeSel.smith = smiths[0] || null;
-    const kind = forgeSel.kind, type = kind === 'weapon' ? armorySel : armorSel;
-    const tiers = kind === 'weapon' ? [0, 1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5];
-    if (!tiers.includes(forgeSel.tier)) forgeSel.tier = tiers[0];
-    const N = Game.forgeNeed(kind, type, forgeSel.tier);
+    const sel = forgeSel;
+    if (sel.smith && !smiths.includes(sel.smith)) sel.smith = null;
+    const kind = sel.kind, type = sel.type, method = sel.method, M = method ? D.FORGE_METHODS[method] : null, mUse = method || 'forge';
+    const tiers = kind === 'armor' ? [1, 2, 3, 4, 5] : [0, 1, 2, 3, 4, 5, 6];
+    if (sel.tier != null && !tiers.includes(sel.tier)) sel.tier = null;
     const mats = Game.forgeMats();
-    if (forgeSel.mat && !mats.includes(forgeSel.mat)) forgeSel.mat = null;
-    if (!forgeSel.mat && N.mats) forgeSel.mat = mats.find(k => Game.matCount(k) >= N.mats) || null;
-    const block = Game.forgeBlock(kind, type, forgeSel.tier, forgeSel.mat, forgeSel.smith);
-    const tierName = (t) => kind === 'weapon' ? D.WEAPON_TIERS[t].name : D.EQUIP_TIERS[t].name;
+    if (sel.mat && !mats.includes(sel.mat)) sel.mat = null;
+    const tierName = (t) => kind === 'armor' ? D.EQUIP_TIERS[t].name : D.WEAPON_TIERS[t].name;
+    const baseG = (t) => Math.max(0, Game.forgeBase(kind, t) + ((M && M.grade) || 0));
+    const Nt = kind && type && sel.tier != null ? Game.forgeNeed(kind, type, sel.tier, mUse) : null;
+    const matsDone = !!Nt && (!Nt.mats || !!sel.mat);
+    const missing = [!kind && '種類', !type && '形態', !method && '方法', !matsDone && '材料', !sel.smith && '作る英雄', sel.diff == null && '難易度'].filter(Boolean);
+    const typeImg = (t) => kind === 'armor' ? SP.armorImg(t, Math.max(1, Math.min(5, lv)), 'sm') : SP.weaponImg({ type: t, tier: Math.min(Math.max(1, lv), 5) }, 'sm');
+    const typeName = (t) => kind === 'armor' ? D.ARMORS[t].name : D.WEAPONS[t].name;
     const tierBtn = (t) => {
-      const n = Game.forgeNeed(kind, type, t);
-      const why = lv < n.armory ? `鍛冶場Lv${n.armory}` : forgeSel.smith && Game.smithRank(forgeSel.smith).r < n.smith ? `${RANK_NAME(n.smith)}鍛冶` : '';
-      return `<button type="button" class="tcard ${t === forgeSel.tier ? 'on' : ''} ${why ? 'off' : ''}" data-action="forge-tier" data-tier="${t}" aria-pressed="${t === forgeSel.tier}">${rankTier(t)}<b>${tierName(t)}</b><small>${why ? '🔒' + why : '作れる'}</small></button>`;
+      const n = Game.forgeNeed(kind, type, t, mUse);
+      const why = lv < n.armory ? `鍛冶場Lv${n.armory}` : sel.smith && Game.smithRank(sel.smith).r < n.smith ? `${RANK_NAME(n.smith)}鍛冶` : '';
+      return `<button type="button" class="tcard ${t === sel.tier ? 'on' : ''} ${why ? 'off' : ''}" data-action="forge-tier" data-tier="${t}" aria-pressed="${t === sel.tier}">${gradeTag(baseG(t))}<b>${tierName(t)}</b><small>${why ? '🔒' + why : '作れる'}</small></button>`;
     };
-    const preview = Game.equipName(kind, type, forgeSel.tier, N.mats ? forgeSel.mat : null, null);
-    const need = Object.assign({}, N.need);
-    if (N.mats && forgeSel.mat) need[forgeSel.mat] = N.mats;
-    const effect = kind === 'weapon' ? `攻撃 +${Math.round(D.WEAPON_TIERS[forgeSel.tier].atk * 100)}%` : armorEffect(forgeSel.tier, type);
-    const bonus = N.mats && forgeSel.mat ? D.MAT_FAMS[D.MATERIALS[forgeSel.mat].fam].text(D.MATERIALS[forgeSel.mat].grade) : '';
-    const fits = kind === 'weapon' ? D.WEAPONS[type].classes : D.ARMORS[type].fits;
+    const methodBtn = (k) => {
+      const Mk = D.FORGE_METHODS[k], lock = lv < Mk.lv;
+      return `<button type="button" class="mcard ${k === method ? 'on' : ''} ${lock ? 'off' : ''}" data-action="forge-method" data-m="${k}" aria-pressed="${k === method}"><span class="mc-i">${Mk.icon}</span><b>${esc(Mk.name)}</b><small>${lock ? '🔒 鍛冶場Lv' + Mk.lv : esc(Mk.note)}</small></button>`;
+    };
+    const o = sel.open;
+    const rows = [
+      pickRow('forge', 'kind', '1', '種類', kind ? (kind === 'weapon' ? '🗡️ 武器' : '🛡️ 防具') : '', o === 'kind', '', () =>
+        `<div class="seg" role="group" aria-label="作るものの種類"><button type="button" data-action="forge-kind" data-kind="weapon" aria-pressed="${kind === 'weapon'}">🗡️ 武器</button><button type="button" data-action="forge-kind" data-kind="armor" aria-pressed="${kind === 'armor'}">🛡️ 防具</button></div>`),
+      pickRow('forge', 'type', '2', '形態', type ? typeImg(type) + esc(typeName(type)) : '', o === 'type', kind ? '' : '先に種類を選ぶ', () =>
+        kind === 'weapon' ? `<div class="wtypes" role="group">${D.WEAPON_ORDER.map(t => `<button type="button" class="wtype ${t === type ? 'on' : ''}" aria-pressed="${t === type}" data-action="armory-type" data-type="${t}">${typeImg(t)}${esc(D.WEAPONS[t].name)}</button>`).join('')}</div>${type ? `<p class="fnote">${esc(D.WEAPON_NOTES[type] || '')}</p>` : ''}`
+          : `${armorTabs(type, 'armory-atype')}${type ? `<p class="fnote">${esc(D.ARMORS[type].note)}</p>` : ''}`),
+      pickRow('forge', 'method', '3', '方法', M ? `${M.icon} ${esc(M.name)}` : '', o === 'method', '', () =>
+        `<p class="pk-help">工程の順と、できあがりのくせが変わる</p><div class="mcards">${D.FORGE_METHOD_ORDER.map(methodBtn).join('')}</div>`),
+      pickRow('forge', 'mat', '4', '材料', sel.tier != null && Nt ? `${gradeTag(baseG(sel.tier))}${esc(tierName(sel.tier))}${Nt.mats ? (sel.mat ? `・${ic(sel.mat)}${esc(D.MATERIALS[sel.mat].name)}` : '・<span class="pk-empty">魔物の素材を選ぶ</span>') : ''}` : '', o === 'mat', type ? '' : '先に形態を選ぶ', () =>
+        `<p class="sub-h">鉱石 <span class="muted">等級のもとが決まる</span></p><div class="tcards">${tiers.map(tierBtn).join('')}</div>
+        ${Nt && Nt.mats ? `<p class="sub-h">魔物の素材 <span class="muted">${Nt.mats}個つかう・種類で＋α の効き目がつく</span></p>
+        ${mats.length ? `<div class="mtiles">${mats.map(k => { const Mt = D.MATERIALS[k], n = Game.matCount(k); return `<button type="button" class="mtile ${k === sel.mat ? 'on' : ''}" data-action="forge-mat" data-mat="${k}" aria-pressed="${k === sel.mat}" ${n < Nt.mats ? 'disabled' : ''}><i>${ic(k)}</i><b>${esc(Mt.name)}</b><span class="mn">×${n}</span><small>${esc(D.MAT_FAMS[Mt.fam].text(Mt.grade))}</small></button>`; }).join('')}</div>`
+          : '<p class="note">魔物の素材がない（塔の中で魔物を倒すと手に入る）</p>'}` : ''}`),
+      pickRow('forge', 'smith', '5', '作る英雄', sel.smith ? `${SP.faceImg(sel.smith)}${esc(nameOf(sel.smith))}<small>${esc(smithText(sel.smith))}</small>` : '', o === 'smith', smiths.length ? '' : '鍛冶のできる英雄がいない', () =>
+        `<p class="pk-help">腕がいいほどミニゲームが楽になる</p><div class="seg smiths" role="group" aria-label="鍛冶をする英雄">${smiths.map(id => `<button type="button" data-action="forge-smith" data-id="${id}" aria-pressed="${id === sel.smith}">${SP.faceImg(id)}${esc(nameOf(id))}<small>${esc(smithText(id))}</small></button>`).join('')}</div>`),
+      pickRow('forge', 'diff', '6', '難易度', sel.diff != null ? `${esc(D.CRAFT_DIFF[sel.diff].name)}<small>${sel.diff + 1}工程</small>` : '', o === 'diff', '', () =>
+        `<p class="pk-help">難しいほど工程が増え、等級を上まで上げられる</p>${diffButtons('forge-diff', sel.diff, (i) => Nt ? Game.forgeMaxGrade(kind, sel.tier, i, mUse) : null)}`),
+    ].join('');
     const nW = Game.weaponItems().length, nA = S().items.filter(it => it.kind === 'armor').length;
-    return `<div class="forge-card">
-        <div class="fc-icon">${kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(forgeSel.tier, 5) }, 'big') : SP.armorImg(type, Math.max(1, forgeSel.tier), 'big')}</div>
-        <div class="fc-body"><b class="fc-name">${kind === 'weapon' ? rankTier(forgeSel.tier) : ''}${esc(preview)}</b>
+    const foot = `<div class="modal-actions"><button type="button" class="btn" data-action="inventory">🗡️ 持っている武器と防具（武器 ${nW}・防具 ${nA}）</button><button type="button" class="btn" data-action="weapon-list" data-from="armory">📖 種類の一覧</button></div>`;
+    if (!smiths.length) return `<div class="picks">${rows}</div><p class="note">鍛冶のできる英雄がいない。英雄が鍛冶場で働くと、鍛冶を覚えていく</p>${foot}`;
+    if (missing.length) {
+      return `<div class="picks">${rows}</div>
+      <div class="forge-card pending"><div class="fc-icon">${kind && type ? (kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(sel.tier == null ? 1 : sel.tier, 5) }, 'big') : SP.armorImg(type, Math.max(1, sel.tier || 1), 'big')) : '<span class="fc-q">？</span>'}</div>
+        <div class="fc-body"><b class="fc-name">${kind && type && sel.tier != null ? esc(Game.equipName(kind, type, sel.tier, Nt && Nt.mats ? sel.mat : null, null)) : '作るものを選ぶ'}</b><p class="fc-fit">上の欄をタップして選ぶ</p></div>
+        <button type="button" class="btn btn-gold fc-go" data-action="forge-go" disabled>⚒ 鍛える<small>${esc(missingText(missing))}</small></button></div>${foot}`;
+    }
+    const block = Game.forgeBlock(kind, type, sel.tier, sel.mat, sel.smith, method);
+    const preview = Game.equipName(kind, type, sel.tier, Nt.mats ? sel.mat : null, null);
+    const need = Object.assign({}, Nt.need);
+    if (Nt.mats && sel.mat) need[sel.mat] = Nt.mats;
+    const g0 = baseG(sel.tier), gMax = Game.forgeMaxGrade(kind, sel.tier, sel.diff, method);
+    const effect = kind === 'weapon' ? `攻撃 +${Math.round(D.gradeAtk(g0) * 100)}〜${Math.round(D.gradeAtk(gMax) * 100)}%` : armorEffect(sel.tier, type, g0) + ' から';
+    const bonus = Nt.mats && sel.mat ? D.MAT_FAMS[D.MATERIALS[sel.mat].fam].text(D.MATERIALS[sel.mat].grade) : '';
+    const fits = kind === 'weapon' ? D.WEAPONS[type].classes : D.ARMORS[type].fits;
+    const P = Game.forgeGameParams(sel.diff, sel.smith, method);
+    return `<div class="picks">${rows}</div>
+      <div class="forge-card">
+        <div class="fc-icon">${kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(sel.tier, 5) }, 'big') : SP.armorImg(type, Math.max(1, sel.tier), 'big')}</div>
+        <div class="fc-body"><b class="fc-name">${esc(preview)}</b>
+          <p class="fc-grade">等級 ${gradeTag(Math.max(0, g0 - 2))}〜${gradeTag(gMax)} <small class="muted">もとは ${D.GRADES[g0]}</small></p>
           <p class="fc-eff">${esc(effect)}${bonus ? `<em>＋${esc(bonus)}</em>` : ''}</p>
-          <p class="fc-fit">合う職業: ${fits.map(c => D.CLASSES[c].icon + esc(D.CLASSES[c].name)).join(' ')}</p></div>
+          <p class="fc-fit">${M.icon} ${esc(M.name)}・合う職業: ${fits.map(c => D.CLASSES[c].icon + esc(D.CLASSES[c].name)).join(' ')}</p></div>
         ${costChips(need)}
-        <div class="fc-diff">
-          <div class="seg diffs" role="group" aria-label="鍛冶の難易度">${D.FORGE_DIFF.map((F, i) => `<button type="button" data-action="forge-diff" data-diff="${i}" aria-pressed="${i === forgeSel.diff}">${esc(F.name)}<small>最高 ${esc(D.QUALITY[F.maxQ].label)}</small></button>`).join('')}</div>
-          ${forgeSel.smith ? `<p class="fc-assist">${SP.faceImg(forgeSel.smith)}<span><b>${esc(nameOf(forgeSel.smith))}</b>が手伝う（${esc(smithText(forgeSel.smith))}）<br>${esc(smithAssist(forgeSel.smith, forgeSel.diff))}</span></p>` : ''}
-        </div>
-        <button type="button" class="btn btn-gold fc-go" data-action="forge-go" ${block ? 'disabled' : ''}>⚒ 鍛える<small>${block ? esc(lackText(block)) : `ミニゲーム・${esc(D.FORGE_DIFF[forgeSel.diff].name)}・最高 ${esc(D.QUALITY[D.FORGE_DIFF[forgeSel.diff].maxQ].label)}`}</small></button>
-        <button type="button" class="btn btn-small fc-auto" data-action="forge-auto" ${block ? 'disabled' : ''}>おまかせで作る<small>ミニゲームなし・腕と運で${esc(D.QUALITY[D.FORGE_AUTO_MAXQ].label)}まで</small></button>
-        <details class="fc-ranks"><summary>出来ばえのランクと効き目</summary>
-          <table><tbody>${D.QUALITY.map((Q, q) => `<tr><th>${qualityBadge(q)}</th><td>${esc(qualityEffect(kind, q))}</td></tr>`).slice().reverse().join('')}</tbody></table>
-          <p class="muted small">ランクは、ミニゲームの点と、作る英雄の鍛冶の腕で決まる。難しい難易度ほど上のランクを出せる</p></details>
+        ${P ? `<p class="fc-assist">${SP.faceImg(sel.smith)}<span><b>${esc(nameOf(sel.smith))}</b>が手伝う（${esc(smithText(sel.smith))}）<br>${esc(craftAssist(P))}</span></p>` : ''}
+        <button type="button" class="btn btn-gold fc-go" data-action="forge-go" ${block ? 'disabled' : ''}>⚒ 鍛える<small>${block ? esc(lackText(block)) : `ミニゲーム・${esc(D.CRAFT_DIFF[sel.diff].name)}・工程 ${sel.diff + 1}・最高 ${D.GRADES[gMax]}`}</small></button>
+        <button type="button" class="btn btn-small fc-auto" data-action="forge-auto" ${block ? 'disabled' : ''}>おまかせで作る<small>ミニゲームなし・腕と運で ${D.GRADES[Math.max(0, g0 - 1)]}〜${D.GRADES[Math.min(D.GRADE_MAX, g0 + 1)]}</small></button>
+        <details class="fc-ranks"><summary>等級と効き目</summary>
+          ${gradeTable(kind)}
+          <p class="muted small">等級は、鉱石のもとの等級に、ミニゲームの点と作る英雄の腕の分を足して決まる。難しい難易度ほど、よくない鉱石でも上の等級まで上げられる</p></details>
+      </div>${foot}`;
+  }
+
+  // ---------- 第74版: 錬金場（ポーション作り）。種類・材料（薬草）・作る英雄・難易度で、等級と作れる数が決まる ----------
+  function alchText(id) { const R = Game.alchRank(id); return R.r >= 0 ? `${D.ART_RANKS[R.r].name}錬金 Lv${R.lv}` : R.r === -1 ? `錬金 覚えかけ ${R.progress || 0}/${D.ART_LEARN}` : '錬金 はじめて'; }
+  const healPct = (key, g) => Math.round(D.potionHeal(key, g) * 100);
+  function potionStock() {
+    return Object.entries(D.POTIONS).filter(([k]) => S().potions[k] > 0).map(([k, p]) => {
+      const gs = (S().potionG && S().potionG[k]) || [];
+      const groups = [];
+      for (const g of gs) { const last = groups[groups.length - 1]; if (last && last.g === g) last.n++; else groups.push({ g, n: 1 }); }
+      return `<span class="pstock">${ic(k)}${esc(p.name)} ${S().potions[k]}<small>${groups.map(x => gradeTag(x.g) + (x.n > 1 ? '×' + x.n : '')).join(' ')}</small></span>`;
+    }).join('');
+  }
+  function alchemyHTML() {
+    const alchs = Game.alchemists();
+    const sel = brewSel;
+    if (sel.alch && !alchs.includes(sel.alch)) sel.alch = null;
+    if (sel.key && !Game.canBrew(sel.key)) sel.key = null;
+    if (sel.extra && !(Game.matCount(sel.extra) > 0)) sel.extra = undefined;
+    const key = sel.key, Pt = key ? D.POTIONS[key] : null;
+    const H = sel.extra ? D.MATERIALS[sel.extra] : null;
+    const missing = [!key && '種類', sel.extra === undefined && '材料', !sel.alch && '作る英雄', sel.diff == null && '難易度'].filter(Boolean);
+    const shown = alchs.slice(0, 8);
+    if (sel.alch && !shown.includes(sel.alch)) shown.push(sel.alch);
+    const potBtn = (k) => {
+      const p = D.POTIONS[k], lock = !Game.canBrew(k);
+      return `<button type="button" class="mcard pcard ${k === key ? 'on' : ''} ${lock ? 'off' : ''}" data-action="brew-key" data-key="${k}" aria-pressed="${k === key}" ${lock ? 'disabled' : ''}><span class="mc-i">${ic(k)}</span><b>${esc(p.name)}</b><small>${lock ? '🔒 錬金場Lv' + p.lv : `${gradeTag(D.POTION_BASE_G[k])}HP ${healPct(k)}% 回復・薬草 ${D.POTION_HERB[k]}`}</small></button>`;
+    };
+    const herbTile = (k) => {
+      if (!k) return `<button type="button" class="mtile ${sel.extra === '' ? 'on' : ''}" data-action="brew-extra" data-mat="" aria-pressed="${sel.extra === ''}"><i>${ic('herb')}</i><b>薬草だけ</b><span class="mn"></span><small>足さない</small></button>`;
+      const Mt = D.MATERIALS[k], n = Game.matCount(k);
+      return `<button type="button" class="mtile ${k === sel.extra ? 'on' : ''}" data-action="brew-extra" data-mat="${k}" aria-pressed="${k === sel.extra}" ${n < 1 ? 'disabled' : ''}><i>${ic(k)}</i><b>＋${esc(Mt.name)}</b><span class="mn">×${n}</span><small>${esc(Mt.note)}</small></button>`;
+    };
+    const o = sel.open;
+    const rows = [
+      pickRow('brew', 'key', '1', '種類', Pt ? `${ic(key)}${esc(Pt.name)}${gradeTag(D.POTION_BASE_G[key])}` : '', o === 'key', '', () => `<div class="mcards">${Object.keys(D.POTIONS).map(potBtn).join('')}</div>`),
+      pickRow('brew', 'extra', '2', '材料', key && sel.extra !== undefined ? `${ic('herb')}薬草 ${D.POTION_HERB[key]}${H ? ` ＋ ${ic(sel.extra)}${esc(H.name)}` : ''}` : '', o === 'extra', key ? '' : '先に種類を選ぶ', () =>
+        `<p class="pk-help">薬草を ${D.POTION_HERB[key]}つかう（持っている ${Game.matCount('herb')}・農場で採れる）。めずらしい薬草を 1 つ足すと強くなる</p>
+        <div class="mtiles">${[''].concat(Game.herbs()).map(herbTile).join('')}</div>`),
+      pickRow('brew', 'alch', '3', '作る英雄', sel.alch ? `${SP.faceImg(sel.alch)}${esc(nameOf(sel.alch))}<small>${esc(alchText(sel.alch))}</small>` : '', o === 'alch', shown.length ? '' : '作れる英雄がいない（けがをしている）', () =>
+        `<p class="pk-help">だれでも作れる。作るほど錬金の腕が上がる</p><div class="seg smiths" role="group" aria-label="ポーションを作る英雄">${shown.map(id => `<button type="button" data-action="brew-alch" data-id="${id}" aria-pressed="${id === sel.alch}">${SP.faceImg(id)}${esc(nameOf(id))}<small>${esc(alchText(id))}</small></button>`).join('')}</div>`),
+      pickRow('brew', 'diff', '4', '難易度', sel.diff != null ? `${esc(D.CRAFT_DIFF[sel.diff].name)}<small>${sel.diff + 1}工程</small>` : '', o === 'diff', '', () =>
+        `<p class="pk-help">難しいほど工程が増え、等級を上まで上げられる</p>${diffButtons('brew-diff', sel.diff, (i) => key ? Game.brewMaxGrade(key, sel.extra || null, i) : null)}`),
+    ].join('');
+    const head = `<p class="pstocks"><b>持っている</b> ${potionStock() || '<span class="muted">まだない</span>'} <span class="muted">${Game.potionTotal()} / ${Game.potionCap()}</span></p>`;
+    if (missing.length) {
+      return `${head}<div class="picks">${rows}</div>
+      <div class="forge-card alch-card pending"><div class="fc-icon pot-icon">${key ? ic(key) : '<span class="fc-q">？</span>'}</div>
+        <div class="fc-body"><b class="fc-name">${Pt ? esc(Pt.name) : '作るものを選ぶ'}</b><p class="fc-fit">上の欄をタップして選ぶ</p></div>
+        <button type="button" class="btn btn-gold fc-go brew-go" data-action="brew-go" disabled>🧪 調合する<small>${esc(missingText(missing))}</small></button></div>`;
+    }
+    const block = Game.brewBlock(key, sel.extra || null, sel.alch);
+    const need = Game.brewNeed(key, sel.extra || null);
+    const g0 = D.POTION_BASE_G[key] + (H && H.g || 0), gMax = Game.brewMaxGrade(key, sel.extra || null, sel.diff);
+    const P = Game.brewParams(sel.diff, sel.alch);
+    const room = Game.potionCap() - Game.potionTotal();
+    return `${head}<div class="picks">${rows}</div>
+      <div class="forge-card alch-card">
+        <div class="fc-icon pot-icon">${ic(key)}</div>
+        <div class="fc-body"><b class="fc-name">${esc(Pt.name)}${H ? `<small class="muted">＋${esc(H.name)}</small>` : ''}</b>
+          <p class="fc-grade">等級 ${gradeTag(Math.max(0, g0 - 2))}〜${gradeTag(gMax)} <small class="muted">もとは ${D.GRADES[g0]}</small></p>
+          <p class="fc-eff">HP ${healPct(key, Math.max(0, g0 - 2))}〜${healPct(key, gMax)}% 回復<em>作れる数 1〜${Math.max(1, Math.min(room, 3 + (H && H.n || 0)))}</em></p>
+          <p class="fc-fit">戦いの中で英雄が自分で使う（強い等級のものから）</p></div>
+        ${costChips(need)}
+        <p class="fc-assist">${SP.faceImg(sel.alch)}<span><b>${esc(nameOf(sel.alch))}</b>が作る（${esc(alchText(sel.alch))}）<br>${esc(craftAssist(P))}</span></p>
+        <button type="button" class="btn btn-gold fc-go brew-go" data-action="brew-go" ${block ? 'disabled' : ''}>🧪 調合する<small>${block ? esc(lackText(block)) : `ミニゲーム・${esc(D.CRAFT_DIFF[sel.diff].name)}・工程 ${sel.diff + 1}・最高 ${D.GRADES[gMax]}`}</small></button>
+        <button type="button" class="btn btn-small fc-auto brew-auto" data-action="brew-auto" ${block ? 'disabled' : ''}>おまかせで作る<small>ミニゲームなし・腕と運で ${D.GRADES[Math.max(0, g0 - 1)]}〜${D.GRADES[Math.min(D.GRADE_MAX, g0 + 1)]}</small></button>
+        <details class="fc-ranks"><summary>等級と作れる数</summary>
+          <p class="muted small">等級は、ポーションのもとの等級に、ミニゲームの点と作る英雄の腕の分、めずらしい薬草の分を足して決まる。等級が 1 つ上がるごとに回復が 4% 多い。ミニゲームで 60 点以上なら 2 つ、90 点以上なら 3 つできる</p></details>
+      </div>`;
+  }
+  function brewGameModal() {
+    const key = brewSel.key, aid = brewSel.alch;
+    if (!key || brewSel.extra === undefined || !aid || brewSel.diff == null) { toast('まだ選んでいない欄があります'); return; }
+    const block = Game.brewBlock(key, brewSel.extra || null, aid);
+    if (block) { toast(lackText(block)); return; }
+    const P = Game.brewParams(brewSel.diff, aid);
+    openModal(`<div class="bhead"><div class="bhead-t"><h2 id="modal-title">🧪 調合 <span class="muted">${esc(D.POTIONS[key].name)}</span></h2></div></div>
+      <div id="forge-game"></div>`, { locked: true, focus: '.fg-act', onClose: () => { if (window.CraftGame && CraftGame.current) CraftGame.current.stop(); } });
+    const host = $('#forge-game');
+    CraftGame.start(host, P, { scene: 'alchemy', kind: key, tint: { lesser: 0.05, mid: 0.4, high: 0.8 }[key],
+      helper: `${SP.faceImg(aid)}<span><b>${esc(nameOf(aid))}</b>が作る（${esc(alchText(aid))}）・${esc(craftAssist(P))}</span>`,
+      onDone: (res) => {
+        const r = Game.brewPotion(key, brewSel.extra || null, aid, { diff: brewSel.diff, score: res.score });
+        if (!r.ok) { openModal(`<p class="note">${esc(lackText(r.reason))}</p>${close}`); return; }
+        renderWallet();
+        brewResult(r, res);
+      } });
+    const b = $('.fg-act', host); if (b) b.focus({ preventScroll: true });
+  }
+  function brewResult(r, res) {
+    const diff = brewSel.diff, p = D.POTIONS[r.key];
+    const up = r.alchUp ? (r.alchUp.learned ? '錬金を覚えた' : r.alchUp.evolved ? r.alchUp.name + 'になった' : '錬金の腕が上がった') : '';
+    const top = Game.brewMaxGrade(r.key, r.extra, diff);
+    if (window.Sound) window.Sound.play(r.raise >= 4 ? 'promote' : r.raise >= 1 ? 'reveal' : 'cardFlip');
+    openModal(`<div class="forge-result gr-${D.GRADES[r.g][0]}">
+        <p class="fr-rank">${gradeBadge(r.g)}<span>${raiseText(r, diff)}</span></p>
+        <div class="fr-item"><div class="fc-icon pot-icon">${ic(r.key)}</div><div><b class="fr-name">${esc(p.name)} ×${r.n}</b>
+          <p class="fr-eff">HP ${healPct(r.key, r.g)}% 回復</p>
+          <p class="muted small">もとの等級 ${D.GRADES[D.POTION_BASE_G[r.key]]} → ${r.raise >= 0 ? '+' : ''}${r.raise}${r.extra ? `・${esc(D.MATERIALS[r.extra].name)}` : ''}</p></div></div>
+        ${partsTable(res, `（${esc(D.CRAFT_DIFF[diff].name)}・${esc(nameOf(r.alch))}の腕 +${Math.round(D.FORGE_SKILL.points * Game.alchSkill(r.alch))}）`)}
+        ${r.g >= top && diff < D.CRAFT_DIFF.length - 1 ? `<p class="note">この難易度の最高の等級。もっと上は「${esc(D.CRAFT_DIFF[diff + 1].name)}」から</p>` : ''}
+        ${up ? `<p class="note">${esc(nameOf(r.alch))}: ${esc(up)}</p>` : ''}
       </div>
-      ${stepH('1', '作る英雄')}
-      ${smiths.length ? `<div class="seg smiths" role="group" aria-label="鍛冶をする英雄">${smiths.map(id => `<button type="button" data-action="forge-smith" data-id="${id}" aria-pressed="${id === forgeSel.smith}">${SP.faceImg(id)}${esc(nameOf(id))}<small>${esc(smithText(id))}</small></button>`).join('')}</div>`
-        : '<p class="note">鍛冶のできる英雄がいない。英雄が鍛冶場で働くと、鍛冶を覚えていく</p>'}
-      ${stepH('2', '作るもの')}
-      <div class="seg" role="tablist" aria-label="作るもの"><button type="button" data-action="forge-kind" data-kind="weapon" aria-pressed="${kind === 'weapon'}">🗡️ 武器</button><button type="button" data-action="forge-kind" data-kind="armor" aria-pressed="${kind === 'armor'}">🛡️ 防具</button></div>
-      ${kind === 'weapon' ? `<div class="wtypes" role="tablist">${D.WEAPON_ORDER.map(t => `<button type="button" class="wtype ${t === armorySel ? 'on' : ''}" role="tab" aria-selected="${t === armorySel}" data-action="armory-type" data-type="${t}">${SP.weaponImg({ type: t, tier: Math.min(Math.max(1, lv), 5) }, 'sm')}${esc(D.WEAPONS[t].name)}</button>`).join('')}</div>
-      <p class="fnote">${esc(D.WEAPON_NOTES[armorySel] || '')}</p>`
-      : `${armorTabs(armorSel, 'armory-atype')}<p class="fnote">${esc(D.ARMORS[armorSel].note)}</p>`}
-      ${stepH('3', '鉱石', '良い鉱石ほど強い')}
-      <div class="tcards">${tiers.map(tierBtn).join('')}</div>
-      ${N.mats ? `${stepH('4', '＋α 魔物の素材', `${N.mats}個つかう・種類で少し強くなる`)}
-      ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k], n = Game.matCount(k); return `<button type="button" class="mtile ${k === forgeSel.mat ? 'on' : ''}" data-action="forge-mat" data-mat="${k}" aria-pressed="${k === forgeSel.mat}" ${n < N.mats ? 'disabled' : ''}><i>${ic(k)}</i><b>${esc(M.name)}</b><span class="mn">×${n}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></button>`; }).join('')}</div>`
-        : '<p class="note">魔物の素材がない（塔の中で魔物を倒すと手に入る）</p>'}` : ''}
-      <div class="modal-actions"><button type="button" class="btn" data-action="inventory">🗡️ 持っている武器と防具（武器 ${nW}・防具 ${nA}）</button><button type="button" class="btn" data-action="weapon-list" data-from="armory">📖 種類の一覧</button></div>`;
+      <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="brew-again">🧪 続けて作る</button><button type="button" class="btn btn-small" data-action="close">閉じる</button></div>`);
   }
   function storageHTML() {
     const lv = Game.buildingLv('storage');
@@ -471,6 +632,8 @@
     return `<h3 class="fstep"><i>⚗</i>合成</h3><div class="recipes">${synth}</div>
       <h3 class="fstep"><i>🦴</i>魔物の素材<span class="muted">塔で魔物を倒すと手に入る・装備の「＋α」に使う</span></h3>
       ${mats.length ? `<div class="mtiles">${mats.map(k => { const M = D.MATERIALS[k]; return `<div class="mtile"><i>${ic(k)}</i><b>${esc(M.name)}</b><span class="mn">×${Game.matCount(k)}</span><small>${esc(D.MAT_FAMS[M.fam].text(M.grade))}</small></div>`; }).join('')}</div>` : '<p class="note">まだない（塔の中で魔物を倒すと手に入る）</p>'}
+      <h3 class="fstep"><i>🌿</i>薬草<span class="muted">農場で採れる・ポーションの材料</span></h3>
+      <div class="mtiles">${['herb'].concat(Game.herbs()).map(k => { const M = D.MATERIALS[k]; return `<div class="mtile"><i>${ic(k)}</i><b>${esc(M.name)}</b><span class="mn">×${Game.matCount(k)}</span><small>${esc(M.note || 'ポーションの材料')}</small></div>`; }).join('')}</div>
       <h3 class="fstep"><i>📦</i>物資<span class="muted">種類ごとに ${num(cap)} までためておける</span></h3>
       <div class="rtiles">${res}</div>`;
   }
@@ -492,13 +655,13 @@
     const card = ({ it, holder }) => {
       const w = invTab === 'weapon';
       const name = w ? Game.weaponName(it) : Game.armorName(it);
-      const eff = w ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', it.q);
+      const eff = w ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', gradeOf(it));
       const note = itemNote(it);
       const picking = !holder && invPick === it.uid;
       const who = holder ? `<span class="inv-who">${SP.faceImg(holder)}${esc(nameOf(holder))}が装備中</span>` : '<span class="inv-who store">倉庫</span>';
       const heroes = picking ? `<div class="inv-heroes">${heroIds.map(id => `<button type="button" class="chip" data-action="inv-give" data-id="${id}" data-uid="${it.uid}">${SP.faceImg(id)}${esc(nameOf(id))}${w ? (Game.weaponFits(id, it) ? '<small class="wt ok">合う</small>' : '<small class="wt bad">合わない</small>') : (D.ARMORS[it.type || 'mail'].fits.includes(D.heroById[id].cls) ? '<small class="wt ok">向いている</small>' : '')}</button>`).join('')}</div>` : '';
       return `<li class="inv-item ${holder ? 'held' : ''}"><div class="inv-icon">${w ? SP.weaponImg(it, 'big') : SP.armorImg(it.type || 'mail', it.tier, 'big')}</div>
-        <div class="inv-body"><b class="inv-name">${w ? rankTag(it) : ''}${esc(name)}</b><p class="inv-eff">${esc(eff)}${note ? `<em>${esc(note)}</em>` : ''}</p>
+        <div class="inv-body"><b class="inv-name">${rankTag(it)}${esc(name)}</b><p class="inv-eff">${esc(eff)}${note ? `<em>${esc(note)}</em>` : ''}</p>
           <p class="inv-meta">${who}${it.smith ? `<span class="muted">⚒ ${esc(it.smith)}作</span>` : ''}</p>${heroes}</div>
         ${holder ? '' : `<button type="button" class="btn btn-small" data-action="inv-pick" data-uid="${it.uid}" aria-expanded="${picking}">${picking ? 'やめる' : '持たせる'}</button>`}</li>`;
     };
@@ -1077,10 +1240,10 @@
     const sel = D.ARMORS[type] ? type : (cur ? o.equip.armorType || 'mail' : fit);
     openModal(`
       <h2 id="modal-title">${D.EQUIP_KINDS[kind].icon} ${esc(nameOf(id))}の${D.EQUIP_KINDS[kind].name}</h2>
-      <p class="effect">いま: <b>${cur ? esc(Game.armorName(Game.armorOf(id))) : 'なし'}</b>${cur ? ` <small class="muted">${esc(armorEffect(cur, o.equip.armorType || 'mail', o.equip.armorQ))}${itemNote(Game.armorOf(id)) ? '・' + esc(itemNote(Game.armorOf(id))) : ''}</small>` : ''}</p>
+      <p class="effect">いま: <b>${cur ? esc(Game.armorName(Game.armorOf(id))) : 'なし'}</b>${cur ? ` <small class="muted">${esc(armorEffect(cur, o.equip.armorType || 'mail', D.itemGrade(Game.armorOf(id), 'armor')))}${itemNote(Game.armorOf(id)) ? '・' + esc(itemNote(Game.armorOf(id))) : ''}</small>` : ''}</p>
       <p class="muted">${esc(D.CLASSES[D.heroById[id].cls].name)}に向いている防具: ${D.ARMOR_ORDER.filter(k => D.ARMORS[k].fits.includes(D.heroById[id].cls)).map(k => esc(D.ARMORS[k].name)).join('・')}</p>
       <h3>倉庫の防具 <span class="muted">${items.length}個</span></h3>
-      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm')}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail', it.q))}${itemNote(it) ? '・' + esc(itemNote(it)) : ''}</small></button>`).join('') : '<span class="muted">倉庫にない（鍛冶場で鍛冶の英雄が作る）</span>'}</div></div>
+      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm')}${rankTag(it)}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail', gradeOf(it)))}${itemNote(it) ? '・' + esc(itemNote(it)) : ''}</small></button>`).join('') : '<span class="muted">倉庫にない（鍛冶場で鍛冶の英雄が作る）</span>'}</div></div>
       ${Game.buildingLv('armory') ? `<div class="modal-actions"><button type="button" class="btn" data-action="forge-for" data-kind="armor" data-type="${sel}">⚒ 鍛冶場で作る</button></div>` : '<p class="muted">鍛冶場を建てると作れる</p>'}
       ${cur ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="${kind}">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
   }
@@ -1671,7 +1834,7 @@
         ${(reward.learned || []).length ? `<p class="note gold">✦ 閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
         ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
-        ${Object.keys(reward.drops || {}).length ? `<div class="loot-grid" aria-label="手に入れた魔物の素材"><p class="lg-title">手に入れた魔物の素材</p>${Object.entries(reward.drops).map(([k, n]) => `<span class="lg-it">${ic(k)}<b>${esc(D.MATERIALS[k].name)}</b><em>×${n}</em></span>`).join('')}</div>` : ''}
+        ${Object.keys(reward.drops || {}).length ? `<div class="loot-grid" aria-label="手に入れた素材"><p class="lg-title">手に入れた素材</p>${Object.entries(reward.drops).map(([k, n]) => `<span class="lg-it">${ic(k)}<b>${esc(D.MATERIALS[k].name)}</b><em>×${n}</em></span>`).join('')}</div>` : ''}
         ${Object.keys(sup).length ? `<p class="rewards center sup">持ち帰った物資 ${D.RES_KEYS.filter(k => sup[k]).map(k => ic(k) + '+' + num(sup[k])).join('　')}</p>` : ''}
         ${slackers.length ? `<p class="muted center">サボり: ${esc(slackers.join('・'))}</p>` : ''}
         ${reward.newcomer ? `<p class="note">流れ者の英雄「${esc(nameOf(reward.newcomer))}」が来た</p>` : ''}
@@ -1910,28 +2073,54 @@
         if ($('#modal [data-hero-detail]')) heroDetail(p.heroId); else buildingModal('plaza');
         break;
       }
-      case 'brew': { const r = Game.brew(el.dataset.key); if (!r.ok) { toast(r.reason === 'cap' ? 'これ以上持てない' : lackText(r.reason)); break; } renderWallet(); buildingModal('alchemy'); break; }
+      case 'forge-open': case 'brew-open': {   // 第74版: 欄を開く・閉じる
+        const sel = a === 'forge-open' ? forgeSel : brewSel, step = el.dataset.step;
+        sel.open = sel.open === step ? null : step;
+        pickRerender(a === 'forge-open' ? 'armory' : 'alchemy', sel.open ? '#modal .pick.open .pick-body button:not(:disabled)' : `#modal [data-action=${a}][data-step="${step}"]`);
+        break;
+      }
+      case 'brew-key': brewSel.key = el.dataset.key; picked('brew', 'key'); break;
+      case 'brew-extra': brewSel.extra = el.dataset.mat || ''; picked('brew', 'extra'); break;
+      case 'brew-alch': brewSel.alch = el.dataset.id; picked('brew', 'alch'); break;
+      case 'brew-diff': brewSel.diff = Number(el.dataset.diff) || 0; picked('brew', 'diff'); break;
+      case 'brew-go': brewGameModal(); break;
+      case 'brew-again': buildingModal('alchemy'); break;
+      case 'brew-auto': {
+        if (!brewSel.key || brewSel.extra === undefined || !brewSel.alch) { toast('まだ選んでいない欄があります'); break; }
+        const r = Game.brewPotion(brewSel.key, brewSel.extra || null, brewSel.alch, null);
+        if (!r.ok) { toast(lackText(r.reason)); break; }
+        renderWallet();
+        buildingModal('alchemy', `${nameOf(r.alch)}が${D.POTIONS[r.key].name}（等級 ${D.GRADES[r.g]}）を ${r.n}つ作った${r.alchUp ? `（${r.alchUp.learned ? '錬金を覚えた' : r.alchUp.evolved ? r.alchUp.name + 'になった' : '錬金の腕が上がった'}）` : ''}`);
+        break;
+      }
       case 'equip': equipModal(id, el.dataset.kind); break;
       case 'leader': if (Game.setLeader(id)) { toast(`${nameOf(id)}をリーダーにした`); Room.say && Room.say(id, 'start'); } partyModal(); break;
       case 'x-plan': EX.planMenu(); break;
       case 'plan-set': EX.setPlan(el.dataset.plan); break;
       case 'new-world': { try { localStorage.removeItem('seikan-tower-save-v1'); } catch (e) { /* 保存できない環境 */ } location.reload(); break; }
       case 'weapon': weaponModal(id); break;
-      case 'armory-type': armorySel = el.dataset.type; buildingModal('armory'); break;
-      case 'armory-atype': armorSel = el.dataset.type; buildingModal('armory'); break;
-      case 'forge-kind': forgeSel.kind = el.dataset.kind; forgeSel.tier = el.dataset.kind === 'weapon' ? 1 : 1; buildingModal('armory'); break;
-      case 'forge-tier': forgeSel.tier = Number(el.dataset.tier); buildingModal('armory'); break;
-      case 'forge-mat': forgeSel.mat = el.dataset.mat; buildingModal('armory'); break;
-      case 'forge-smith': forgeSel.smith = el.dataset.id; buildingModal('armory'); break;
-      case 'forge-for': forgeSel.kind = el.dataset.kind; if (el.dataset.kind === 'weapon') armorySel = el.dataset.type; else armorSel = el.dataset.type; buildingModal('armory'); break;
-      case 'forge-diff': forgeSel.diff = Number(el.dataset.diff) || 0; try { localStorage.setItem(FORGE_DIFF_KEY, String(forgeSel.diff)); } catch (e) { /* 保存できなくても選べる */ } buildingModal('armory'); break;
+      case 'armory-type': case 'armory-atype': forgeSel.type = el.dataset.type; picked('forge', 'type'); break;
+      case 'forge-kind': if (forgeSel.kind !== el.dataset.kind) { forgeSel.type = null; forgeSel.tier = null; } forgeSel.kind = el.dataset.kind; picked('forge', 'kind'); break;
+      case 'forge-tier': {   // 鉱石を選んだあと、魔物の素材も要るなら欄を開いたままにする
+        forgeSel.tier = Number(el.dataset.tier);
+        const Nt = Game.forgeNeed(forgeSel.kind, forgeSel.type, forgeSel.tier, forgeSel.method || 'forge');
+        if (Nt && Nt.mats && !forgeSel.mat) pickRerender('armory', '#modal .pick.open [data-action=forge-mat]:not(:disabled)');
+        else picked('forge', 'mat');
+        break;
+      }
+      case 'forge-mat': forgeSel.mat = el.dataset.mat; if (forgeSel.tier != null) picked('forge', 'mat'); else pickRerender('armory', '#modal .pick.open [data-action=forge-tier]'); break;
+      case 'forge-smith': forgeSel.smith = el.dataset.id; picked('forge', 'smith'); break;
+      case 'forge-for': if (forgeSel.kind !== el.dataset.kind) forgeSel.tier = null; forgeSel.kind = el.dataset.kind; forgeSel.type = el.dataset.type; forgeSel.open = null; buildingModal('armory'); break;
+      case 'forge-method': forgeSel.method = el.dataset.m; picked('forge', 'method'); break;
+      case 'forge-diff': forgeSel.diff = Number(el.dataset.diff) || 0; picked('forge', 'diff'); break;
       case 'forge-go': forgeGameModal(); break;
       case 'forge-again': buildingModal('armory'); break;
       case 'forge-auto': {
-        const r = Game.forgeItem(forgeSel.kind, forgeSel.kind === 'weapon' ? armorySel : armorSel, forgeSel.tier, forgeSel.mat, forgeSel.smith);
+        if (!forgeSel.kind || !forgeSel.type || !forgeSel.method || forgeSel.tier == null || !forgeSel.smith) { toast('まだ選んでいない欄があります'); break; }
+        const r = Game.forgeItem(forgeSel.kind, forgeSel.type, forgeSel.tier, forgeSel.mat, forgeSel.smith, null, null, forgeSel.method);
         if (!r.ok) { toast(lackText(r.reason)); break; }
         renderWallet();
-        buildingModal('armory', `${nameOf(r.smith)}が「${r.item.name}」を作った${r.smithUp ? `（${r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった'}）` : ''}`);
+        buildingModal('armory', `${nameOf(r.smith)}が「${r.item.name}」（等級 ${D.GRADES[r.g]}）を作った${r.smithUp ? `（${r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった'}）` : ''}`);
         break;
       }
       case 'synth': {
@@ -2041,7 +2230,7 @@
   setInterval(clockTick, 5000);
 
   if (/[?&]debug/.test(location.search) && $('#dbg')) $('#dbg').hidden = false;   // 第19版: 確認用のボタン
-  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail, heroCard, buildingModal };
+  window.__game = { Game, EX, D, Room, Field, renderNotices, clockTick, heroDetail, heroCard, buildingModal, inventoryModal };
 
   if (/^https?:$/.test(location.protocol)) {
     const link = document.createElement('link');
