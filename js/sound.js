@@ -5,7 +5,8 @@
    スマホは画面に触れるまで音が出せないので、最初のタップで準備し、そこから全部の音の波形を少しずつ作っておく。オン・オフは保存する。
    作り方の考え方は moth-lantern-game-vfx（MIT, Techartist）の src/sound.js を参考にした。
    第76版: 8 つの音（会心・矢・回復・技・魔物が倒れる・焼き入れ・泡・注ぐ）は、Mirli（Stable Audio 3.0 SFX）で作った AI の音のファイル（sfx/*.mp3）で鳴らす。
-   ファイルが読めない間（開いた直後・file:// で開いたとき）は、これまでの計算で作る音で鳴らす。 */
+   ファイルが読めない間（開いた直後・file:// で開いたとき）は、これまでの計算で作る音で鳴らす。
+   第77版: 斬る音（hit）も Mirli で作り直した音のファイルにした。 */
 (function (root) {
   'use strict';
   const SR = 32000, TAU = Math.PI * 2;
@@ -212,7 +213,7 @@
     bubble: [0.06, 1], chop: [0.09, 1], clink: [0.07, 1], pourL: [0.06], brewGood: [0.07, 1], brewMiss: [0.08, 1],   // 第74版: 錬金のミニゲーム
   };
   // 第76版: 音のファイルで鳴らす音とその大きさ（いまの音と、いちばん大きい 80ms の強さがそろうように計算した）
-  const FILES = { crit: 0.124, shot: 0.05, heal: 0.065, skill: 0.073, death: 0.189, quench: 0.124, bubble: 0.076, pourL: 0.084 };
+  const FILES = { hit: 0.149, crit: 0.124, shot: 0.05, heal: 0.065, skill: 0.073, death: 0.189, quench: 0.124, bubble: 0.076, pourL: 0.084 };
   const fileBufs = {};
   let filesAsked = false;
   function loadFiles() {
