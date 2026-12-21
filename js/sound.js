@@ -3,7 +3,9 @@
    ・音の高さが落ちる低い打撃、火花のパチパチ、ガラスの鈴の倍音、うなる和音などを、波形の 1 点ずつ計算して作り、
    ・鳴らすたびに高さ（±3%）と左右（±0.25）を少し変えて、同じ音の繰り返しに聞こえないようにする。
    スマホは画面に触れるまで音が出せないので、最初のタップで準備し、そこから全部の音の波形を少しずつ作っておく。オン・オフは保存する。
-   作り方の考え方は moth-lantern-game-vfx（MIT, Techartist）の src/sound.js を参考にした。 */
+   作り方の考え方は moth-lantern-game-vfx（MIT, Techartist）の src/sound.js を参考にした。
+   第76版: 8 つの音（会心・矢・回復・技・魔物が倒れる・焼き入れ・泡・注ぐ）は、Mirli（Stable Audio 3.0 SFX）で作った AI の音のファイル（sfx/*.mp3）で鳴らす。
+   ファイルが読めない間（開いた直後・file:// で開いたとき）は、これまでの計算で作る音で鳴らす。 */
 (function (root) {
   'use strict';
   const SR = 32000, TAU = Math.PI * 2;
@@ -209,6 +211,20 @@
     anvil: [0.14, 1], anvilGood: [0.11, 1], anvilMiss: [0.1, 1], quench: [0.09], forgeFire: [0.07],   // 第72版: 鍛冶のミニゲーム
     bubble: [0.06, 1], chop: [0.09, 1], clink: [0.07, 1], pourL: [0.06], brewGood: [0.07, 1], brewMiss: [0.08, 1],   // 第74版: 錬金のミニゲーム
   };
+  // 第76版: 音のファイルで鳴らす音とその大きさ（いまの音と、いちばん大きい 80ms の強さがそろうように計算した）
+  const FILES = { crit: 0.124, shot: 0.05, heal: 0.065, skill: 0.073, death: 0.189, quench: 0.124, bubble: 0.076, pourL: 0.084 };
+  const fileBufs = {};
+  let filesAsked = false;
+  function loadFiles() {
+    if (filesAsked || !ctx || typeof fetch !== 'function') return; filesAsked = true;
+    for (const name of Object.keys(FILES)) {
+      fetch('sfx/' + name + '.mp3')
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(a => new Promise((ok, ng) => { const p = ctx.decodeAudioData(a, ok, ng); if (p && p.catch) p.catch(ng); }))
+        .then(b => { fileBufs[name] = b; })
+        .catch(() => { /* 読めなければ計算で作る音のまま */ });
+    }
+  }
 
   // ---------- 環境音（待機室: 昼は風と鳥、夜は虫・遠い和音・灯のパチパチ） ----------
   const AMB = {
@@ -290,7 +306,7 @@
     ambBus = ctx.createGain(); ambBus.gain.value = 1; ambBus.connect(master);
     return ctx;
   }
-  function unlock() { if (!init()) return; if (ctx.state === 'suspended') ctx.resume(); warm(); }   // 最初のタップで、すべての音を少しずつ作り始める
+  function unlock() { if (!init()) return; if (ctx.state === 'suspended') ctx.resume(); loadFiles(); warm(); }   // 最初のタップで、すべての音を少しずつ作り始める
   root.addEventListener('pointerdown', unlock, { capture: true, passive: true });
   root.addEventListener('keydown', unlock, { capture: true });
   const ok = () => ctx && ctx.state === 'running' && !muted;
@@ -318,9 +334,11 @@
     return s;
   }
   function fire(name, arg) {
+    const [gain, vary] = MIX[name] || [0.25];
+    const fb = !arg && fileBufs[name];
+    if (fb) { voice(fb, FILES[name], vary ? (R() - 0.5) * 0.5 : 0, vary ? 1 + (R() - 0.5) * 0.06 : 1); return; }
     const key = arg ? name + ':' + arg : name;
     const b = buffer(key, () => BUILD[name](arg));
-    const [gain, vary] = MIX[name] || [0.25];
     voice(b, gain, vary ? (R() - 0.5) * 0.5 : 0, vary ? 1 + (R() - 0.5) * 0.06 : 1);
   }
   /** 使う前に、よく鳴る音の波形を少しずつ作っておく（最初の 1 回で詰まらないように） */
@@ -420,7 +438,7 @@
     names: Object.keys(BUILD),
     /** テスト用: いまの音の大きさ（0〜1）・波形を作る時間 */
     _level() { if (!meter) return 0; const a = new Float32Array(meter.fftSize); meter.getFloatTimeDomainData(a); let m = 0; for (const v of a) m = Math.max(m, Math.abs(v)); return m; },
-    _test() { return { ready: !!ctx, state: ctx ? ctx.state : 'none', muted, ambient: amb ? amb.kind : null, built: Object.keys(bufs).length }; },
+    _test() { return { ready: !!ctx, state: ctx ? ctx.state : 'none', muted, ambient: amb ? amb.kind : null, built: Object.keys(bufs).length, files: Object.keys(fileBufs).sort() }; },
     _buildAll() { const t0 = performance.now(); let secs = 0; for (const n of Object.keys(BUILD)) { const d = n === 'summonPillar' ? BUILD[n]('gold') : BUILD[n](); secs += d.length / SR; } for (const n of ['air', 'crickets', 'chord', 'fire']) secs += AMB[n]().length / SR; return { ms: Math.round(performance.now() - t0), secs: Math.round(secs * 10) / 10 }; },
   };
   root.addEventListener('pointerdown', () => { if (Sound._pending && ctx) { const p = Sound._pending; Sound._pending = null; Sound.ambient(p[0], p[1]); } }, { passive: true });
