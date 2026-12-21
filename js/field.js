@@ -1656,9 +1656,35 @@
   }
 
   // ---------- 毎フレーム ----------
+  // ---------- 第79版: パーティーに合わせたピント（HD-2D マップ工房の考え方）----------
+  // 生きている英雄全員の足もとと頭が入るように、くっきり見える横帯を動かす。広げるときはすぐ、狭めるときはゆっくり（ちらつかない）
+  const focus = { r: 0.5, band: 0.3, need: null, off: false };   // off: テストで前の固定の帯（真ん中・0.3）と比べる
+  const FOCUS_MIN = 0.22, FOCUS_MAX = 0.42, FOCUS_PAD = 0.06;
+  function updateFocus(dt) {
+    if (!world.hasFocusBand()) return;
+    if (focus.off) { world.setFocus(0.5, 0.3); return; }
+    let lo = 2, hi = -1;
+    const v = new THREE.Vector3();
+    const heroes = ex.aliveHeroes();
+    const foes = ex.enemies ? ex.enemies.filter(e => e.alive && !e.hidden && heroes.some(h => Math.abs(h.x - e.x) + Math.abs(h.y - e.y) <= 6)) : [];   // 戦っている近くの敵もぼかさない
+    for (const h of heroes.concat(foes)) {
+      const r = units[h.id]; if (!r) continue;
+      const p = r.mesh.position;
+      for (const yy of [p.y, p.y + (r.h || 1.6)]) { v.set(p.x, yy, p.z).project(world.camera); if (v.z > 1) continue; const sy = (v.y + 1) / 2; lo = Math.min(lo, sy); hi = Math.max(hi, sy); }
+    }
+    if (hi < lo) return;
+    lo = Math.max(0, lo); hi = Math.min(1, hi);
+    const wantR = Math.max(0.25, Math.min(0.75, (lo + hi) / 2));
+    const wantB = Math.max(FOCUS_MIN, Math.min(FOCUS_MAX, Math.max(Math.abs(hi - wantR), Math.abs(wantR - lo)) + FOCUS_PAD));
+    focus.need = { lo: +lo.toFixed(3), hi: +hi.toFixed(3), r: +wantR.toFixed(3), band: +wantB.toFixed(3) };
+    focus.r += (wantR - focus.r) * (1 - Math.exp(-4 * dt));
+    focus.band += (wantB - focus.band) * (1 - Math.exp((wantB > focus.band ? -12 : -1.0) * dt));
+    world.setFocus(focus.r, focus.band);
+  }
   function update(dt) {
     if (!ex) return;
     t += dt;
+    updateFocus(dt);
     if (waterTex) waterTex.offset.x = (t * 0.06) % 1;
     if (Math.floor(t * 2) !== update.fogT) { update.fogT = Math.floor(t * 2); updateFog(false); }
     const az = world.cam.az;
@@ -1881,7 +1907,7 @@
   const isTown = () => !!(ex && ex.castle && ex.castle.town);
   const homeDist = () => (isTown() ? 27 : 17);          // 第45版: 少し引いて上から見下ろす（14 → 17・角度 0.8 → 0.68）。第57版: 町は全体が見えるよう、もっと引く
   function makeWorld() {
-    world = W3.createWorld(container, Object.assign({ dist: 17, az: Math.PI / 4, pol: 0.68, fov: 30, minDist: 7, maxDist: 30, shadowSize: 16, shadowFollow: true,
+    world = W3.createWorld(container, Object.assign({ dist: 17, az: Math.PI / 4, pol: 0.9, fov: 30, minDist: 7, maxDist: 30, shadowSize: 16, shadowFollow: true,
       pixel: false, grade: true, tiltCenter: 0.5, tiltBand: 0.3, bounds: 30, keepFollow: true, followResume: 3000, onTap }, QUALITY[quality]));
     world.onFrame = (dt) => update(dt);
     if (root.TechFX) TechFX.setScene(world.scene, W3.CRISP);
@@ -1977,6 +2003,8 @@
     rotate(d) { if (world) world.rotate(Math.sign(d) * Math.PI / 2); },          // 第36版: 90° ずつ
     /** 視点の状態（テスト用） */
     poses() { return Object.values(units).map(r => ({ id: r.u.id, side: r.u.side, pose: r.pose, flip: r.flipNow })); },   // 第44版: 確認用
+    setFocusOff(v) { focus.off = !!v; },
+    focusInfo() { return { r: +focus.r.toFixed(3), band: +focus.band.toFixed(3), need: focus.need, on: !!(world && world.hasFocusBand()) }; },
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     /** 小さな地図（見た場所・英雄・見えている敵・出口・巣・手掛かり） */

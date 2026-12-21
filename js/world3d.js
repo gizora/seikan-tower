@@ -522,7 +522,10 @@
       kick(ab, flash) { if (ab) fx.ab = Math.max(fx.ab, ab); if (flash) fx.flash = Math.max(fx.flash, flash); },
       /** 第78版: 火の熱のゆらぎ（0 で止める） */
       setHeat(v) { fx.heat = v || 0; },
-      impactStep(dt) { fx.step(dt); },   // テスト用: 仕上げの段の時間だけを進める
+      impactStep(dt) { fx.step(dt); },
+      /** 第79版: ぼかしの帯（くっきり見える横帯）の真ん中の高さ r（画面の下 0〜上 1）と、半分の幅 band。帯つきのぼかしのときだけ */
+      setFocus(r, band) { for (const p of [hTilt, vTilt]) if (p && p.uniforms.band) { p.uniforms.r.value = r; p.uniforms.band.value = band; } },
+      hasFocusBand() { return !!(hTilt && hTilt.uniforms.band); },   // テスト用: 仕上げの段の時間だけを進める
       impactState() { return { on: !!(impact && impact.enabled), rings: fx.rings.length, ab: +fx.ab.toFixed(4), flash: +fx.flash.toFixed(4), heat: fx.heat, has: !!impact }; },
       setTilt(k) { if (world._tilt0 === undefined) world._tilt0 = opts.tiltAmount; opts.tiltAmount = k == null ? world._tilt0 : k; resize(); },   // 第56版: ぼかしの強さ（null で元に戻す）
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
