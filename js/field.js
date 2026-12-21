@@ -1355,6 +1355,7 @@
         if (!e.enemy && from && from.u.side === 'hero' && root.TechFX && TechFX.has(e.tech) && sheetStyle() !== 'old') {
           showSkillName(from, e.name);
           const plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
+          if (e.skill === 'aoe') bigShock[e.from] = true;   // 第78版: 当たったときに大きい波紋
           volley[e.from] = { frame: frameNo, n: 0, aoe: 0, plan, tech: e.tech, to0: e.to };
           if (e.skill === 'heal_all' || e.skill === 'taunt') delete volley[e.from];
           break;
@@ -1375,6 +1376,24 @@
       default: onEvent2(e);
     }
   }
+  // ---------- 第78版: 手ごたえの仕上げ（波紋・色ずれ・画面の光）を出来事につなぐ ----------
+  // 会心は小さい波紋と色ずれ、英雄が大きく削られたら色ずれ、英雄の技が当たったら波紋（範囲技は大きく）。続けて当たるときは 0.25 秒に 1 つ。
+  const bigShock = {};
+  let lastSkillShock = 0;
+  function impactOnHit(e, tgt, from) {
+    if (!world || !tgt) return;
+    const now = performance.now();
+    if (e.crit) { world.shock(chestOf(tgt), 0.011); world.kick(0.012, 0.05); }
+    if (tgt.u.side === 'hero' && e.amount >= tgt.u.maxHp * 0.2) world.kick(0.012, 0);
+    if (e.kind === 'skill' && from && from.u.side === 'hero') {
+      const big = !!bigShock[e.from];
+      if (big || now - lastSkillShock > 250) {
+        lastSkillShock = now; delete bigShock[e.from];
+        world.shock(chestOf(tgt), big ? 0.03 : 0.016);
+        if (big) world.kick(0.014, 0.1);
+      }
+    }
+  }
   /** 当たった演出（数字・火花・光）。landed は飛び道具が着いたとき（撃った人の動きは、もう始まっている） */
   function hitFx(e, landed, noSpark) {
     {
@@ -1386,6 +1405,7 @@
         if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); return; }
         if (tgt) tgt.hitT = 0.25;
         const from = units[e.from];
+        impactOnHit(e, tgt, from);
         if (from && e.from !== e.to && !landed) { from.atkT = 0.4; from.swing = 0; }
         number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : '');
         if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
@@ -1428,6 +1448,7 @@
           addFx(fxName, p.x, y + 0.9, p.z + 0.1, e.skill === 'aoe' || e.skill === 'heal_all' ? 1 / 18 : 1 / 22);
         if (from && from.u.side === 'hero' && !quiet) showSkillName(from, e.name);
         // 技の光が周りを照らす（範囲の技は大きく長く）
+        if (e.skill === 'aoe') { world.shock(new THREE.Vector3(p.x, y + 0.3, p.z), e.enemy ? 0.022 : 0.03); world.kick(e.enemy ? 0.016 : 0.014, e.enemy ? 0.06 : 0.1); }   // 第78版
         if (e.enemy) flash(p.x, y + 1, p.z, 0xb070ff, 2.6, 0.45);
         else if (e.skill === 'aoe') flash(p.x, y + 1.2, p.z, 0xffb070, 8, 0.75, 11);
         else if (e.skill === 'heal_all') flash(p.x, y + 1.2, p.z, 0x9cffb8, 3.5, 0.8, 9);
@@ -1499,6 +1520,7 @@
       case 'death': {
         const rec = units[e.id];
         if (rec) rec.downT = 0.01;
+        if (rec && e.side !== 'hero' && (rec.u.boss || rec.u.elite)) { world.shock(chestOf(rec), rec.u.boss ? 0.05 : 0.022); world.kick(rec.u.boss ? 0.02 : 0.01, rec.u.boss ? 0.15 : 0.05); }   // 第78版
         if (e.side === 'hero') { const mate = ex.aliveHeroes().find(h => h.id !== e.id); if (mate) setTimeout(() => say(mate.id, 'allyDown', true), 500); }
         if (e.side === 'hero' && e.by) enemyGesture(e.by, 'taunt', 1.6);          // 第48版: 英雄を倒した魔物は勝ち誇る
         fxAtUnit(e.side === 'hero' ? 'spawn/soul-rise' : 'spawn/poof', e.id, 0.6, 1 / 26);
@@ -1910,6 +1932,7 @@
     load(expedition) {
       clear();
       ex = expedition;
+      world.setHeat(quality === 'low' ? 0 : 1);   // 第78版: 火の熱のゆらぎ（低の画質では止める）
       followAll = true; picked = null; targeting = false;
       lastExplored = -1;
       buildTerrain();

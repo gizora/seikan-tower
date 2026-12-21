@@ -188,6 +188,35 @@
       '}'].join('\n'),
   };
 
+  // ---------- 第78版: 手ごたえの仕上げ（衝撃波の波紋・色ずれ・画面の光・火の熱のゆらぎ） ----------
+  // 考え方と数値は MengTo/Skills の pixel-game-shaders（MIT）を参考にした。距離は画面の高さで測り、横長・縦長でも波紋が丸くなるようにする。
+  const ImpactShader = {
+    uniforms: { tDiffuse: { value: null }, rings: { value: [0, 1, 2, 3].map(() => new THREE.Vector4(0, 0, 0, 0)) }, aspect: { value: 1 }, ringW: { value: 0.05 },
+      ab: { value: 0 }, flash: { value: 0 }, heat: { value: 0 }, time: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: [
+      'uniform sampler2D tDiffuse; uniform vec4 rings[4]; uniform float aspect; uniform float ringW; uniform float ab; uniform float flash; uniform float heat; uniform float time; varying vec2 vUv;',
+      'void main() {',
+      '  vec2 u = vUv; float band = 0.0;',
+      '  for (int i = 0; i < 4; i++) {',                                    // 波紋: 輪の山のところだけ、外へ押し出す
+      '    vec4 R = rings[i]; if (R.w <= 0.0) continue;',
+      '    vec2 e = (vUv - R.xy) * vec2(aspect, 1.0); float d = length(e);',
+      '    float k = (d - R.z) / ringW; float g = exp(-k * k) * R.w;',
+      '    u -= normalize(e + 1e-5) * g / vec2(aspect, 1.0); band += g;',
+      '  }',
+      '  if (heat > 0.0) {',                                                 // 熱のゆらぎ: すぐ下が橙〜赤に光っている所だけ、細かく揺らす
+      '    vec3 b = texture2D(tDiffuse, vUv - vec2(0.0, 0.018)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, 0.04)).rgb;',
+      '    b *= 0.5; float hk = clamp((b.r - max(1.35 * b.g, 2.2 * b.b) - 0.06) * 4.0, 0.0, 1.0) * heat;',
+      '    u += vec2(sin(150.0 * vUv.y + 7.0 * time), cos(95.0 * vUv.x + 5.0 * time)) * 0.0011 * hk;',
+      '  }',
+      '  vec2 off = (u - 0.5) * (ab + band * 0.04);',                         // 色ずれ: 画面の真ん中から外へ、赤と青を少しずらす
+      '  vec4 c = texture2D(tDiffuse, u);',
+      '  if (ab + band > 0.0) { c.r = texture2D(tDiffuse, u + off).r; c.b = texture2D(tDiffuse, u - off).b; }',
+      '  c.rgb += vec3(0.8, 0.9, 1.0) * flash;',
+      '  gl_FragColor = c;',
+      '}'].join('\n'),
+  };
+
   // 第36版: ミニチュア風のぼかし（真ん中の帯はくっきり、上下に行くほどぼける）。dir: [1,0] 横 / [0,1] 縦
   function tiltBandShader(dir) {
     return {
@@ -251,7 +280,7 @@
     sun.shadow.bias = -0.0008;
     scene.add(sun); scene.add(sun.target);
     // 後から加える効果（光のにじみ・ミニチュア風のぼかし・周辺の暗さ）
-    let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null, grade = null;
+    let composer = null, bloom = null, hTilt = null, vTilt = null, pixelPass = null, grade = null, impact = null;
     const pixel = opts.pixel !== false && THREE.Pass && THREE.FullScreenQuad && THREE.DepthTexture;
     if (!pixel) camera.layers.enableAll();          // ドットにしないときは、英雄の層も景色と一緒に描く
     if (opts.post !== false && THREE.EffectComposer) {
@@ -270,6 +299,7 @@
         }
         composer.addPass(hTilt); composer.addPass(vTilt);
       }
+      impact = new THREE.ShaderPass(ImpactShader); impact.enabled = false; composer.addPass(impact);   // 第78版: 出来事があるときだけ働く
       if (opts.grade) { grade = new THREE.ShaderPass(GradeShader); composer.addPass(grade); }
       const vig = new THREE.ShaderPass(THREE.VignetteShader);
       vig.uniforms.offset.value = 0.95; vig.uniforms.darkness.value = 0.75;
@@ -433,6 +463,21 @@
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.distGoal = Math.max(cam.minDist, Math.min(cam.maxDist, cam.distGoal * (e.deltaY > 0 ? 1.12 : 0.89))); }, { passive: false });
 
+    // 第78版: 手ごたえの仕上げの状態（出来事で強め、時間で弱める）
+    const fx = {
+      ab: 0, flash: 0, heat: 0, rings: [], t: 0,
+      step(dt) {
+        fx.t += dt; fx.flash *= Math.exp(-7 * dt); fx.ab *= Math.exp(-6 * dt);
+        for (const r of fx.rings) { r.r += 1.5 * dt; r.s *= Math.exp(-3.2 * dt); }
+        fx.rings = fx.rings.filter(r => r.s > 0.0005);
+        if (!impact) return;
+        const u = impact.uniforms, on = fx.rings.length > 0 || fx.ab > 0.0005 || fx.flash > 0.004;
+        impact.enabled = on || fx.heat > 0;
+        u.aspect.value = aspect; u.time.value = fx.t; u.heat.value = fx.heat;
+        u.ab.value = fx.ab > 0.0005 ? fx.ab : 0; u.flash.value = fx.flash > 0.004 ? fx.flash : 0;
+        for (let i = 0; i < 4; i++) { const r = fx.rings[i]; if (r) u.rings.value[i].set(r.x, r.y, r.r, r.s * Math.min(1, r.r / 0.08)); else u.rings.value[i].set(0, 0, 0, 0); }   // 生まれた直後は弱く（真ん中の人がつぶれないように）
+      },
+    };
     let raf = 0, running = false, last = 0;
     const world = {
       THREE, canvas, renderer, scene, camera, cam, sun, hemi, night: 0, onFrame: null,
@@ -466,6 +511,19 @@
       /** 第36版: 色味 { saturation, contrast, tint: [r,g,b], lift: [r,g,b] } */
       setGrade(g) { if (!grade || !g) return; const u = grade.uniforms; if (g.saturation != null) u.saturation.value = g.saturation; if (g.contrast != null) u.contrast.value = g.contrast; if (g.tint) u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]); if (g.lift) u.lift.value.set(g.lift[0], g.lift[1], g.lift[2]); if (g.vignette != null) u.vignette.value = g.vignette; if (g.filmic != null) u.filmic.value = g.filmic; if (g.shadowTint) u.shadowTint.value.set(...g.shadowTint); if (g.highTint) u.highTint.value.set(...g.highTint); },
       setBloom(v) { if (bloom) bloom.strength = v; },
+      /** 第78版: 3D の位置から衝撃波の波紋を出す（s は画面を押す強さ。0.011 小さい一撃〜0.03 大きい技〜0.05 ボスが倒れる） */
+      shock(v, s) {
+        if (!impact) return;
+        const p = v.clone().project(camera);
+        if (p.z > 1 || Math.abs(p.x) > 1.3 || Math.abs(p.y) > 1.3) return;
+        fx.rings.push({ x: (p.x + 1) / 2, y: (p.y + 1) / 2, r: 0, s: s || 0.03 }); if (fx.rings.length > 4) fx.rings.shift();
+      },
+      /** 第78版: 色ずれ（ab）と画面の光（flash）を強める。重なったときは強いほう */
+      kick(ab, flash) { if (ab) fx.ab = Math.max(fx.ab, ab); if (flash) fx.flash = Math.max(fx.flash, flash); },
+      /** 第78版: 火の熱のゆらぎ（0 で止める） */
+      setHeat(v) { fx.heat = v || 0; },
+      impactStep(dt) { fx.step(dt); },   // テスト用: 仕上げの段の時間だけを進める
+      impactState() { return { on: !!(impact && impact.enabled), rings: fx.rings.length, ab: +fx.ab.toFixed(4), flash: +fx.flash.toFixed(4), heat: fx.heat, has: !!impact }; },
       setTilt(k) { if (world._tilt0 === undefined) world._tilt0 = opts.tiltAmount; opts.tiltAmount = k == null ? world._tilt0 : k; resize(); },   // 第56版: ぼかしの強さ（null で元に戻す）
       dispose() { this.stop(); renderer.dispose(); canvas.remove(); },
     };
@@ -477,6 +535,7 @@
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (world.onFrame) world.onFrame(dt);
+      fx.step(dt);
       world.render();
       raf = requestAnimationFrame(loop);
     }
