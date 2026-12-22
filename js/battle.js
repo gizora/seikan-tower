@@ -592,20 +592,108 @@
       k.grove(4, 11, 1.0, T.BUSH); k.grove(30, 11, 0.9, T.BUSH);
       return { start: { x: 4, y: h - 5 }, boss: { x: cx, y: cy } };
     },
+    // ---- 灼熱の山脈 60 階の案（46×32） ----
+    // 「巨人の採掘場」: 段々に掘り下げた大穴。ふち（3 段）から左右に折り返しながら、底の溶岩のほとりのボスへ下りる
+    pit(k) {
+      const { w, h } = k;
+      k.border(2);
+      k.rect(0, 0, w, h, k.setLv(3)); k.rect(2, 2, 43, 22, k.setLv(2)); k.rect(6, 2, 39, 17, k.setLv(1)); k.rect(11, 2, 34, 12, k.setLv(0));
+      k.ell(22.5, 3, 9, 2.6, k.tile(T.WATER)); k.rect(2, 2, 5, 14, (i, x, y) => { if (x < 4) k.tiles[i] = T.WATER; }); k.rect(42, 2, 43, 14, k.tile(T.WATER));
+      for (let x = 25; x <= 27; x++) k.rampAt(x, 22, 2); for (let x = 12; x <= 14; x++) k.rampAt(x, 17, 1); for (let x = 25; x <= 27; x++) k.rampAt(x, 12, 0);
+      for (const [x, y] of [[14, 5], [31, 5], [16, 11], [20, 15], [36, 14], [30, 20], [7, 20], [14, 26], [28, 27], [40, 26]]) k.post(x, y);
+      k.grove(20, 25, 1.4, T.WALL); k.grove(34, 27, 1.2, T.WALL); k.grove(8, 9, 0.9, T.BUSH); k.grove(18, 20, 1.0, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: 22, y: 8 }, flip: true };   // 手前へ下りる向き（崖の面が見える）
+    },
+    // 「溶岩の大炉」: 奥の炉から 2 本の溶岩の川が流れ出す。石の橋を渡り、正面の広い坂を 2 つ上って炉の前へ
+    furnace(k) {
+      const { w, h } = k, cx = 23;
+      k.border(2);
+      k.rect(8, 0, 37, 15, k.setLv(1)); k.rect(14, 0, 31, 9, k.setLv(2));
+      k.line([[12, 2], [11, 8], [6, 14], [8, 21], [15, 24], [17, 29]], (i, x, y) => k.rect(x - 1, y, x + 1, y, k.tile(T.WATER)));
+      k.line([[33, 2], [34, 8], [39, 14], [37, 21], [30, 24], [28, 29]], (i, x, y) => k.rect(x - 1, y, x + 1, y, k.tile(T.WATER)));
+      k.rect(19, 2, 26, 3, k.tile(T.WATER));
+      k.line([[7, 26], [18, 26]], (i, x, y) => k.rect(x, y, x, y + 2, (j) => { k.tiles[j] = T.FLOOR; k.ford[j] = 1; }));
+      k.line([[27, 26], [38, 26]], (i, x, y) => k.rect(x, y, x, y + 2, (j) => { k.tiles[j] = T.FLOOR; k.ford[j] = 1; }));
+      for (let x = cx - 2; x <= cx + 2; x++) { k.rampAt(x, 16, 0); k.rampAt(x, 10, 1); }
+      for (const x of [cx - 5, cx + 5]) for (const y of [5, 8, 13, 19]) k.post(x, y);
+      k.grove(5, 6, 1.6, T.WALL); k.grove(41, 6, 1.6, T.WALL); k.grove(cx - 4, 22, 1.0, T.BUSH); k.grove(40, 24, 1.1, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: cx, y: 6 } };
+    },
+    // 「火口の渦の道」: 溶岩の火口を、うず巻きの細い道が中心へ上っていく
+    vortex(k) {
+      const { w, h } = k, cx = 24, cy = 15;
+      k.border(2);
+      k.ell(cx, cy, 18, 12.4, k.tile(T.WATER));
+      const way = (pts, v) => k.line(pts, (i, x, y) => k.rect(x - 1, y - 1, x + 1, y + 1, (j) => { k.tiles[j] = T.FLOOR; k.lv[j] = v; }));
+      way([[9, 26], [14, 22], [32, 22]], 0); way([[37, 22], [37, 8]], 1); way([[32, 7], [12, 7]], 2); way([[11, 7], [11, 15], [16, 15]], 2);
+      k.rect(33, 21, 35, 23, (j) => { k.tiles[j] = T.FLOOR; k.lv[j] = 0; }); k.rect(35, 21, 35, 23, (j) => { k.ramp[j] = 1; });
+      k.rect(33, 6, 35, 8, (j) => { k.tiles[j] = T.FLOOR; k.lv[j] = 1; }); k.rect(34, 6, 34, 8, (j) => { k.ramp[j] = 2; k.lv[j] = 1; }); k.rect(33, 6, 33, 8, k.setLv(2));
+      k.ell(cx, cy, 6.4, 4.2, (j) => { k.tiles[j] = T.FLOOR; k.lv[j] = 3; }); k.rect(16, 14, 18, 16, (j) => { k.tiles[j] = T.FLOOR; k.lv[j] = 2; }); k.rect(17, 14, 17, 16, (j) => { k.ramp[j] = 1; }); k.rect(18, 14, 18, 16, k.setLv(3));
+      for (const [x, y] of [[20, 13], [28, 13], [20, 17], [28, 17], [5, 20], [42, 27]]) k.post(x, y);
+      return { start: { x: 4, y: h - 5 }, boss: { x: cx + 1, y: cy } };
+    },
+    // ---- 沈んだ海の都 70 階の案（48×32） ----
+    // 「沈んだ神殿の参道」: 横に長い参道。両側は浅瀬。階段を 2 つ上り、柱のならぶ神殿の奥（3 段）へ
+    shrine(k) {
+      const { w, h } = k, cy = 15;
+      k.border(2);
+      k.rect(2, 2, w - 3, h - 3, k.tile(T.WATER));
+      const f = (v) => (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = v; k.ford[i] = 0; }, sh = (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } };
+      k.ell(6, 25, 5, 4, f(0)); k.ell(15, 8, 7, 4, sh); k.ell(17, 22, 8, 4, sh); k.rect(3, 12, 7, 24, f(0));
+      k.rect(9, cy - 2, 26, cy + 2, f(1)); k.rect(26, cy - 8, 44, cy + 8, f(2)); k.rect(34, cy - 5, 44, cy + 5, f(3));
+      k.stair(8, cy - 2, 8, cy + 2, 1); k.stair(25, cy - 2, 25, cy + 2, 1); k.stair(33, cy - 2, 33, cy + 2, 1); k.stair(15, cy - 3, 17, cy - 3, 3); k.stair(15, cy + 3, 17, cy + 3, 4);
+      for (let x = 11; x <= 22; x += 4) for (const y of [cy - 2, cy + 2]) if (x < 14 || x > 18) k.post(x, y);
+      for (let x = 28; x <= 43; x += 3) for (const y of [cy - 7, cy + 7]) k.post(x, y);
+      for (const x of [36, 40]) for (const y of [cy - 4, cy + 4]) k.post(x, y);
+      for (const [x, y] of [[21, 4], [23, 27], [10, 4]]) k.rect(x, y, x + 1, y + 1, k.tile(T.WALL));
+      return { start: { x: 4, y: h - 6 }, boss: { x: 39, y: cy } };
+    },
+    // 「輪の回廊」: 深い水の上の輪の回廊（1〜2 段）を半周し、内側の浅瀬へ下りて海竜と戦う
+    ring(k) {
+      const { w, h } = k, cx = 25, cy = 15;
+      k.border(2);
+      k.rect(2, 2, w - 3, h - 3, k.tile(T.WATER));
+      const f = (v) => (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = v; k.ford[i] = 0; };
+      k.ell(6, 26, 4.6, 3.6, f(0)); k.rect(6, 22, 8, 25, f(0));
+      k.rect(6, 3, 44, 27, (i, x, y) => { if (Math.min(x - 6, 44 - x, y - 3, 27 - y) < 3 && !(x < 11 && y > 20)) f(1)(i); });
+      k.rect(39, 3, 44, 9, f(2)); k.rect(39, 21, 44, 27, f(2)); k.rect(6, 3, 11, 8, f(2));
+      k.stair(6, 20, 8, 20, 4); k.rect(6, 21, 8, 25, f(0)); k.rect(11, 25, 11, 27, f(0)); k.rect(8, 25, 11, 27, f(0)); k.stair(11, 25, 11, 27, 1);
+      k.stair(6, 9, 8, 9, 4); k.stair(12, 3, 12, 5, 2); k.stair(38, 3, 38, 5, 1); k.stair(42, 10, 44, 10, 4); k.stair(42, 20, 44, 20, 3); k.stair(38, 25, 38, 27, 1);
+      k.ell(cx, cy, 11.5, 7.2, (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } });
+      k.rect(cx - 2, 6, cx + 2, 8, (i) => { if (k.tiles[i] === T.WATER || k.ford[i]) { k.tiles[i] = T.FLOOR; k.lv[i] = 0; k.ford[i] = 1; } }); k.stair(cx - 2, 6, cx + 2, 6, 4); k.rect(cx - 2, 22, cx + 2, 24, (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = 0; k.ford[i] = 1; }); k.stair(cx - 2, 24, cx + 2, 24, 3);
+      k.rect(37, cy - 1, 41, cy + 1, (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } }); k.stair(41, cy - 1, 41, cy + 1, 1);
+      for (const [x, y] of [[40, 4], [43, 8], [40, 26], [43, 22], [7, 4], [10, 7], [18, 11], [32, 11], [18, 19], [32, 19]]) k.post(x, y);
+      return { start: { x: 5, y: h - 6 }, boss: { x: cx, y: cy } };
+    },
+    // 「折れ曲がる海の道」: 沈んだ塔をめぐる長い道。3 つの台座を順に上り、いちばん高い玉座へ
+    zigzag(k) {
+      const { w, h } = k;
+      k.border(2);
+      k.rect(2, 2, w - 3, h - 3, k.tile(T.WATER));
+      const f = (v) => (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = v; k.ford[i] = 0; };
+      k.ell(6, 26, 5, 4, f(0)); k.rect(8, 25, 18, 27, f(0)); k.rect(18, 22, 26, 28, f(1)); k.stair(17, 25, 17, 27, 1);
+      k.rect(21, 13, 23, 21, f(1)); k.rect(17, 5, 27, 12, f(2)); k.stair(21, 13, 23, 13, 4);
+      k.rect(28, 7, 34, 9, f(2)); k.rect(35, 3, 44, 13, f(3)); k.stair(34, 7, 34, 9, 1);
+      k.ell(34, 22, 8, 5, (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } }); k.stair(27, 23, 27, 25, 2); k.ell(9, 13, 5, 5, (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } }); k.rect(8, 17, 10, 25, (i) => { if (k.tiles[i] === T.WATER) { k.tiles[i] = T.FLOOR; k.ford[i] = 1; } });
+      for (const [x, y] of [[19, 23], [25, 23], [19, 27], [25, 27], [18, 6], [26, 6], [18, 11], [26, 11], [36, 4], [43, 4], [36, 12], [43, 12], [40, 4]]) k.post(x, y);
+      for (const [x, y] of [[31, 13], [14, 19], [29, 4], [43, 26]]) k.rect(x, y, x + 1, y + 1, k.tile(T.WALL));
+      return { start: { x: 4, y: h - 6 }, boss: { x: 40, y: 8 } };
+    },
   };
-  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle' };   // 区域ごとに使う形（3 案から選んだもの）
-  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true } };
+  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle', 5: 'vortex', 6: 'shrine' };   // 区域ごとに使う形（3 案から選んだもの）
+  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true }, 5: { w: 46, h: 32, shape: 'mine' }, 6: { w: 48, h: 32, shape: 'sunken', brick: true } };
   function makeBossFloor(fi, seed, zone, plan) {
     const rng = mulberry(seed * 7919 + fi * 104729 + 23);
     const st = BOSS_STYLE[zone], { w, h } = st;
     const k = bossKit(w, h, rng);
     const r = BOSS_LAYOUTS[plan || BOSS_PLAN[zone]](k);
     const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, prop: k.prop, ice: k.ice, ford: k.ford, houses: k.houses, house: new Uint8Array(w * h), brick: !!st.brick, zone, shape: st.shape, boss: plan || BOSS_PLAN[zone] };
-    const { start } = r;
+    let { start } = r;
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = k.I(start.x + dx, start.y + dy); k.tiles[i] = T.FLOOR; k.ramp[i] = 0; }
     finishLevels(map, rng, start, { per: 0, keep: true, stairs: !!st.brick });   // 手で置いた坂のまま。行けない所だけ直す
     for (let i = 0; i < w * h; i++) { if (k.tiles[i] !== T.WALL) k.prop[i] = 0; if (k.tiles[i] !== T.FLOOR || k.ramp[i]) k.ice[i] = k.ford[i] = 0; }
     keepHouses(map);
+    if (r.flip) { const mv = flipMap(map, false, true); start = mv(start); r.boss = mv(r.boss); }
     const dist = bfs(map, start.x, start.y);
     let far = 0; for (let i = 0; i < w * h; i++) if (dist[i] > far) far = dist[i];
     map.start = start; map.exit = { x: r.boss.x, y: r.boss.y }; map.dist = dist; map.far = far; map.rng = rng;
@@ -851,6 +939,109 @@
     return finishMap(map, rng, mv(start), mv(goal));
   }
 
+  // ---------- 第83版: 灼熱の山脈（51〜60階）と沈んだ海の都（61〜70階） ----------
+  /** 3×3 などの升目に置いた部屋を、すべてつながるように結ぶ辺。extra はよぶんに足す割合 */
+  function gridLinks(gw, gh, rng, extra) {
+    const all = [], par = Array.from({ length: gw * gh }, (_, i) => i), root = (i) => (par[i] === i ? i : (par[i] = root(par[i])));
+    for (let y = 0; y < gh; y++) for (let x = 0; x < gw; x++) { if (x + 1 < gw) all.push([y * gw + x, y * gw + x + 1]); if (y + 1 < gh) all.push([y * gw + x, (y + 1) * gw + x]); }
+    for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+    return all.filter(([a, b]) => { const p = root(a), q = root(b); if (p !== q) { par[p] = q; return true; } return rng() < extra; });
+  }
+  /** 灼熱の山脈: 溶岩の坑道。掘られた広間を坑道（幅 3）で結び、奥へ行くほど段々に下りる（3 → 0 段）。岩の割れ目を溶岩の川が流れ、坑道は石の橋で越える */
+  function makeMineMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 5);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 50, h = 40, N = w * h, R = (n) => Math.floor(rng() * n);
+    const tiles = new Uint8Array(N).fill(T.WALL), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ford = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, prop, ford, zone: 5, shape: 'mine' };
+    const rooms = [], LV = [[3, 2, 2], [2, 2, 1], [1, 1, 0]];
+    for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 3; gx++) rooms.push({ x: 9 + gx * 16 + R(3) - 1, y: 8 + gy * 12 + R(3) - 1, rx: 4.6 + rng() * 1.3, ry: 3.6 + rng() * 0.8, lv: LV[gy][gx], ph: rng() * 6.3 });
+    for (const r of rooms) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) { const a = Math.atan2(y - r.y, x - r.x); if (Math.hypot((x - r.x) / r.rx, (y - r.y) / r.ry) <= 1 + 0.12 * Math.sin(a * 3 + r.ph) + 0.06 * Math.sin(a * 7 - r.ph)) { tiles[I(x, y)] = T.FLOOR; lv[I(x, y)] = r.lv; } }
+    // 坑道: まっすぐ掘る。段がちがえば、まん中に幅いっぱいの坂
+    for (const [a, b] of gridLinks(3, 3, rng, 0.55)) {
+      const A = rooms[a], B = rooms[b], hz = Math.abs(A.x - B.x) > Math.abs(A.y - B.y), m = hz ? (A.x + B.x) >> 1 : (A.y + B.y) >> 1;
+      for (let t = hz ? A.x : A.y; t <= (hz ? B.x : B.y); t++) for (let k = -1; k <= 1; k++) {
+        const i = hz ? I(t, A.y + k) : I(A.x + k, t), near = t <= m ? A : B;
+        if (tiles[i] === T.WALL) { tiles[i] = T.FLOOR; lv[i] = near.lv; ford[i] = 1; }
+        if (A.lv > B.lv && t === m + 1) ramp[i] = hz ? 2 : 4;
+        if (A.lv < B.lv && t === m) ramp[i] = hz ? 1 : 3;
+      }
+    }
+    // 溶岩の川: 岩の割れ目だけを流れる（床は石の橋として残る）
+    const p1 = rng() * 6.3, p2 = rng() * 6.3, ry = 14 + 12 * R(2), rx = 17 + 16 * R(2);
+    for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) if (tiles[I(x, y)] === T.WALL && (Math.abs(y - ry - 1.5 * Math.sin(x / 5 + p1)) <= 1.2 || Math.abs(x - rx - 1.5 * Math.sin(y / 5 + p2)) <= 1.2)) tiles[I(x, y)] = T.WATER;
+    // 広間の中: 溶岩だまり・1 段高い足場・黒曜石・灰の草
+    const start = { x: rooms[0].x, y: rooms[0].y }, goal = { x: rooms[8].x, y: rooms[8].y };
+    rooms.forEach((r, n) => {
+      if (n === 0 || n === 8) return;
+      const ox = r.x + (rng() < 0.5 ? -3 : 3), oy = r.y + (rng() < 0.5 ? -2 : 2), k = rng();
+      for (let y = oy - 2; y <= oy + 2; y++) for (let x = ox - 3; x <= ox + 3; x++) {
+        const i = I(x, y); if (tiles[i] !== T.FLOOR || ford[i] || ramp[i] || Math.abs(x - r.x) <= 1 || Math.abs(y - r.y) <= 1) continue;
+        if (k < 0.5) { if (Math.hypot((x - ox) / 2, y - oy) <= 1.3) tiles[i] = T.WATER; } else if (r.lv < 3 && k < 0.8) lv[i] = r.lv + 1;
+      }
+      for (let c = 0; c < 4; c++) { const x = r.x - 4 + R(9), y = r.y - 3 + R(7), i = I(x, y); if (tiles[i] !== T.FLOOR || ford[i] || Math.abs(x - r.x) <= 1 || Math.abs(y - r.y) <= 1) continue; if (c < 2) { tiles[i] = T.WALL; prop[i] = 1; } else tiles[i] = T.BUSH; }
+    });
+    finishLevels(map, rng, start, { per: 1, keep: true });
+    for (let i = 0; i < N; i++) { if (tiles[i] !== T.WALL) prop[i] = 0; if (tiles[i] !== T.FLOOR || ramp[i]) ford[i] = 0; }
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
+  /** 沈んだ海の都: 水没遺跡。一面の深い水から、石の台座（1〜2 段）と通路が出ている。歩ける浅瀬（0 段）へは石の階段で下りる。奥に神殿（3 段） */
+  function makeSunkenMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 6);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 54, h = 42, N = w * h, R = (n) => Math.floor(rng() * n);
+    const tiles = new Uint8Array(N).fill(T.WATER), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ford = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, prop, ford, zone: 6, shape: 'sunken', brick: true };
+    const fill = (x0, y0, x1, y1, f) => { for (let y = Math.max(2, y0); y <= Math.min(h - 3, y1); y++) for (let x = Math.max(2, x0); x <= Math.min(w - 3, x1); x++) f(I(x, y), x, y); };
+    const post = (x, y) => { const i = I(x, y); if (tiles[i] === T.FLOOR && !ramp[i]) { tiles[i] = T.WALL; prop[i] = 1; } };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.min(x, y, w - 1 - x, h - 1 - y) < 2) tiles[I(x, y)] = T.WALL;
+    // 台座 4×3。段は となりと 1 段まで
+    const nodes = [];
+    for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) {
+      const last = gx === 3 && gy === 2, x = 7 + gx * 13 + R(3) - 1, y = 7 + gy * 13 + R(3) - 1, hw = last ? 5 : 3 + R(2), hh = last ? 4 : 2 + R(2);
+      nodes.push({ x: last ? w - 9 : x, y: last ? h - 8 : y, hw, hh, lv: last ? 2 : gx + gy === 0 ? 1 : 1 + R(2), last });
+    }
+    for (const n of nodes) fill(n.x - n.hw, n.y - n.hh, n.x + n.hw, n.y + n.hh, (i) => { tiles[i] = T.FLOOR; lv[i] = n.lv; });
+    // 通路（幅 3）。段がちがえば、高い台座の手前に幅いっぱいの階段
+    for (const [a, b] of gridLinks(4, 3, rng, 0.35)) {
+      const A = nodes[a], B = nodes[b], hz = b === a + 1, c = hz ? Math.max(A.y - A.hh + 1, B.y - B.hh + 1, Math.min(A.y, B.y)) : Math.max(A.x - A.hw + 1, B.x - B.hw + 1, Math.min(A.x, B.x));
+      const t0 = hz ? A.x + A.hw + 1 : A.y + A.hh + 1, t1 = hz ? B.x - B.hw - 1 : B.y - B.hh - 1, low = Math.min(A.lv, B.lv);
+      for (let t = t0; t <= t1; t++) for (let k = -1; k <= 1; k++) {
+        const i = hz ? I(t, c + k) : I(c + k, t); tiles[i] = T.FLOOR; lv[i] = low;
+        if (A.lv > low && t === t0) ramp[i] = 4 + (hz ? 2 : 4);
+        if (B.lv > low && t === t1) ramp[i] = 4 + (hz ? 1 : 3);
+      }
+    }
+    // 浅瀬: 台座のそばの、砂のたまった所
+    const shallow = (cx, cy, rx, ry) => { for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) if (tiles[I(x, y)] === T.WATER && Math.hypot((x - cx) / rx, (y - cy) / ry) <= 1 + 0.15 * Math.sin(x * 1.7 + y)) { tiles[I(x, y)] = T.FLOOR; lv[I(x, y)] = 0; ford[I(x, y)] = 1; } };
+    nodes.forEach((n, k) => { if (k && !n.last && (k === 5 || rng() < 0.62)) { const s = rng() < 0.5 ? 1 : -1; if (rng() < 0.5) shallow(n.x + s * (n.hw + 2), n.y + n.hh, 3.6, 2.8); else shallow(n.x, n.y + s * (n.hh + 2), 4.2, 2.6); } });   // まん中の台座（5）のそばには必ず置く
+    // 台座の上と、水の中の廃墟
+    const start = { x: nodes[0].x, y: nodes[0].y };
+    let goal = null;
+    nodes.forEach((n, k) => {
+      if (n.last) {   // 神殿
+        fill(n.x - 2, n.y - 2, n.x + 4, n.y + 2, (i) => { lv[i] = 3; });
+        fill(n.x - 3, n.y - 1, n.x - 3, n.y + 1, (i) => { ramp[i] = 5; });
+        for (const y of [n.y - 3, n.y + 3]) for (let x = n.x - 4; x <= n.x + 4; x += 2) post(x, y);
+        goal = { x: n.x + 1, y: n.y }; return;
+      }
+      if (!k) return;
+      const c = rng();
+      if (c < 0.45) for (const x of [n.x - n.hw, n.x + n.hw]) for (const y of [n.y - n.hh, n.y + n.hh]) post(x, y);
+      else if (c < 0.75) fill(n.x - n.hw, n.y - n.hh, n.x + n.hw, n.y + n.hh, (i, x, y) => { if ((x === n.x - n.hw || y === n.y - n.hh) && Math.abs(x - n.x) > 1 && Math.abs(y - n.y) > 1 && rng() < 0.7) tiles[i] = T.WALL; });
+      else fill(n.x - 1, n.y - 1, n.x + 1, n.y, (i) => { tiles[i] = T.BUSH; });
+    });
+    for (let k = 0; k < 14; k++) { const x = 4 + R(w - 9), y = 4 + R(h - 9), ww = 1 + R(2), hh = 1 + R(2); let ok = true; fill(x - 1, y - 1, x + ww, y + hh, (i) => { if (tiles[i] !== T.WATER) ok = false; }); if (ok) fill(x, y, x + ww - 1, y + hh - 1, (i) => { tiles[i] = T.WALL; if (ww * hh === 1) prop[i] = 1; }); }
+    finishLevels(map, rng, start, { per: 1, stairs: true, keep: true });
+    for (let i = 0; i < N; i++) { if (tiles[i] !== T.WALL) prop[i] = 0; if (tiles[i] !== T.FLOOR || ramp[i] || lv[i]) ford[i] = 0; }
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
   /** 出口を決めて仕上げる。goal がなければ、いちばん遠い所（遠くにいちばん高い段があればそこ） */
   function finishMap(map, rng, start, goal) {
     const { w, h, tiles, lv, ramp } = map, N = w * h, dist = bfs(map, start.x, start.y);
@@ -861,7 +1052,7 @@
     map.start = start; map.exit = { x: best % w, y: (best / w) | 0 }; map.dist = dist; map.far = far; map.rng = rng;
     return map;
   }
-  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap };
+  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap, 5: makeMineMap, 6: makeSunkenMap };
 
   /** その階のマップを作る（seed が同じなら同じマップ） */
   function makeMap(fi, seed) {

@@ -247,16 +247,16 @@
       }
       // 床の角は、隣が高いほど少し暗く（壁ぎわのかげり）
       const shadeAt = (cx, cz) => {
-        if (t === T.WALL) return 1;
+        if (t === T.WALL) return o.wallK || 1;
         let s = o.lvShade ? o.lvShade(tx, ty) : 1;   // 第81版: 暗い区域では、高い段ほど明るい
-        for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= 0.13;
+        for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= o.footShade || 0.13;
         return Math.max(0.6, s);
       };
       const trim = o.edgeTrim && !(o.stairOf && o.stairOf(tx, ty)) && t !== T.WALL && t !== T.WATER;   // 第81版: 段のふちの明るい線
       if (trim) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nt = tileAt(tx + dx, ty + dy);
         if (nt === T.WALL || heightOf(tx + dx, ty + dy) > h - 0.3 || (o.cornerH && (o.cornerH(tx, ty) || o.cornerH(tx + dx, ty + dy)))) continue;
-        const e = 0.09, yy = h + 0.012, xa = dx > 0 ? x1 - e : x0, xb = dx < 0 ? x0 + e : x1, za = dy > 0 ? z1 - e : z0, zb = dy < 0 ? z0 + e : z1;
+        const e = o.edgeTrim.e || 0.09, yy = h + 0.012, xa = dx > 0 ? x1 - e : x0, xb = dx < 0 ? x0 + e : x1, za = dy > 0 ? z1 - e : z0, zb = dy < 0 ? z0 + e : z1;
         quad(key, o.edgeTrim.cell, [[xa, yy, za], [xb, yy, za], [xa, yy, zb], [xb, yy, zb]], [0, 1, 0], [[u0, v1], [u1, v1], [u0, v0], [u1, v0]], [o.edgeTrim.k, o.edgeTrim.k, o.edgeTrim.k, o.edgeTrim.k]);
       }
       const sd = o.stairOf ? o.stairOf(tx, ty) : null;
@@ -310,7 +310,7 @@
           else P = [[x1, ta, z0], [x0, tb, z0], [x1, ba, z0], [x0, bb, z0]];
           const fv = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
           const a0 = (dx !== 0 ? m4(ty) : m4(tx)) / 4, a1 = a0 + 0.25;
-          quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], o.edgeTrim && t !== T.WALL ? [1.7, 1.7, 0.8, 0.8] : [0.95, 0.95, 0.62, 0.62]);
+          quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], o.edgeTrim && t !== T.WALL ? [1.7, 1.7, 0.8, 0.8] : [0.95, 0.95, 0.62, 0.62].map(k => k * (o.wallK || 1)));
           continue;
         }
         if (nh >= h - 0.01) continue;
