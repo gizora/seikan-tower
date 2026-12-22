@@ -74,6 +74,7 @@
     const cd = castleDef();
     if (cd) { const tx = Math.round(x), ty = Math.round(y); return tx >= 0 && ty >= 0 && tx < cd.w && ty < cd.h ? (cd.floor[ty][tx] || 0) : 0; }   // 第50版: 城の床
     if (ex.fort) { const tx = Math.round(x), ty = Math.round(y); if (tx >= 0 && ty >= 0 && tx < ex.map.w && ty < ex.map.h && ex.fort.top[ty * ex.map.w + tx]) return ex.fort.top[ty * ex.map.w + tx] === 2 ? TOWER_H : WALL_H; }
+    if (ex.map && ex.map.lv && E.groundH) return E.groundH(ex.map, x, y);   // 第80版: 段と坂
     return ex.tileAt(x, y) === T.HIGH ? 0.5 : 0;
   };
 

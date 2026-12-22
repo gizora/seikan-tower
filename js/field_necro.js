@@ -225,6 +225,8 @@
       list.push(v0, v0 + 1, v0 + 2, v0 + 3);
     };
     const isWallLike = (tx, ty) => tileAt(tx, ty) === T.WALL;
+    const cornerOf = (tx, ty, h) => (o.cornerH && o.cornerH(tx, ty)) || [h, h, h, h];
+    const slopeN = (c) => { const sx = ((c[1] + c[3]) - (c[0] + c[2])) / 2, sz = ((c[2] + c[3]) - (c[0] + c[1])) / 2, l = Math.hypot(sx, 1, sz); return [-sx / l, 1 / l, -sz / l]; };
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), h = heightOf(tx, ty);
       const c = toWorld(tx, ty, o.map);
@@ -250,11 +252,29 @@
         for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= 0.13;
         return Math.max(0.6, s);
       };
-      quad(key, cell, [[x0, h, z0], [x1, h, z0], [x0, h, z1], [x1, h, z1]], [0, 1, 0],
+      const ch = cornerOf(tx, ty, h);   // 第80版: 坂は四すみの高さがちがう
+      quad(key, cell, [[x0, ch[0], z0], [x1, ch[1], z0], [x0, ch[2], z1], [x1, ch[3], z1]], ch[0] === ch[3] && ch[1] === ch[2] && ch[0] === ch[1] ? [0, 1, 0] : slopeN(ch),
         [[u0, v1], [u1, v1], [u0, v0], [u1, v0]], [shadeAt(-1, -1), shadeAt(1, -1), shadeAt(-1, 1), shadeAt(1, 1)]);
       // 横の面（隣が低いところだけ）
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nh = heightOf(tx + dx, ty + dy);
+        if (o.cornerH) {   // 第80版: 辺ごとに、こちらの上の辺と、となりの同じ辺の高さを比べる（坂のわきの三角の崖も出す）
+          const nc = cornerOf(tx + dx, ty + dy, nh);
+          const E2 = dx > 0 ? [[3, 2], [1, 0]] : dx < 0 ? [[0, 1], [2, 3]] : dy > 0 ? [[2, 0], [3, 1]] : [[1, 3], [0, 2]];   // [こちらのすみ, となりのすみ] × 2（下の P の順）
+          const ta = ch[E2[0][0]], tb = ch[E2[1][0]], ba = Math.min(ta, nc[E2[0][1]]), bb = Math.min(tb, nc[E2[1][1]]);
+          if (ta - ba < 0.01 && tb - bb < 0.01) continue;
+          const nt = tileAt(tx + dx, ty + dy);
+          const side = o.sideCell ? o.sideCell(tx, ty, t, dx, dy, nt) : CELLS.dirt;
+          let P;
+          if (dx > 0) P = [[x1, ta, z1], [x1, tb, z0], [x1, ba, z1], [x1, bb, z0]];
+          else if (dx < 0) P = [[x0, ta, z0], [x0, tb, z1], [x0, ba, z0], [x0, bb, z1]];
+          else if (dy > 0) P = [[x0, ta, z1], [x1, tb, z1], [x0, ba, z1], [x1, bb, z1]];
+          else P = [[x1, ta, z0], [x0, tb, z0], [x1, ba, z0], [x0, bb, z0]];
+          const fv = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
+          const a0 = (dx !== 0 ? m4(ty) : m4(tx)) / 4, a1 = a0 + 0.25;
+          quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], [0.95, 0.95, 0.62, 0.62]);
+          continue;
+        }
         if (nh >= h - 0.01) continue;
         const nt = tileAt(tx + dx, ty + dy);
         const side = o.sideCell ? o.sideCell(tx, ty, t, dx, dy, nt) : t === T.WALL ? ((isPath(tx + dx, ty + dy) || depthAt(tx, ty) >= 2 || nt === T.HIGH) ? (depthAt(tx, ty) >= 2 ? CELLS.cliff : CELLS.wall) : CELLS.cliff)

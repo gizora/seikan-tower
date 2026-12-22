@@ -7,6 +7,7 @@
 (function (root) {
   'use strict';
   const FN = () => root.FieldNecro;
+  const E = root.BattleEngine;   // 第80版: 段と坂（LV_H・rampDir）
   const hex = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
   const h2 = (x, y, k) => { let n = (x * 374761393 + y * 668265263 + (k || 0) * 2147483647) | 0; n = (n ^ (n >>> 13)) * 1274126177 | 0; return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
 
@@ -564,13 +565,26 @@
     }
     const depthAt = (tx, ty) => (tx < -M || ty < -M || tx >= W + M || ty >= Hh + M) ? 9 : depth[(ty + M) * TW + tx + M];
     const H_WALL = [0, 1.0, 1.7, 2.3];
-    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))]; if (t === T.HIGH) return 0.5; if (t === T.WATER) return -0.18; return 0; };
+    // 第80版: 段（map.lv）と坂（map.ramp）。壁は、まわりの床でいちばん高い段の上に立てる
+    const LVH = (E && E.LV_H) || 0.5;
+    const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < Hh;
+    const lvAt = (x, y) => (map.lv && inMap(x, y) ? map.lv[y * W + x] : 0);
+    const wallBase = (tx, ty) => { if (!map.lv) return 0; let b = lvAt(tx, ty); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (tileAt(tx + dx, ty + dy) !== T.WALL) b = Math.max(b, lvAt(tx + dx, ty + dy)); return b * LVH; };
+    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return -0.18 + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
+    // 坂のマスの四すみの高さ [x0z0, x1z0, x0z1, x1z1]（上る向きの側が 1 段上）
+    const cornerH = (tx, ty) => {
+      if (!map.ramp || !inMap(tx, ty)) return null;
+      const d = E.rampDir(map.ramp[ty * W + tx]); if (!d) return null;
+      const lo = heightOf(tx, ty), hi = lo + LVH;
+      return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([cx, cz]) => (cx * d[0] + cz * d[1] > 0 ? hi : lo));
+    };
+    const isRamp = (tx, ty) => !!(map.ramp && inMap(tx, ty) && map.ramp[ty * W + tx]);
     const nearWall = (tx, ty) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL);
     const topCell = (tx, ty, t) => {
       if (t === T.WALL) return depthAt(tx, ty) <= 1 ? (h2(tx, ty, 1) < 0.55 ? CELL.top2 : CELL.top1) : CELL.top1;
       if (t === T.WATER) return CELL.liquid;
       if (t === T.HIGH) return CELL.slab;
-      if (isPath(tx, ty)) return CELL.path;
+      if (isPath(tx, ty) || isRamp(tx, ty)) return CELL.path;
       return nearWall(tx, ty) && h2(tx, ty, 2) < 0.5 ? CELL.floor2 : h2(tx, ty, 3) < 0.15 ? CELL.floor2 : CELL.floor;
     };
     const sideCell = (tx, ty, t) => {
@@ -581,7 +595,7 @@
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
-    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, material: terrainMat });
+    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, material: terrainMat });
     const terrainMesh = blocks.mesh, terrainCols = blocks.cols;
     world.scene.add(terrainMesh);
 
@@ -616,8 +630,9 @@
         } else if (k < (big ? 0.04 : 0.08) * (th.deco[0][0] === 'tree' || th.deco[0][0] === 'pine' ? 3 : 1)) { const d = pickDeco(); put(d, tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, s: 1.2 + r() * 0.8, ry: r() * 6.3 }); }
         continue;
       }
-      if (t === T.WATER) { put('liquid', tx, ty, { x: p.x, z: p.z, y: -0.05 }); continue; }
-      const y = t === T.HIGH ? 0.5 : 0;
+      if (t === T.WATER) { put('liquid', tx, ty, { x: p.x, z: p.z, y: -0.05 + lvAt(tx, ty) * LVH }); continue; }
+      const y = heightOf(tx, ty) + (isRamp(tx, ty) ? LVH / 2 : 0);
+      if (isRamp(tx, ty)) continue;   // 第80版: 坂の上には何も置かない
       if (t === T.BUSH) { for (let i = 0; i < 3; i++) put('bush', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.4, ry: r() * 6.3, tint: 1.0 + r() * 0.2 }); continue; }
       if (isPath(tx, ty)) continue;
       const nW = SIDE.filter(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL).length;

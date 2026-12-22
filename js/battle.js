@@ -140,6 +140,55 @@
   function mulberry(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const passable = (t) => t !== T.WALL && t !== T.WATER;
 
+  // ---------- 第80版: 段差（段 0〜3・坂・階段）----------
+  // map.lv: マスの段（0〜3。1 段は LV_H の高さ）。map.ramp: 0 なし・1〜4 坂（上る向き +x, -x, +y, -y）・5〜8 階段（同じ向き）。
+  // 坂と階段は「低い段」のマスに置き、上る向きのとなりが 1 段上のマス。段がちがうマスへは、坂・階段を通るときだけ行ける。
+  const LV_H = 0.5;
+  const RAMP_D = [null, [1, 0], [-1, 0], [0, 1], [0, -1]];
+  const rampDir = (r) => (r ? RAMP_D[((r - 1) % 4) + 1] : null);
+  /** となりのマス（上下左右）へ行けるか（段差） */
+  function stepOK(map, p, np) {
+    const lv = map.lv; if (!lv) return true;
+    const a = lv[p], b = lv[np]; if (a === b) return true;
+    if (Math.abs(a - b) !== 1) return false;
+    const lo = a < b ? p : np, hi = a < b ? np : p, d = rampDir(map.ramp[lo]);
+    return !!d && (lo % map.w) + d[0] === hi % map.w && ((lo / map.w) | 0) + d[1] === ((hi / map.w) | 0);
+  }
+  /** 斜めに動けるか（4 マスとも同じ段で、坂・階段がない） */
+  function diagOK(map, p, a, b, np) {
+    const lv = map.lv; if (!lv) return true;
+    const L = lv[p]; return lv[a] === L && lv[b] === L && lv[np] === L && !map.ramp[p] && !map.ramp[a] && !map.ramp[b] && !map.ramp[np];
+  }
+  /** 地面の高さ（坂・階段は上る向きに沿って高くなる。HIGH は 0.5 足す） */
+  function groundH(map, x, y) {
+    const tx = Math.round(x), ty = Math.round(y);
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return 0;
+    const i = ty * map.w + tx;
+    let h = map.tiles[i] === T.HIGH ? 0.5 : 0;
+    if (!map.lv) return h;
+    h += map.lv[i] * LV_H;
+    const d = rampDir(map.ramp[i]);
+    if (d) { const f = Math.max(0, Math.min(1, (x - tx) * d[0] + (y - ty) * d[1] + 0.5)); h += (map.ramp[i] > 4 ? Math.floor(f * 4 + 0.5) / 4 : f) * LV_H; }
+    return h;
+  }
+  /** 位置 a から b へ（近く）、段差を越えずに動けるか */
+  function canMove(map, ax, ay, bx, by) {
+    if (!map.lv) return true;
+    const x0 = Math.round(ax), y0 = Math.round(ay), x1 = Math.round(bx), y1 = Math.round(by);
+    if (x0 === x1 && y0 === y1) return true;
+    if (x1 < 0 || y1 < 0 || x1 >= map.w || y1 >= map.h || x0 < 0 || y0 < 0 || x0 >= map.w || y0 >= map.h) return false;
+    const p = y0 * map.w + x0, np = y1 * map.w + x1;
+    if (Math.abs(x1 - x0) + Math.abs(y1 - y0) === 1) return stepOK(map, p, np);
+    return map.lv[p] === map.lv[np] && !map.ramp[p] && !map.ramp[np];
+  }
+  /** 高さの順位（高台の有利さ）: 段 ×2 + HIGH */
+  function elev(map, x, y) {
+    const tx = Math.round(x), ty = Math.round(y);
+    if (tx < 0 || ty < 0 || tx >= map.w || ty >= map.h) return 0;
+    const i = ty * map.w + tx;
+    return (map.lv ? map.lv[i] * 2 : 0) + (map.tiles[i] === T.HIGH ? 1 : 0);
+  }
+
   function bfs(map, sx, sy) {
     const { w, h, tiles } = map;
     const dist = new Int32Array(w * h).fill(-1);
@@ -151,7 +200,7 @@
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
         const np = ny * w + nx;
-        if (dist[np] >= 0 || !passable(tiles[np])) continue;
+        if (dist[np] >= 0 || !passable(tiles[np]) || !stepOK(map, p, np)) continue;
         dist[np] = dist[p] + 1;
         q.push(np);
       }
@@ -159,8 +208,247 @@
     return dist;
   }
 
+  // ---------- 第80版: 区域ごとの形（HD-2D マップ工房の考え方で、区域ごとに作り方を変える）----------
+  const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const dirIndex = (dx, dy) => (dx === 1 ? 1 : dx === -1 ? 2 : dy === 1 ? 3 : 4);
+  /**
+   * 段の仕上げ: とがった段をならし、段のかたまりごとに坂（o.stairs なら階段）を置き、すべての床へ行けるようにする。
+   * どうしても行けない床は、となりの段にそろえる（それでもだめなら壁にする）
+   */
+  function finishLevels(map, rng, start, o) {
+    o = o || {};
+    const { w, h, tiles, lv, ramp } = map, N = w * h;
+    const ok = (i) => passable(tiles[i]);
+    const inb = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+    const base = o.stairs ? 4 : 0;
+    // 1. とがった段をならす（同じ段以上のとなりが 1 つ以下なら 1 段下げる）
+    for (let it = 0; it < (o.keep ? 0 : 3); it++) for (let i = 0; i < N; i++) {   // o.keep: 手で設計した階はならさない
+      if (!lv[i]) continue;
+      const x = i % w, y = (i / w) | 0; let n = 0;
+      for (const [dx, dy] of D4) if (inb(x + dx, y + dy) && lv[(y + dy) * w + x + dx] >= lv[i]) n++;
+      if (n <= 1) lv[i]--;
+    }
+    // 2. 坂を置ける所: 低いマス i（床・坂なし）、上る先 hi が 1 段上の床、手前 back が同じ段の床、横は同じ段か高い（低い崖に突き出さない）
+    const canRamp = (i, d) => {
+      const x = i % w, y = (i / w) | 0, hx = x + d[0], hy = y + d[1], bx = x - d[0], by = y - d[1];
+      if (!inb(hx, hy) || !inb(bx, by) || !ok(i) || ramp[i]) return false;
+      const hi = hy * w + hx, bk = by * w + bx;
+      if (!ok(hi) || ramp[hi] || lv[hi] !== lv[i] + 1 || !ok(bk) || ramp[bk] || lv[bk] !== lv[i]) return false;
+      for (const s of [-1, 1]) { const lx = x + d[1] * s, ly = y + d[0] * s; if (inb(lx, ly) && ok(ly * w + lx) && lv[ly * w + lx] < lv[i]) return false; }
+      if (start && Math.abs(x - start.x) + Math.abs(y - start.y) <= 1) return false;
+      return true;
+    };
+    const put = (i, d) => { ramp[i] = base + dirIndex(d[0], d[1]); };
+    // 段をそろえ直したあとで、上る先が 1 段上でなくなった坂を消す
+    const dropBroken = () => { for (let i = 0; i < N; i++) { const d = rampDir(ramp[i]); if (!d) continue; const x = i % w + d[0], y = ((i / w) | 0) + d[1]; if (!inb(x, y) || lv[y * w + x] !== lv[i] + 1 || !ok(y * w + x)) ramp[i] = 0; } };
+    // 3. 段のかたまりごとに、離れた場所へ坂を o.per 本（広いかたまりは 1 本多く）
+    const comp = new Int32Array(N).fill(-1); let nc = 0;
+    for (let i = 0; i < N; i++) {
+      if (comp[i] >= 0 || !lv[i] || !ok(i)) continue;
+      const q = [i]; comp[i] = nc;
+      for (let k = 0; k < q.length; k++) { const p = q[k], x = p % w, y = (p / w) | 0; for (const [dx, dy] of D4) { if (!inb(x + dx, y + dy)) continue; const j = (y + dy) * w + x + dx; if (comp[j] < 0 && ok(j) && lv[j] === lv[i]) { comp[j] = nc; q.push(j); } } }
+      const cand = [];
+      for (let k = 0; k < N; k++) if (!ramp[k] && lv[k] === lv[i] - 1) for (const d of D4) { const x = k % w, y = (k / w) | 0; if (inb(x + d[0], y + d[1]) && comp[(y + d[1]) * w + x + d[0]] === nc && canRamp(k, d)) cand.push([k, d]); }
+      const want = o.per === 0 ? 0 : (o.per || 1) + (q.length > 60 ? 1 : 0);
+      const chosen = [];
+      for (let n = 0; n < want && cand.length; n++) {
+        let best = null, bs = -1;
+        for (let t = 0; t < 12; t++) { const c = cand[Math.floor(rng() * cand.length)]; if (ramp[c[0]]) continue; const sc = chosen.length ? Math.min(...chosen.map(e => Math.abs(e % w - c[0] % w) + Math.abs(((e / w) | 0) - ((c[0] / w) | 0)))) : 0; if (sc > bs) { bs = sc; best = c; } }
+        if (best && (!chosen.length || bs >= 6)) { put(best[0], best[1]); chosen.push(best[0]); }
+      }
+      nc++;
+    }
+    // 4. 行けない床をなくす
+    dropBroken();
+    for (let guard = 0; guard < 400; guard++) {
+      const d0 = bfs(map, start.x, start.y);
+      let fixed = false, lost = -1;
+      for (let i = 0; i < N && !fixed; i++) {
+        if (!ok(i) || d0[i] >= 0) continue;
+        lost = i;
+        const x = i % w, y = (i / w) | 0;
+        for (const d of D4) {               // i が行けない低いマスで、上る先が行ける → i に坂（手前は行けない側）。i が行けない高いマスで、下の k が行ける → k に坂
+          const kx = x - d[0], ky = y - d[1];
+          if (canRamp(i, d) && d0[(y + d[1]) * w + x + d[0]] >= 0) { put(i, d); fixed = true; break; }
+          if (inb(kx, ky) && d0[ky * w + kx] >= 0 && canRamp(ky * w + kx, d)) { put(ky * w + kx, d); fixed = true; break; }
+        }
+      }
+      if (fixed) continue;
+      if (lost < 0) break;
+      // 坂を置けない: 行けないかたまりを、行けるとなりの段にそろえる
+      const q = [lost], seen = new Uint8Array(N); seen[lost] = 1; let to = -1;
+      for (let k = 0; k < q.length; k++) { const p = q[k], x = p % w, y = (p / w) | 0; for (const [dx, dy] of D4) { if (!inb(x + dx, y + dy)) continue; const j = (y + dy) * w + x + dx; if (!ok(j)) continue; if (d0[j] >= 0) { if (to < 0) to = lv[j]; continue; } if (!seen[j] && lv[j] === lv[lost]) { seen[j] = 1; q.push(j); } } }
+      if (to >= 0) { for (const p of q) { lv[p] = to; ramp[p] = 0; } dropBroken(); continue; }
+      // 壁や水で切れている: 行ける床までの近い道をあける（生け垣のすき間・小川の浅瀬）
+      const prev = new Int32Array(N).fill(-2); const q2 = q.slice(); for (const p of q2) prev[p] = -1; let hit = -1;
+      for (let k = 0; k < q2.length && hit < 0; k++) { const p = q2[k], x = p % w, y = (p / w) | 0; for (const [dx, dy] of D4) { const nx = x + dx, ny = y + dy; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue; const j = ny * w + nx; if (prev[j] !== -2) continue; prev[j] = p; if (ok(j) && d0[j] >= 0) { hit = j; break; } q2.push(j); } }
+      if (hit < 0) { for (const p of q) tiles[p] = T.WALL; continue; }
+      for (let p = prev[hit]; p >= 0 && prev[p] !== -1; p = prev[p]) { if (tiles[p] !== T.BUSH) tiles[p] = T.FLOOR; lv[p] = lv[hit]; ramp[p] = 0; }   // 道は行ける側の段にそろえる
+      dropBroken();
+    }
+  }
+
+  /** 緑の王国エルデ（1〜10階）: 森と草原。開けた草地を木の列（生け垣）と小川で区切り、なだらかな丘（1〜2 段）に土の坂 */
+  function makeEldeMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 0);   // 10 階: 手で設計したボスの階
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 38, h = 32, N = w * h;
+    const tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, zone: 0, shape: 'elde' };
+    // 外まわりは森（2 マス、ところどころ 3〜4 マス）
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const e = Math.min(x, y, w - 1 - x, h - 1 - y);
+      if (e < 2 || (e < 4 && rng() < (e === 2 ? 0.5 : 0.18))) tiles[I(x, y)] = T.WALL;
+    }
+    const start = { x: 3, y: 3 };
+    const nearS = (x, y, r) => Math.abs(x - start.x) + Math.abs(y - start.y) <= r;
+    // 丘: 2〜3 個（1 つは中に 2 段目）。スタートの近くには置かない
+    const hills = 2 + Math.floor(rng() * 2);
+    for (let k = 0; k < hills; k++) {
+      let cx = 0, cy = 0;
+      for (let t = 0; t < 40; t++) { cx = 7 + Math.floor(rng() * (w - 14)); cy = 6 + Math.floor(rng() * (h - 12)); if (!nearS(cx, cy, 12)) break; }
+      const rx = 4 + rng() * 3.5, ry = 3 + rng() * 2.5, ph = rng() * 6.3;
+      for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+        const a = Math.atan2(y - cy, x - cx), wob = 1 + 0.18 * Math.sin(a * 3 + ph) + 0.08 * Math.sin(a * 5 + ph * 2);
+        const q = Math.hypot((x - cx) / rx, (y - cy) / ry) / wob;
+        if (q <= 1) lv[I(x, y)] = Math.max(lv[I(x, y)], 1);
+        if (k === 0 && q <= 0.5) lv[I(x, y)] = 2;
+      }
+    }
+    // 木の列（生け垣）: 2〜3 本。横か縦にゆらぎ、2〜3 マスのすき間を 1〜2 か所
+    const hedges = 2 + Math.floor(rng() * 2);
+    for (let k = 0; k < hedges; k++) {
+      const horiz = rng() < 0.5, len = horiz ? w : h, cross = horiz ? h : w;
+      let c = 7 + Math.floor(rng() * (cross - 14)); const gaps = [];
+      const ng = 1 + Math.floor(rng() * 2);
+      for (let g = 0; g < ng; g++) gaps.push([5 + Math.floor(rng() * (len - 10)), 2 + Math.floor(rng() * 2)]);
+      for (let a = 2; a < len - 2; a++) {
+        if (rng() < 0.12) c += rng() < 0.5 ? -1 : 1;
+        c = Math.max(5, Math.min(cross - 6, c));
+        if (gaps.some(([g0, gw]) => a >= g0 && a < g0 + gw)) continue;
+        const x = horiz ? a : c, y = horiz ? c : a;
+        if (nearS(x, y, 4) || lv[I(x, y)]) continue;   // 生け垣は丘のふもとで止める（丘を細切れにしない）
+        tiles[I(x, y)] = T.WALL;
+      }
+    }
+    // 小川: 端から端へ（幅 1、ところどころ 2）。丘の上は通らない。浅瀬（渡れる所）を 2 か所
+    {
+      const horiz = rng() < 0.5, len = horiz ? w : h, cross = horiz ? h : w;
+      let c = 6 + Math.floor(rng() * (cross - 12));
+      const fords = [4 + Math.floor(rng() * (len / 2 - 6)), Math.floor(len / 2) + Math.floor(rng() * (len / 2 - 6))];
+      for (let a = 1; a < len - 1; a++) {
+        if (rng() < 0.3) c += rng() < 0.5 ? -1 : 1;
+        c = Math.max(4, Math.min(cross - 5, c));
+        if (fords.some(f => Math.abs(a - f) <= 1)) continue;
+        for (const o of (rng() < 0.3 ? [0, 1] : [0])) {
+          const x = horiz ? a : c + o, y = horiz ? c + o : a, i = I(x, y);
+          if (tiles[i] === T.WALL || lv[i] || nearS(x, y, 5)) continue;
+          tiles[i] = T.WATER;
+        }
+      }
+    }
+    // 木立（小さい森）と草むら
+    const blob = (type, count, size, onHill) => {
+      for (let n = 0; n < count; n++) for (let t = 0; t < 30; t++) {
+        const cx = 3 + Math.floor(rng() * (w - 6)), cy = 3 + Math.floor(rng() * (h - 6));
+        if (tiles[I(cx, cy)] !== T.FLOOR || nearS(cx, cy, 6) || (!onHill && lv[I(cx, cy)])) continue;
+        const r = size * (0.6 + rng() * 0.6);
+        for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) {
+          if (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) continue;
+          if (tiles[I(x, y)] === T.FLOOR && Math.hypot(x - cx, y - cy) <= r && !nearS(x, y, 3) && lv[I(x, y)] === lv[I(cx, cy)]) tiles[I(x, y)] = type;
+        }
+        break;
+      }
+    };
+    blob(T.WALL, 3 + Math.floor(rng() * 2), 1.6, true);
+    blob(T.BUSH, 6, 1.8, true);
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = I(start.x + dx, start.y + dy); tiles[i] = T.FLOOR; lv[i] = 0; }
+    finishLevels(map, rng, start, { per: 2 });
+    // 出口: いちばん遠い所。遠い丘の上があればそこ（入口から見える目印になる）
+    const dist = bfs(map, start.x, start.y);
+    let far = 0, farP = 0;
+    for (let i = 0; i < N; i++) if (dist[i] > far) { far = dist[i]; farP = i; }
+    let hillP = -1, hd = 0;
+    for (let i = 0; i < N; i++) if (lv[i] && !ramp[i] && dist[i] >= far * 0.7 && dist[i] > hd && tiles[i] === T.FLOOR) { hd = dist[i]; hillP = i; }
+    const ex = hillP >= 0 ? hillP : farP;
+    map.start = start;
+    map.exit = { x: ex % w, y: (ex / w) | 0 };
+    map.dist = dist;
+    map.far = far;
+    map.rng = rng;
+    return map;
+  }
+  // ---------- 第80版: 手で設計したボスの階（10 階ごと）。入口からボスのいる高い所（目印）が見え、回り道して近づく ----------
+  /** 形を描く道具: 丸・四角・線・坂。坂は「低いマスから 1 段上のマスへ」の向きで、(px, py) にいちばん近い置ける所に置く */
+  function bossKit(w, h, rng) {
+    const N = w * h, tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N);
+    const I = (x, y) => y * w + x, inb = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
+    const k = {
+      w, h, tiles, lv, ramp, I, inb,
+      border(t) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = Math.min(x, y, w - 1 - x, h - 1 - y); if (e < t || (e === t && rng() < 0.35)) tiles[I(x, y)] = T.WALL; } },
+      ell(cx, cy, rx, ry, f) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) f(I(x, y), x, y); },
+      rect(x0, y0, x1, y1, f) { for (let y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) f(I(x, y), x, y); },
+      line(pts, f) { for (let n = 0; n + 1 < pts.length; n++) { const [ax, ay] = pts[n], [bx, by] = pts[n + 1], st = Math.max(Math.abs(bx - ax), Math.abs(by - ay)); for (let t = 0; t <= st; t++) { const x = Math.round(ax + (bx - ax) * t / st), y = Math.round(ay + (by - ay) * t / st); if (inb(x, y)) f(I(x, y), x, y); } } },
+      setLv(v) { return (i) => { lv[i] = v; }; },
+      tile(t) { return (i) => { tiles[i] = t; }; },
+      rampAt(px, py, from) {
+        let best = -1, bd = 1e9, bdir = null;
+        for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+          const i = I(x, y); if (lv[i] !== from || ramp[i] || tiles[i] !== T.FLOOR) continue;
+          for (const d of D4) {
+            const hx = x + d[0], hy = y + d[1], bx = x - d[0], by = y - d[1];
+            if (!inb(hx, hy) || !inb(bx, by)) continue;
+            const hi = I(hx, hy), bk = I(bx, by);
+            if (lv[hi] !== from + 1 || tiles[hi] !== T.FLOOR || ramp[hi] || lv[bk] !== from || !passable(tiles[bk]) || ramp[bk]) continue;
+            if ([-1, 1].some(sg => { const lx = x + d[1] * sg, ly = y + d[0] * sg; return inb(lx, ly) && lv[I(lx, ly)] < from; })) continue;
+            const dd = Math.hypot(x - px, y - py); if (dd < bd) { bd = dd; best = i; bdir = d; }
+          }
+        }
+        if (best >= 0) ramp[best] = dirIndex(bdir[0], bdir[1]);
+        return best;
+      },
+      // 低い所の木立と草むら（決まった場所のまわりに少しゆらす）
+      grove(cx, cy, r, t) { k.ell(cx, cy, r + rng() * 0.6, r * (0.8 + rng() * 0.4), (i) => { if (tiles[i] === T.FLOOR && !ramp[i]) tiles[i] = t; }); },
+    };
+    return k;
+  }
+  /** 区域ごとのボスの階。BOSS_PLAN で使う案を決める */
+  const BOSS_LAYOUTS = {
+    // 緑の王国「三つの段丘」: 手前から奥へ 3 段。段ごとに坂が右・左と入れかわり、つづら折りで上る
+    terraces(k) {
+      const { w, h } = k;
+      k.border(2);
+      for (let x = 0; x < w; x++) { const e1 = 18 + Math.round(Math.sin(x * 0.45) * 0.8), e2 = 11 + Math.round(Math.sin(x * 0.37 + 1) * 0.8); k.rect(x, 0, x, e1, k.setLv(1)); k.rect(x, 0, x, e2, k.setLv(2)); }
+      k.rampAt(w - 6, 19, 0);    // 1 段目へは右の端
+      k.rampAt(5, 12, 1);        // 2 段目へは左の端
+      k.ell(15, 23, 3.2, 1.6, (i) => { if (!k.lv[i]) k.tiles[i] = T.WATER; });   // 手前の池
+      k.grove(24, 22, 1.4, T.WALL); k.grove(8, 23, 1.2, T.BUSH); k.grove(14, 15, 1.4, T.BUSH); k.grove(22, 15, 1.2, T.WALL);
+      k.grove(10, 7, 1.2, T.WALL); k.grove(27, 7, 1.3, T.WALL); k.grove(19, 9, 1.0, T.BUSH);
+      return { start: { x: 4, y: h - 4 }, boss: { x: 18, y: 6 } };
+    },
+  };
+  const BOSS_PLAN = { 0: 'terraces' };   // 第80版: 3 案（丘の上の古木・三つの段丘・森の円形広場）から選んだもの
+  function makeBossFloor(fi, seed, zone, plan) {
+    const rng = mulberry(seed * 7919 + fi * 104729 + 23);
+    const w = 36, h = 30;
+    const k = bossKit(w, h, rng);
+    const r = BOSS_LAYOUTS[plan || BOSS_PLAN[zone]](k);
+    const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, zone, shape: 'elde', boss: plan || BOSS_PLAN[zone] };
+    const { start } = r;
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = k.I(start.x + dx, start.y + dy); k.tiles[i] = T.FLOOR; k.ramp[i] = 0; }
+    finishLevels(map, rng, start, { per: 0, keep: true });   // 手で置いた坂のまま。行けない所だけ直す
+    const dist = bfs(map, start.x, start.y);
+    let far = 0; for (let i = 0; i < w * h; i++) if (dist[i] > far) far = dist[i];
+    map.start = start; map.exit = { x: r.boss.x, y: r.boss.y }; map.dist = dist; map.far = far; map.rng = rng;
+    return map;
+  }
+  const SHAPES = { 0: makeEldeMap };
+
   /** その階のマップを作る（seed が同じなら同じマップ） */
   function makeMap(fi, seed) {
+    const zone0 = Math.floor(fi / D.FLOORS_PER_ZONE);
+    if (SHAPES[zone0]) return SHAPES[zone0](fi, seed);   // 第80版: 形を作り直した区域
     const rng = mulberry(seed * 7919 + fi * 104729 + 17);
     const zone = Math.floor(fi / D.FLOORS_PER_ZONE);
     const w = 34 + Math.min(10, zone), h = 30 + Math.min(10, zone);
@@ -548,6 +836,7 @@
         const np = ny * w + nx;
         if (!ok(np) && np !== goal) continue;
         if (dx && dy && (!ok(y * w + nx) || !ok(ny * w + x))) continue;   // 角を斜めに抜けない
+        if (map.lv && (dx && dy ? !diagOK(map, p, y * w + nx, ny * w + x, np) : !stepOK(map, p, np))) continue;   // 第80版: 段差
         const cost = g[p] + (dx && dy ? 1.41 : 1);
         if (cost < g[np]) { g[np] = cost; came[np] = p; f[np] = cost + H(np); if (!inOpen[np]) { open.push(np); inOpen[np] = 1; } }
       }
@@ -583,6 +872,7 @@
         const np = ny * w + nx;
         if (closed[np] || (!ok(np) && np !== goal)) continue;
         if (dx && dy && (!ok(y * w + nx) || !ok(ny * w + x))) continue;
+        if (map.lv && (dx && dy ? !diagOK(map, p, y * w + nx, ny * w + x, np) : !stepOK(map, p, np))) continue;   // 第80版: 段差
         const cost = g[p] + (dx && dy ? 1.41 : 1);
         if (cost < g[np]) { g[np] = cost; came[np] = p; push(np, cost + H(np)); }
       }
@@ -947,7 +1237,7 @@
       const lo = this.fort ? FORT_R + 8 : 10, hi = lo + 5;          // 第50版: 砦のときは城壁の外から
       if (d[p] >= lo && d[p] <= hi && !this.heroes.some(hh => hh.alive && Math.abs(hh.x - x) + Math.abs(hh.y - y) < 6) && !(this.fort && this.inFort({ x, y }, FORT_R + 1))) cand.push({ x, y });
       if (d[p] >= hi) continue;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, np = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || d[np] >= 0 || !passable(tiles[np])) continue; d[np] = d[p] + 1; q.push(np); }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = x + dx, ny = y + dy, np = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || d[np] >= 0 || !passable(tiles[np]) || !stepOK(this.map, p, np)) continue; d[np] = d[p] + 1; q.push(np); }
     }
     return cand.length ? cand[Math.floor(this.rng() * cand.length)] : this.freeNear(o.x + 6, o.y);
   };
@@ -1099,7 +1389,7 @@
       if (t.side === 'hero') {
         const dx = t.x - a.x, dy = t.y - a.y, L = Math.hypot(dx, dy) || 1, sgn = this.rng() < 0.5 ? 1 : -1;
         const nx = t.x - dy / L * 0.55 * sgn, ny = t.y + dx / L * 0.55 * sgn;
-        if (passable(this.tileAt(nx, ny))) { t.x = nx; t.y = ny; }
+        if (passable(this.tileAt(nx, ny)) && canMove(this.map, t.x, t.y, nx, ny)) { t.x = nx; t.y = ny; }
         this.emit({ type: 'dodge', id: t.id });
       }
       return { from: a.id, to: t.id, amount: 0, miss: true, dead: false };
@@ -1109,7 +1399,7 @@
     const fearMul = D.STATUS.fear.mult;
     let atkMul = (a.side === 'hero' ? STANCE[T0.stance].atk : 1) * (a.atkUpT > 0 ? 1.25 : 1) * (a.fear > 0 ? fearMul : 1);
     const defMul = (t.side === 'hero' ? STANCE[T0.stance].def : 1) * (t.guardT > 0 ? 2 : 1) * (t.defUpT > 0 ? 1.35 : 1) * (t.fear > 0 ? fearMul : 1);
-    if (this.tileAt(a.x, a.y) === T.HIGH && this.tileAt(t.x, t.y) !== T.HIGH) atkMul *= 1.2;      // 高台から
+    if (elev(this.map, a.x, a.y) > elev(this.map, t.x, t.y)) atkMul *= 1.2;      // 高台から（第80版: 段の高さも）
     let dmg = a.atk * atkMul * mult * 50 / (50 + t.def * defMul) * (0.9 + 0.2 * this.rng());
     if (this.tileAt(t.x, t.y) === T.BUSH) dmg *= 0.75;                                              // 草むらに隠れている
     if (this.abyss && a.side === 'hero' && t.side === 'enemy') dmg *= Math.min(1, D.ABYSS.ward * (a.abyssPow || 1));   // 第16版: 滅びの領域の敵は、ふつうの力では傷つきにくい
@@ -1780,6 +2070,16 @@
         || (this.fort.castle && !this.fort.town && u.side !== 'enemy' && !this.fort.breached && this.inCastleHold({ x: ox, y: oy }) && !this.inCastleHold(u))
         || (u.side === 'enemy' && this.fenceGrid && this.fenceGrid[ni] && this.fenceGrid[ni] !== this.fenceGrid[oi])) { u.x = ox; u.y = oy; u.path = null; return false; }   // 第62版: 町の門は英雄なら通れる（打って出る）。魔物は柵を越えられない
     }
+    if (this.map.lv && !canMove(this.map, ox, oy, u.x, u.y)) {   // 第80版: 段差は坂・階段からだけ。角で引っかかったら、横すべりか、いまのマスの真ん中へ寄る
+      const mx = u.x - ox, my = u.y - oy;
+      if (canMove(this.map, ox, oy, ox + mx, oy)) { u.x = ox + mx; u.y = oy; }
+      else if (canMove(this.map, ox, oy, ox, oy + my)) { u.x = ox; u.y = oy + my; }
+      else {
+        const cx = Math.round(ox) - ox, cy = Math.round(oy) - oy, cd = Math.hypot(cx, cy), st = Math.hypot(mx, my);
+        if (cd > 0.01) { const k = Math.min(1, st / cd); u.x = ox + cx * k; u.y = oy + cy * k; } else { u.x = ox; u.y = oy; }
+        u.path = null; u.pathT = 0;
+      }
+    }
     if (Math.abs(dx) > 0.05) u.face = dx < 0 ? -1 : 1;
     if (dd > 0.01) { u.dirX = dx / dd; u.dirY = dy / dd; }
     u.moving = true;
@@ -1941,7 +2241,7 @@
   P.engage = function (u, target, dt) {
     u.target = target;
     const d = this.dist(u, target);
-    const range = u.range + (this.tileAt(u.x, u.y) === T.HIGH && u.range > 2 ? 1 : 0);
+    const range = u.range + ((this.tileAt(u.x, u.y) === T.HIGH || elev(this.map, u.x, u.y) > elev(this.map, target.x, target.y)) && u.range > 2 ? 1 : 0);   // 第80版: 段の上からも
     // 第40版: 突撃（近接の英雄が、少し離れた敵へ駆け寄る。最初の一撃が強い）
     if (u.range <= 1.6 && !u.charging && (u.chargeCd || 0) <= 0 && d > 2.6 && d < 5.5 && (u.cls === 'swordsman' || u.cls === 'warrior') && lineOfSight(this.map, u.x, u.y, target.x, target.y)) {
       u.charging = true; u.chargeCd = 7;
@@ -2034,7 +2334,27 @@
     const k = Math.max(0, others.indexOf(u));
     const back = 1.3 + Math.floor(k / 2) * 1.1, side = (k % 2 ? 0.9 : -0.9);
     const x = leader.x - leader.dirX * back - leader.dirY * side, y = leader.y - leader.dirY * back + leader.dirX * side;
+    if (this.map.lv) return this.nearSlot(leader, x, y);   // 第80版: 段差・小川・生け垣の向こうに立ち位置を決めない
     return this.freeNear(Math.round(Math.max(1, Math.min(this.map.w - 2, x))), Math.round(Math.max(1, Math.min(this.map.h - 2, y))));
+  };
+  /** 先頭から 4 歩以内で歩いて行けるマスのうち、(x, y) にいちばん近い所 */
+  P.nearSlot = function (leader, x, y) {
+    const map = this.map, { w, h } = map, lx = Math.round(leader.x), ly = Math.round(leader.y);
+    if (lx < 0 || ly < 0 || lx >= w || ly >= h) return { x: lx, y: ly };
+    const s0 = ly * w + lx, q = [s0], dist = new Map([[s0, 0]]);
+    let best = s0, bs = Infinity;
+    for (let k = 0; k < q.length; k++) {
+      const pp = q[k], px = pp % w, py = (pp / w) | 0, dd = dist.get(pp);
+      const sc = Math.hypot(px - x, py - y) + (pp === s0 ? 0.8 : 0);
+      if (sc < bs) { bs = sc; best = pp; }
+      if (dd >= 4) continue;
+      for (const [dx, dy] of D4) {
+        const nx = px + dx, ny = py + dy; if (nx < 1 || ny < 1 || nx >= w - 1 || ny >= h - 1) continue;
+        const np = ny * w + nx; if (dist.has(np) || !passable(map.tiles[np]) || !stepOK(map, pp, np)) continue;
+        dist.set(np, dd + 1); q.push(np);
+      }
+    }
+    return { x: best % w, y: (best / w) | 0 };
   };
   P.pursueMission = function (u, dt) {
     const m = this.mission;
@@ -2182,7 +2502,7 @@
         const nx = x + dx, ny = y + dy, np = ny * w + nx;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[np]) continue;
         seen[np] = 1;
-        if (passable(tiles[np]) || !this.explored[np]) { if (passable(tiles[np])) q.push(np); }
+        if (passable(tiles[np]) || !this.explored[np]) { if (passable(tiles[np]) && stepOK(this.map, p, np)) q.push(np); }
       }
     }
     return null;
@@ -2328,7 +2648,7 @@
       u.rushing = false;
       const dx = t.x - u.x, dy = t.y - u.y, L = Math.hypot(dx, dy) || 1;
       const nx = t.x + dx / L, ny = t.y + dy / L;
-      if (passable(this.tileAt(nx, ny))) { t.x = nx; t.y = ny; }
+      if (passable(this.tileAt(nx, ny)) && canMove(this.map, t.x, t.y, nx, ny)) { t.x = nx; t.y = ny; }
       t.atkT = Math.max(t.atkT, 0) + 0.7;
       u.chargeBonus = 1.4; u.atkT = 0;
       this.emit({ type: 'knock', id: t.id, from: u.id });
@@ -2431,7 +2751,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
