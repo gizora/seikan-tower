@@ -1923,7 +1923,9 @@
   }
   /** 2D 風のときは、カメラが遠く（300）にあるので、霧の距離をそれに合わせる */
   function fitFog() {
-    if (!world.ortho || !world.scene.fog) return;
+    const fog = world.scene.fog;
+    if (!world.ortho && fog && fog.base) { const x = Math.max(0, world.cam.dist * (world.cam.aspectK || 1) - 17); fog.near = fog.base.near + x; fog.far = fog.base.far + x; return; }
+    if (!world.ortho || !fog) return;
     const d = world.cam.dist;
     world.scene.fog.near = 300 + d * 0.2; world.scene.fog.far = 300 + d * 2.2;
   }

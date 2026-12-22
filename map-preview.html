@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>星喚の塔 — マップの見本（第81版）</title>
+<title>星喚の塔 — マップの見本（第82版）</title>
 <style>
   body { margin: 0; background: #14161c; color: #e8e6e0; font-family: system-ui, "Yu Gothic UI", sans-serif; }
   header { padding: 14px 18px; border-bottom: 1px solid #2a2e38; }
@@ -45,16 +45,18 @@
     { lv: ['#3e6a34', '#6f9a4a', '#a6c46a', '#cfe08a'], wall: '#1d2a1a', dot: '#2c4426', wallName: '木', prop: '#888', bush: 'rgba(20,50,20,0.55)' },
     { lv: ['#4a4656', '#77718a', '#aaa3c0', '#d0c8e0'], wall: '#17151c', dot: '#2c2934', wallName: '壁・がれき', prop: '#e0dcc8', propName: '墓石', bush: 'rgba(90,220,180,0.4)' },
     { lv: ['#3c5674', '#6a8cb0', '#a8c8e4', '#d8ecfa'], wall: '#0f1826', dot: '#22344c', wallName: '氷の壁', prop: '#f0faff', propName: '氷の柱', bush: 'rgba(20,50,90,0.45)' },
+    { lv: ['#6a4028', '#94603a', '#bf8a54', '#e6bc80'], wall: '#23130c', dot: '#3c2416', wallName: '岩', prop: '#f4ead0', propName: '骨', bush: 'rgba(90,90,20,0.5)', liq: '#4a7a8a' },
+    { lv: ['#463a5c', '#74629a', '#a592cc', '#d6c8f4'], wall: '#130e1a', dot: '#2a2138', wallName: '家・壁', prop: '#e8e0f4', propName: '柱', bush: 'rgba(60,200,170,0.35)' },
   ];
   let P = PAL[0];
   function legend() {
-    const it = [[P.lv[0], '低い所（0 段）'], [P.lv[1], '1 段上'], [P.lv[2], '2 段上'], ['#c9955a', '坂・階段（矢印が上る向き）'], [P.wall, P.wallName + '（通れない）'], ['#2a62a8', '水'], ['#fff', '入口'], ['#ff5a4a', '出口・ボス']];
+    const it = [[P.lv[0], '低い所（0 段）'], [P.lv[1], '1 段上'], [P.lv[2], '2 段上'], ...(P === PAL[3] || P === PAL[4] ? [[P.lv[3], '3 段上']] : []), ['#c9955a', '坂・階段（矢印が上る向き）'], [P.wall, P.wallName + '（通れない）'], ['#2a62a8', '水'], ['#fff', '入口'], ['#ff5a4a', '出口・ボス']];
     if (P.propName) it.push([P.prop, P.propName + '（通れない）']);
     if (P === PAL[2]) it.push(['#8ae6f4', '凍った湖（歩ける）']);
     document.getElementById('legend').innerHTML = it.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') + '<span>うすい四角 = 草むら</span>';
   }
   const floorSel = document.getElementById('floor');
-  for (let fi = 0; fi < 30; fi++) { const o = document.createElement('option'); o.value = fi; o.textContent = (fi + 1) + '階' + (fi === 6 || fi === 26 ? '（防衛の町）' : fi % 10 === 9 ? '（ボス）' : ''); floorSel.appendChild(o); }
+  for (let fi = 0; fi < 50; fi++) { const o = document.createElement('option'); o.value = fi; o.textContent = (fi + 1) + '階' + (fi === 6 || fi === 26 || fi === 46 ? '（防衛の町）' : fi % 10 === 9 ? '（ボス）' : ''); floorSel.appendChild(o); }
 
   function check(m) {
     const { w, h, tiles } = m, pass = (t) => t !== T.WALL && t !== T.WATER;
@@ -104,7 +106,7 @@
     for (let s = 1; s <= n; s++) list.appendChild(card(`${fi + 1}階 ・ 種 ${s}`, E.makeMap(fi, s)));
   }
   // 選んでいる階の区域のボスの階。候補が残っている区域は、候補を並べて見比べる
-  const PLANS = { 0: { terraces: '三つの段丘' }, 1: { avenue: '帝都の大階段' }, 2: { tower: '湖の氷の塔' } };
+  const PLANS = { 0: { terraces: '三つの段丘' }, 1: { avenue: '帝都の大階段' }, 2: { tower: '湖の氷の塔' }, 3: { mesa: '獣王の大岩' }, 4: { isle: '大運河の橋の島' } };
   function showBoss(z) {
     if (typeof z !== 'number') z = Math.floor(+floorSel.value / 10);
     list.innerHTML = ''; P = PAL[z]; legend();

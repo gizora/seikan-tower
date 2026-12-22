@@ -87,12 +87,12 @@
     },
     garm: {     // 獣の大陸ガルム（31〜40階）: 夕焼けの赤い谷。かがり火と琥珀
       atlas: {
-        floor: { type: 'stones', pal: ['#5a3a2a', '#62402e', '#6a4632', '#523426'], mortar: '#24160f', split: 0.25, crack: 0.3, speck: 0.004, fr: '#8a6a4a', patches: 3 },
-        floor2: { type: 'patchy', base: '#5a3c28', hi: '#7a6034', thr: 0.5, sp: '#b8a070', rate: 0.01 },
-        path: { type: 'patchy', base: '#6e5038', hi: '#80624a', thr: 0.55, sp: '#9a8060', rate: 0.01 },
+        floor: { type: 'patchy', base: '#5c3c29', hi: '#6b4831', thr: 0.55, sp: '#8a6444', rate: 0.012 },     // 第82版: 石畳をやめて、土と砂利の地面に
+        floor2: { type: 'patchy', base: '#4e3022', hi: '#60402c', thr: 0.5, sp: '#94704e', rate: 0.03 },
+        path: { type: 'patchy', base: '#94764e', hi: '#a88a5e', thr: 0.55, sp: '#c4a878', rate: 0.012 },
         top1: { type: 'grass', pal: ['#6a5430', '#745c36', '#7e663c'], blade: '#a08848', dark: '#4a3a20', flowers: [] },
         top2: { type: 'patchy', base: '#5a3424', hi: '#6e4230', thr: 0.5, sp: '#8a5a40', rate: 0.004 },
-        cliff: { type: 'cliff', pal: ['#6a3a24', '#7a4628', '#5e321e', '#84502e'], vein: '#a0643a', veinHi: '#d89a5a', veins: 2 },
+        cliff: { type: 'cliff', pal: ['#7a4228', '#a06240', '#5a2e1c', '#b07448'], vein: '#a0643a', veinHi: '#d89a5a', veins: 2 },
         wall: { type: 'bricks', top: '#7a5a44', bot: '#5a4030', edge: '#9a7a5a', mortar: '#24180e' },
         liquid: { type: 'liquid', base: '#3a2a1a', light: '#4a3a24', crack: '#7a6040', sparkle: '#c8b088', cracks: 2 },
         slab: { type: 'stones', pal: ['#7a5a40', '#826048', '#72523a'], mortar: '#2a1c12', split: 0.1, crack: 0.25, speck: 0.004 },
@@ -100,7 +100,7 @@
       liquidMat: { color: 0x6a5030, opacity: 0.4, shininess: 80 },
       glow: { shape: 'crystal', color: 0xffc070, emissive: 0xc06a20, rim: 0xffc070, pool: [255, 180, 90], n: 0.55 },
       lamp: { kind: 'brazier', color: 0xffc070, light: 0xff9040, power: 2.6 },
-      deco: [['bone', 0.35], ['stalag', 0.4], ['rock', 0.25]], decoRate: 0.38, decoColor: { stalag: 0x7a4a30 }, rock: 0x6a4834, tuft: 'tall', tuftRate: 0.16, bushTuft: 'tall',
+      deco: [['bone', 0.35], ['stalag', 0.4], ['rock', 0.25]], decoRate: 0.38, decoColor: { stalag: 0x7a4a30 }, rock: 0x6a4834, tuft: 'tall', tuftRate: 0.07, bushTuft: 'tall',
       wisps: null, rise: { color: 0xffc890, n: 40, size: 0.05 }, fall: null,
       boids: { kind: 'bird', color: 0x1a1210, n: 8 },
       mist: { color: '#c09070', opacity: 0.16 }, shafts: { color: 0xffb070, n: 4, opacity: 0.12 },
@@ -127,7 +127,7 @@
       wisps: { color: 0xc8a8ff, n: 14, size: 0.08 }, rise: { color: 0xb080ff, n: 40, size: 0.05 }, fall: null,
       boids: { kind: 'bat', color: 0x0a0810, n: 10 },
       mist: { color: '#6a4a9a', opacity: 0.24 }, shafts: { color: 0xc8b0ff, n: 3, opacity: 0.09 },
-      light: { bg: 0x0e0a18, near: 17, far: 46, sun: 0xa898ff, sunI: 0.55, sunDir: [0.5, 0.66, -0.4], hemi: 0x5a4a8a, hemiG: 0x100c14, hemiI: 0.48, hero: 0xe8dcff, heroI: 1.5 },
+      light: { bg: 0x0e0a18, near: 17, far: 46, sun: 0xa898ff, sunI: 0.85, sunDir: [0.5, 0.66, -0.4], hemi: 0x6a5c9a, hemiG: 0x181420, hemiI: 0.85, hero: 0xe8dcff, heroI: 1.5 },
       grade: { saturation: 1.06, contrast: 1.1, tint: [1.0, 0.97, 1.06], lift: [0.018, 0.01, 0.03], vignette: 0.55, filmic: 0.5, shadowTint: [0.96, 0.92, 1.1], highTint: [1.04, 1.0, 1.04] },
       selfLit: 0.3, rimColor: 0xc8a8ff,
     },
@@ -570,10 +570,13 @@
     const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < Hh;
     const lvAt = (x, y) => (map.lv && inMap(x, y) ? map.lv[y * W + x] : 0);
     const wallBase = (tx, ty) => { if (!map.lv) return 0; let b = lvAt(tx, ty); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (tileAt(tx + dx, ty + dy) !== T.WALL) b = Math.max(b, lvAt(tx + dx, ty + dy)); return b * LVH; };
-    const dim = map.shape === 'necro' || map.shape === 'frost';   // 第81版: 夜の区域は、段の境目・水ぎわ・坂が見えるように
+    const dim = !!map.shape && map.shape !== 'elde', dusk = map.shape === 'garm';   // 第82版: 谷（夕暮れ）と運河の廃都も。谷は明るいので、線と段の明るさは控えめ
+    const DEEP = { necro: 0x06120f, frost: 0x030a16, garm: 0x2c5a52, nox: 0x14546e }, DEEP_GLOW = { garm: 0x0e2826, nox: 0x063048 };   // 第82版: 谷は緑に濁った川、廃都は青い運河（床と色を分ける）
+    //   // 第81版: 夜の区域は、段の境目・水ぎわ・坂が見えるように
     const isProp = (x, y) => !!(map.prop && inMap(x, y) && map.prop[y * W + x]);   // 第81版: 低い置き物（墓石・氷の柱）
+    const isFord = (x, y) => !!(map.ford && inMap(x, y) && map.ford[y * W + x]), isHouse = (x, y) => !!(map.house && inMap(x, y) && map.house[y * W + x]);   // 第82版: 浅瀬・家
     const isIce = (x, y) => !!(map.ice && inMap(x, y) && map.ice[y * W + x]);
-    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return 0.03 + lvAt(tx, ty) * LVH; if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
+    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return 0.03 + lvAt(tx, ty) * LVH; if (isHouse(tx, ty)) return 1.15 + lvAt(tx, ty) * LVH; if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
     // 坂のマスの四すみの高さ [x0z0, x1z0, x0z1, x1z1]（上る向きの側が 1 段上）
     const cornerH = (tx, ty) => {
       if (!map.ramp || !inMap(tx, ty)) return null;
@@ -587,8 +590,9 @@
     const topCell = (tx, ty, t) => {
       if (stairOf(tx, ty)) return CELL.slab;
       if (isProp(tx, ty)) return CELL.floor2;
-      if (dim && !map.brick && isRamp(tx, ty)) return CELL.top1;   // 氷の国の坂は雪の面
+      if (map.shape === 'frost' && isRamp(tx, ty)) return CELL.top1;   // 氷の国の坂は雪の面
       if (isIce(tx, ty)) return CELL.liquid;
+      if (isFord(tx, ty)) return CELL.path;
       if (t === T.WALL && map.brick && depthAt(tx, ty) <= 1 && inMap(tx, ty)) return CELL.slab;
       if (t === T.WALL) return depthAt(tx, ty) <= 1 ? (h2(tx, ty, 1) < 0.55 ? CELL.top2 : CELL.top1) : CELL.top1;
       if (t === T.WATER) return CELL.liquid;
@@ -602,7 +606,8 @@
       if (t === T.HIGH) return CELL.wall;
       return CELL.cliff;
     };
-    const lvShade = dim ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 0.2 : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? 1.9 : 1 + 0.35 * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: 2.6 } : null;
+    const nox = map.shape === 'nox';
+    const lvShade = dim ? (tx, ty) => (nox ? 1.35 : 1) * (tileAt(tx, ty) === T.WATER ? (dusk || nox ? 0.7 : 0.2) : isFord(tx, ty) ? 1.8 : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: dusk ? 1.7 : 2.6 } : null;
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
@@ -637,11 +642,20 @@
         lights.push({ tx: x, ty: y, x: lx, y: hy + LAMP_Y[th.lamp.kind] * 0.8, z: lz, tile: j, power: th.lamp.power, kind: 'lamp', gate: true });
       }
     }
+    for (const [x0, y0, x1, y1] of map.houses || []) { const a = toWorld(x0, y0, map), b = toWorld(x1, y1, map), sx = x1 - x0 + 1.24, sz = y1 - y0 + 1.24; put('roof', (x0 + x1) >> 1, (y0 + y1) >> 1, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, y: heightOf(x0, y0), sx, sz, sy: 0.5 + Math.min(sx, sz) * 0.16 }); }
     const lampCount = () => lights.filter(l => l.kind === 'lamp' && !l.gate).length;
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), p = toWorld(tx, ty, map);
       const jx = (r() - 0.5) * 0.45, jz = (r() - 0.5) * 0.45;
       if (isProp(tx, ty)) { const kind = th.deco[0][0]; put(kind, tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: 0.95 + r() * 0.3, ry: kind === 'grave' ? Math.PI / 4 + (r() - 0.5) * 0.3 : r() * 6.3 }); continue; }
+      if (isHouse(tx, ty)) {   // 第82版: 家の壁に窓（ところどころ灯りがつく）と戸口
+        for (const [dx, dy] of SIDE) {
+          if (!passable(tileAt(tx + dx, ty + dy))) continue;
+          const k = r(), kind = k < 0.2 ? 'door' : k < 0.42 ? 'windowLit' : k < 0.8 ? 'window' : null; if (!kind) continue;
+          put(kind, tx, ty, { x: p.x + dx * 0.51, z: p.z + dy * 0.51, y: lvAt(tx, ty) * LVH + (kind === 'door' ? 0.36 : 0.66), ry: Math.atan2(dx, dy) });
+        }
+        continue;
+      }
       if (t === T.WALL) {
         const wy = heightOf(tx, ty), dep = depthAt(tx, ty);
         const open = SIDE.filter(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));
@@ -749,7 +763,13 @@
         const pm = instanced(poolGeo, lampPoolMat, pools); pm.renderOrder = 1; register(pm, pools, ck);
       } else if (kind === 'deep') {   // 第81版: 通れない深い水。ほぼ黒く、灯りだけを映す
         const lg = new THREE.PlaneGeometry(1, 1); lg.rotateX(-Math.PI / 2);
-        const lm = instanced(lg, new THREE.MeshPhongMaterial({ color: map.brick ? 0x06120f : 0x030a16, transparent: true, opacity: 0.82, shininess: 160, specular: 0x9fc8d8, depthWrite: false }), list); register(lm, list, ck);
+        const lm = instanced(lg, new THREE.MeshPhongMaterial({ color: DEEP[map.shape] || 0x030a16, emissive: DEEP_GLOW[map.shape] || 0x000000, transparent: true, opacity: DEEP_GLOW[map.shape] ? 0.72 : 0.82, shininess: 160, specular: 0x9fc8d8, depthWrite: false }), list); register(lm, list, ck);
+      } else if (kind === 'roof') {   // 第82版: 廃都の家の屋根・窓・戸口
+        const rg = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4); rg.rotateY(Math.PI / 4); rg.translate(0, 0.5, 0);
+        const rm = instanced(rg, new THREE.MeshLambertMaterial({ color: 0x2a2640, emissive: 0x0a0814, flatShading: true }), list, (o, it) => o.scale.set(it.sx, it.sy, it.sz)); rm.castShadow = true; rm.receiveShadow = true; register(rm, list, ck);
+      } else if (kind === 'window' || kind === 'windowLit' || kind === 'door') {
+        const wg = kind === 'door' ? new THREE.PlaneGeometry(0.42, 0.72) : new THREE.PlaneGeometry(0.26, 0.36);
+        register(instanced(wg, new THREE.MeshBasicMaterial({ color: kind === 'windowLit' ? 0xffc070 : kind === 'door' ? 0x0c0814 : 0x181028 }), list), list, ck);
       } else if (kind === 'liquid') {
         const lg = new THREE.PlaneGeometry(1, 1); lg.rotateX(-Math.PI / 2);
         const lm = instanced(lg, liquidMat, list); lm.receiveShadow = true; register(lm, list, ck);
@@ -953,6 +973,7 @@
     const fog = new THREE.Color(Lt.bg);
     world.scene.background = fog;
     world.scene.fog = new THREE.Fog(fog, Lt.near, Lt.far);
+    world.scene.fog.base = { near: Lt.near, far: Lt.far };   // 第82版: 引いたぶんだけ、かすみも遠くへ（field.js の fitFog）
     world.sun.color.set(Lt.sun); world.sun.intensity = Lt.sunI;
     world.hemi.color.set(Lt.hemi); world.hemi.groundColor.set(Lt.hemiG); world.hemi.intensity = Lt.hemiI;
     return { terrainMesh, terrainCols, tileIndex, ambient, theme: th };
