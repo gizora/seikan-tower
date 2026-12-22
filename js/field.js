@@ -140,7 +140,7 @@
   }
 
   /** スタートから出口・巣・手掛かりへの道（タイルの並び） */
-  function trailPaths(map) {
+  function trailPaths(map) {   // 第81版: 段差のある階では、道も坂と階段を通る
     const { w, h, tiles } = map;
     const from = map.start;
     const prev = new Int32Array(w * h).fill(-1);
@@ -153,7 +153,7 @@
         const nx = x + dx, ny = y + dy, np = ny * w + nx;
         if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[np]) continue;
         const t = tiles[np];
-        if (t === T.WALL || t === T.WATER) continue;
+        if (t === T.WALL || t === T.WATER || (map.lv && !E.stepOK(map, p, np))) continue;
         seen[np] = 1; prev[np] = p; q.push(np);
       }
     }
@@ -2030,7 +2030,7 @@
       for (let y = oy; y < oy + VH; y++) for (let x = ox; x < ox + VW; x++) {
         const i = y * W + x;
         if (!ex.explored[i]) continue;
-        g.fillStyle = col[map.tiles[i]] || '#555';
+        g.fillStyle = map.ice && map.ice[i] && st ? st.liquid.light : map.prop && map.prop[i] && st ? pc(st.wall.pal ? st.wall : { base: st.wall.top }) : col[map.tiles[i]] || '#555';
         g.fillRect((x - ox) * K, (y - oy) * K, K, K);
       }
       const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round((x - ox) * K + K / 2 - s / 2), Math.round((y - oy) * K + K / 2 - s / 2), s, s); };

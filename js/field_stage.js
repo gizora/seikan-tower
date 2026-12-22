@@ -64,8 +64,8 @@
     },
     frost: {    // 氷の国（21〜30階）: 夜の氷の洞窟（第45版）
       atlas: {
-        floor: { type: 'stones', pal: ['#262d3b', '#2a3241', '#2e3747', '#232a37'], mortar: '#11151e', split: 0.3, crack: 0.22, speck: 0.003, fr: '#8fb6da' },
-        floor2: { type: 'stones', pal: ['#2a3343', '#2e3849', '#333d4f'], mortar: '#131923', split: 0.4, crack: 0.3, speck: 0.01, fr: '#8fb6da', patches: 9 },
+        floor: { type: 'patchy', base: '#2b3850', hi: '#465a78', thr: 0.52, sp: '#cfe0f4', rate: 0.004 },     // 第81版: 石畳をやめて、雪と氷の床に
+        floor2: { type: 'patchy', base: '#34455f', hi: '#6d86a6', thr: 0.42, sp: '#e6f2ff', rate: 0.012 },
         path: { type: 'stones', pal: ['#343e52', '#394459', '#3e4a60'], mortar: '#181e2b', split: 0.15, crack: 0.12, speck: 0.004, fr: '#8fb6da' },
         top1: { type: 'patchy', base: '#3a4660', hi: '#64758f', thr: 0.36, sp: '#cfe0f4', rate: 0.006 },
         top2: { type: 'patchy', base: '#20283a', hi: '#566580', thr: 0.58, sp: '#cfe0f4', rate: 0.006 },
@@ -570,7 +570,10 @@
     const inMap = (x, y) => x >= 0 && y >= 0 && x < W && y < Hh;
     const lvAt = (x, y) => (map.lv && inMap(x, y) ? map.lv[y * W + x] : 0);
     const wallBase = (tx, ty) => { if (!map.lv) return 0; let b = lvAt(tx, ty); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (tileAt(tx + dx, ty + dy) !== T.WALL) b = Math.max(b, lvAt(tx + dx, ty + dy)); return b * LVH; };
-    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return -0.18 + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
+    const dim = map.shape === 'necro' || map.shape === 'frost';   // 第81版: 夜の区域は、段の境目・水ぎわ・坂が見えるように
+    const isProp = (x, y) => !!(map.prop && inMap(x, y) && map.prop[y * W + x]);   // 第81版: 低い置き物（墓石・氷の柱）
+    const isIce = (x, y) => !!(map.ice && inMap(x, y) && map.ice[y * W + x]);
+    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return 0.03 + lvAt(tx, ty) * LVH; if (t === T.WALL) return H_WALL[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
     // 坂のマスの四すみの高さ [x0z0, x1z0, x0z1, x1z1]（上る向きの側が 1 段上）
     const cornerH = (tx, ty) => {
       if (!map.ramp || !inMap(tx, ty)) return null;
@@ -578,9 +581,15 @@
       const lo = heightOf(tx, ty), hi = lo + LVH;
       return [[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([cx, cz]) => (cx * d[0] + cz * d[1] > 0 ? hi : lo));
     };
+    const stairOf = (tx, ty) => (map.ramp && inMap(tx, ty) && map.ramp[ty * W + tx] > 4 ? E.rampDir(map.ramp[ty * W + tx]) : null);   // 第81版: 石の階段
     const isRamp = (tx, ty) => !!(map.ramp && inMap(tx, ty) && map.ramp[ty * W + tx]);
     const nearWall = (tx, ty) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL);
     const topCell = (tx, ty, t) => {
+      if (stairOf(tx, ty)) return CELL.slab;
+      if (isProp(tx, ty)) return CELL.floor2;
+      if (dim && !map.brick && isRamp(tx, ty)) return CELL.top1;   // 氷の国の坂は雪の面
+      if (isIce(tx, ty)) return CELL.liquid;
+      if (t === T.WALL && map.brick && depthAt(tx, ty) <= 1 && inMap(tx, ty)) return CELL.slab;
       if (t === T.WALL) return depthAt(tx, ty) <= 1 ? (h2(tx, ty, 1) < 0.55 ? CELL.top2 : CELL.top1) : CELL.top1;
       if (t === T.WATER) return CELL.liquid;
       if (t === T.HIGH) return CELL.slab;
@@ -588,14 +597,16 @@
       return nearWall(tx, ty) && h2(tx, ty, 2) < 0.5 ? CELL.floor2 : h2(tx, ty, 3) < 0.15 ? CELL.floor2 : CELL.floor;
     };
     const sideCell = (tx, ty, t) => {
+      if (map.brick && (t !== T.WALL || depthAt(tx, ty) <= 1)) return CELL.wall;
       if (t === T.WALL) return depthAt(tx, ty) >= 2 ? CELL.cliff : (h2(tx, ty, 4) < 0.45 ? CELL.wall : CELL.cliff);
       if (t === T.HIGH) return CELL.wall;
       return CELL.cliff;
     };
+    const lvShade = dim ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 0.2 : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? 1.9 : 1 + 0.35 * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: 2.6 } : null;
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
-    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, material: terrainMat });
+    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, stairOf, stepH: LVH, lvShade, edgeTrim, material: terrainMat });
     const terrainMesh = blocks.mesh, terrainCols = blocks.cols;
     world.scene.add(terrainMesh);
 
@@ -613,10 +624,24 @@
     const pickDeco = () => { let k = r(), s = 0; for (const [name, w] of th.deco) { s += w; if (k < s) return name; } return th.deco[th.deco.length - 1][0]; };
     const glowN = th.glow.n;
     const LMAX = big ? 40 : 12, LGAP = big ? 7 : 5.5;
-    const lampCount = () => lights.filter(l => l.kind === 'lamp').length;
+    // 第81版: 坂と階段の上り口の両わきに、灯りを 1 対（夜の区域の「上れる所」の印）
+    const gateLamp = new Set();
+    if (dim) for (let i = 0; i < W * Hh; i++) {
+      const d = E.rampDir(map.ramp[i]); if (!d) continue;
+      for (const s of [-1, 1]) {
+        const x = i % W + d[1] * s, y = ((i / W) | 0) + d[0] * s, j = y * W + x;
+        if (!inMap(x, y) || map.tiles[j] !== T.FLOOR || map.ramp[j] || isIce(x, y) || map.lv[j] !== map.lv[i] || gateLamp.has(j)) continue;
+        gateLamp.add(j);
+        const p = toWorld(x, y, map), hy = heightOf(x, y), lx = p.x + d[0] * 0.2 + d[1] * s * 0.1, lz = p.z + d[1] * 0.2 + d[0] * s * 0.1;
+        put('lamp', x, y, { x: lx, z: lz, y: hy, s: 0.8, ry: 0 });
+        lights.push({ tx: x, ty: y, x: lx, y: hy + LAMP_Y[th.lamp.kind] * 0.8, z: lz, tile: j, power: th.lamp.power, kind: 'lamp', gate: true });
+      }
+    }
+    const lampCount = () => lights.filter(l => l.kind === 'lamp' && !l.gate).length;
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), p = toWorld(tx, ty, map);
       const jx = (r() - 0.5) * 0.45, jz = (r() - 0.5) * 0.45;
+      if (isProp(tx, ty)) { const kind = th.deco[0][0]; put(kind, tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: 0.95 + r() * 0.3, ry: kind === 'grave' ? Math.PI / 4 + (r() - 0.5) * 0.3 : r() * 6.3 }); continue; }
       if (t === T.WALL) {
         const wy = heightOf(tx, ty), dep = depthAt(tx, ty);
         const open = SIDE.filter(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));
@@ -630,7 +655,8 @@
         } else if (k < (big ? 0.04 : 0.08) * (th.deco[0][0] === 'tree' || th.deco[0][0] === 'pine' ? 3 : 1)) { const d = pickDeco(); put(d, tx, ty, { x: p.x + jx, z: p.z + jz, y: wy, s: 1.2 + r() * 0.8, ry: r() * 6.3 }); }
         continue;
       }
-      if (t === T.WATER) { put('liquid', tx, ty, { x: p.x, z: p.z, y: -0.05 + lvAt(tx, ty) * LVH }); continue; }
+      if (t === T.WATER) { put(dim ? 'deep' : 'liquid', tx, ty, { x: p.x, z: p.z, y: (dim ? -0.26 : -0.05) + lvAt(tx, ty) * LVH }); continue; }
+      if (isIce(tx, ty)) { put('liquid', tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty) + 0.012 }); continue; }   // 凍った湖: 氷の面に光をのせる
       const y = heightOf(tx, ty) + (isRamp(tx, ty) ? LVH / 2 : 0);
       if (isRamp(tx, ty)) continue;   // 第80版: 坂の上には何も置かない
       if (t === T.BUSH) { for (let i = 0; i < 3; i++) put('bush', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.4, ry: r() * 6.3, tint: 1.0 + r() * 0.2 }); continue; }
@@ -643,6 +669,7 @@
         lights.push({ tx, ty, x: it.x, y: y + LAMP_Y[th.lamp.kind], z: it.z, tile: it.tile, power: th.lamp.power, kind: 'lamp' });
         continue;
       }
+      if (gateLamp.has(ty * W + tx)) continue;
       const k = r();
       if (nW >= 1 && k < 0.05 * glowN) put('glow', tx, ty, { x: p.x + jx, z: p.z + jz, y, s: 0.6 + r() * 0.35, ry: r() * 6.3, v: Math.floor(r() * 3) });
       else if (nW >= 1 && k < 0.05 * glowN + 0.05) { const d = pickDeco(); put(d, tx, ty, { x: p.x + jx, z: p.z + jz, y, s: (d === 'tree' || d === 'pine' ? 0.8 : 0.55) + r() * 0.3, ry: r() * 6.3 }); }
@@ -720,6 +747,9 @@
         const lm = instanced(lampGeo(th.lamp.kind), [lampBase, lampGlow], list); lm.castShadow = true; register(lm, list, ck);
         const pools = list.map(it => ({ x: it.x, z: it.z, y: it.y + 0.02, s: 3.6, tile: it.tile }));
         const pm = instanced(poolGeo, lampPoolMat, pools); pm.renderOrder = 1; register(pm, pools, ck);
+      } else if (kind === 'deep') {   // 第81版: 通れない深い水。ほぼ黒く、灯りだけを映す
+        const lg = new THREE.PlaneGeometry(1, 1); lg.rotateX(-Math.PI / 2);
+        const lm = instanced(lg, new THREE.MeshPhongMaterial({ color: map.brick ? 0x06120f : 0x030a16, transparent: true, opacity: 0.82, shininess: 160, specular: 0x9fc8d8, depthWrite: false }), list); register(lm, list, ck);
       } else if (kind === 'liquid') {
         const lg = new THREE.PlaneGeometry(1, 1); lg.rotateX(-Math.PI / 2);
         const lm = instanced(lg, liquidMat, list); lm.receiveShadow = true; register(lm, list, ck);
@@ -818,7 +848,7 @@
       const mats = [], planes = [];
       for (let i = 0; i < 2; i++) {
         const tx = mistTex().clone(); tx.needsUpdate = true; tx.repeat.set(3, 3); tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-        const mm = new THREE.MeshBasicMaterial({ map: tx, color: new THREE.Color(th.mist.color), transparent: true, opacity: th.mist.opacity * (i ? 0.7 : 1), depthWrite: false, fog: false });
+        const mm = new THREE.MeshBasicMaterial({ map: tx, color: new THREE.Color(th.mist.color), transparent: true, opacity: (th.mist.opacity * (dim ? 0.45 : 1)) * (i ? 0.7 : 1), depthWrite: false, fog: false });
         const pg = new THREE.PlaneGeometry(44, 44); pg.rotateX(-Math.PI / 2);
         const pl = new THREE.Mesh(pg, mm); pl.position.y = i ? 0.55 : 0.22; pl.renderOrder = 3;
         world.scene.add(pl); mats.push(mm); planes.push(pl);

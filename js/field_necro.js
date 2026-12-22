@@ -248,13 +248,51 @@
       // 床の角は、隣が高いほど少し暗く（壁ぎわのかげり）
       const shadeAt = (cx, cz) => {
         if (t === T.WALL) return 1;
-        let s = 1;
+        let s = o.lvShade ? o.lvShade(tx, ty) : 1;   // 第81版: 暗い区域では、高い段ほど明るい
         for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= 0.13;
         return Math.max(0.6, s);
       };
+      const trim = o.edgeTrim && !(o.stairOf && o.stairOf(tx, ty)) && t !== T.WALL && t !== T.WATER;   // 第81版: 段のふちの明るい線
+      if (trim) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nt = tileAt(tx + dx, ty + dy);
+        if (nt === T.WALL || heightOf(tx + dx, ty + dy) > h - 0.3 || (o.cornerH && (o.cornerH(tx, ty) || o.cornerH(tx + dx, ty + dy)))) continue;
+        const e = 0.09, yy = h + 0.012, xa = dx > 0 ? x1 - e : x0, xb = dx < 0 ? x0 + e : x1, za = dy > 0 ? z1 - e : z0, zb = dy < 0 ? z0 + e : z1;
+        quad(key, o.edgeTrim.cell, [[xa, yy, za], [xb, yy, za], [xa, yy, zb], [xb, yy, zb]], [0, 1, 0], [[u0, v1], [u1, v1], [u0, v0], [u1, v0]], [o.edgeTrim.k, o.edgeTrim.k, o.edgeTrim.k, o.edgeTrim.k]);
+      }
+      const sd = o.stairOf ? o.stairOf(tx, ty) : null;
+      if (sd) {   // 第81版: 石の階段。4 つの段を、面・けあげ・わきの面で作る
+        const S = 4, a0 = m4(tx) / 4;
+        for (let s = 0; s < S; s++) {
+          const p0 = s / S, p1 = (s + 1) / S, yy = h + (s + 1) / S * o.stepH, yb = h + s / S * o.stepH;
+          const xa = sd[0] > 0 ? x0 + p0 : sd[0] < 0 ? x1 - p1 : x0, xb = sd[0] > 0 ? x0 + p1 : sd[0] < 0 ? x1 - p0 : x1;
+          const za = sd[1] > 0 ? z0 + p0 : sd[1] < 0 ? z1 - p1 : z0, zb = sd[1] > 0 ? z0 + p1 : sd[1] < 0 ? z1 - p0 : z1;
+          const U = (x, z) => [u0 + (x - x0) * 0.25, v1 - (z - z0) * 0.25];
+          quad(key, cell, [[xa, yy, za], [xb, yy, za], [xa, yy, zb], [xb, yy, zb]], [0, 1, 0], [U(xa, za), U(xb, za), U(xa, zb), U(xb, zb)], [1.12, 1.12, 1.12, 1.12]);
+          {   // 踏み面の先の明るい線
+            const e = 0.05, na = sd[0] > 0 ? [xa, xa + e, za, zb] : sd[0] < 0 ? [xb - e, xb, za, zb] : sd[1] > 0 ? [xa, xb, za, za + e] : [xa, xb, zb - e, zb], y2 = yy + 0.008;
+            quad(key, cell, [[na[0], y2, na[2]], [na[1], y2, na[2]], [na[0], y2, na[3]], [na[1], y2, na[3]]], [0, 1, 0], [U(na[0], na[2]), U(na[1], na[2]), U(na[0], na[3]), U(na[1], na[3])], [3, 3, 3, 3]);
+          }
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const front = dx === -sd[0] && dy === -sd[1], back = dx === sd[0] && dy === sd[1];
+            if (back) continue;
+            if (!front && o.stairOf(tx + dx, ty + dy)) continue;
+            const lo = front ? yb : Math.min(yy, heightOf(tx + dx, ty + dy));
+            if (yy - lo < 0.01) continue;
+            const P = dx > 0 ? [[xb, yy, zb], [xb, yy, za], [xb, lo, zb], [xb, lo, za]] : dx < 0 ? [[xa, yy, za], [xa, yy, zb], [xa, lo, za], [xa, lo, zb]]
+              : dy > 0 ? [[xa, yy, zb], [xb, yy, zb], [xa, lo, zb], [xb, lo, zb]] : [[xb, yy, za], [xa, yy, za], [xb, lo, za], [xa, lo, za]];
+            const v = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
+            quad(key, cell, P, [dx, 0, dy], [[a0, v(yy)], [a0 + 0.25, v(yy)], [a0, v(lo)], [a0 + 0.25, v(lo)]], front ? [0.7, 0.7, 0.5, 0.5] : [0.8, 0.8, 0.6, 0.6]);
+          }
+        }
+        continue;
+      }
       const ch = cornerOf(tx, ty, h);   // 第80版: 坂は四すみの高さがちがう
       quad(key, cell, [[x0, ch[0], z0], [x1, ch[1], z0], [x0, ch[2], z1], [x1, ch[3], z1]], ch[0] === ch[3] && ch[1] === ch[2] && ch[0] === ch[1] ? [0, 1, 0] : slopeN(ch),
         [[u0, v1], [u1, v1], [u0, v0], [u1, v0]], [shadeAt(-1, -1), shadeAt(1, -1), shadeAt(-1, 1), shadeAt(1, 1)]);
+      if (o.edgeTrim && ch[0] !== ch[3] || o.edgeTrim && ch[1] !== ch[2]) {   // 第81版: 坂の刻み（上る向きと直角の明るい線）
+        const alongX = ch[0] !== ch[1], at = (fx, fz) => ch[0] + (ch[1] - ch[0]) * fx + (ch[2] - ch[0]) * fz + 0.012;
+        for (const f of [0.15, 0.45, 0.75]) { const g = f + 0.07, P = alongX ? [[f, 0], [g, 0], [f, 1], [g, 1]] : [[0, f], [1, f], [0, g], [1, g]]; quad(key, o.edgeTrim.cell, P.map(([a, b]) => [x0 + a, at(a, b), z0 + b]), slopeN(ch), P.map(([a, b]) => [u0 + a * 0.25, v1 - b * 0.25]), [2.6, 2.6, 2.6, 2.6]); }
+      }
       // 横の面（隣が低いところだけ）
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nh = heightOf(tx + dx, ty + dy);
@@ -272,7 +310,7 @@
           else P = [[x1, ta, z0], [x0, tb, z0], [x1, ba, z0], [x0, bb, z0]];
           const fv = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
           const a0 = (dx !== 0 ? m4(ty) : m4(tx)) / 4, a1 = a0 + 0.25;
-          quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], [0.95, 0.95, 0.62, 0.62]);
+          quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], o.edgeTrim && t !== T.WALL ? [1.7, 1.7, 0.8, 0.8] : [0.95, 0.95, 0.62, 0.62]);
           continue;
         }
         if (nh >= h - 0.01) continue;

@@ -168,7 +168,7 @@
     if (!map.lv) return h;
     h += map.lv[i] * LV_H;
     const d = rampDir(map.ramp[i]);
-    if (d) { const f = Math.max(0, Math.min(1, (x - tx) * d[0] + (y - ty) * d[1] + 0.5)); h += (map.ramp[i] > 4 ? Math.floor(f * 4 + 0.5) / 4 : f) * LV_H; }
+    if (d) { const f = Math.max(0, Math.min(1, (x - tx) * d[0] + (y - ty) * d[1] + 0.5)); h += (map.ramp[i] > 4 ? (Math.min(3, Math.floor(f * 4)) + 1) / 4 : f) * LV_H; }
     return h;
   }
   /** 位置 a から b へ（近く）、段差を越えずに動けるか */
@@ -382,10 +382,15 @@
   // ---------- 第80版: 手で設計したボスの階（10 階ごと）。入口からボスのいる高い所（目印）が見え、回り道して近づく ----------
   /** 形を描く道具: 丸・四角・線・坂。坂は「低いマスから 1 段上のマスへ」の向きで、(px, py) にいちばん近い置ける所に置く */
   function bossKit(w, h, rng) {
-    const N = w * h, tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N);
+    const N = w * h, tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ice = new Uint8Array(N);
     const I = (x, y) => y * w + x, inb = (x, y) => x >= 0 && y >= 0 && x < w && y < h;
     const k = {
-      w, h, tiles, lv, ramp, I, inb,
+      w, h, tiles, lv, ramp, prop, ice, I, inb,
+      iceAt(i) { tiles[i] = T.FLOOR; ice[i] = 1; },
+      hole(i) { if (ice[i]) { tiles[i] = T.WATER; ice[i] = 0; } },
+      post(x, y) { const i = I(x, y); if (tiles[i] === T.FLOOR && !ramp[i]) { tiles[i] = T.WALL; prop[i] = 1; } },             // 墓石・氷の柱
+      stair(x0, y0, x1, y1, dir) { k.rect(x0, y0, x1, y1, (i) => { tiles[i] = T.FLOOR; ramp[i] = 4 + dir; }); },                 // 石の階段（dir: 1 +x・2 -x・3 +y・4 -y へ上る）
+      ruin(x0, y0, x1, y1) { const mx = (x0 + x1) >> 1; k.rect(x0, y0, x1, y1, (i, x, y) => { if ((x === x0 || x === x1 || y === y0 || y === y1) && Math.abs(x - mx) > 1 && rng() > 0.15) tiles[i] = T.WALL; }); },
       border(t) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = Math.min(x, y, w - 1 - x, h - 1 - y); if (e < t || (e === t && rng() < 0.35)) tiles[I(x, y)] = T.WALL; } },
       ell(cx, cy, rx, ry, f) { for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1) f(I(x, y), x, y); },
       rect(x0, y0, x1, y1, f) { for (let y = Math.max(0, y0); y <= Math.min(h - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(w - 1, x1); x++) f(I(x, y), x, y); },
@@ -427,23 +432,235 @@
       k.grove(10, 7, 1.2, T.WALL); k.grove(27, 7, 1.3, T.WALL); k.grove(19, 9, 1.0, T.BUSH);
       return { start: { x: 4, y: h - 4 }, boss: { x: 18, y: 6 } };
     },
+    // ---- 骨の帝国 20 階の案（40×32） ----
+    // 「帝都の大階段」: 正面の大階段のまっすぐ先に玉座。最後の段だけは左右の端の階段から
+    avenue(k) {
+      const { w, h } = k;
+      k.border(2);
+      k.rect(0, 0, w, 20, k.setLv(1)); k.rect(0, 0, w, 11, k.setLv(2));
+      k.rect(2, 24, w - 3, 25, k.tile(T.WATER)); k.rect(17, 24, 22, 25, k.tile(T.FLOOR));      // 堀と橋
+      k.stair(17, 21, 22, 21, 4); k.stair(5, 12, 7, 12, 4); k.stair(32, 12, 34, 12, 4);
+      k.rect(14, 12, 25, 13, k.tile(T.WALL));                                                 // 玉座の下の壁
+      for (const x of [15, 24]) for (const y of [15, 17, 19, 22, 28]) k.post(x, y);
+      for (const x of [16, 23]) for (const y of [4, 6, 8]) k.post(x, y);
+      k.ruin(5, 15, 11, 19); k.ruin(28, 15, 34, 19);
+      for (const x0 of [5, 28]) for (let y = 27; y <= 28; y += 2) for (let x = x0; x < x0 + 8; x += 2) k.post(x, y);
+      k.grove(10, 7, 1.1, T.BUSH); k.grove(29, 7, 1.1, T.BUSH); k.grove(20, 17, 0.9, T.BUSH);
+      return { start: { x: 20, y: h - 4 }, boss: { x: 20, y: 6 } };
+    },
+    // 「黒い堀の玉座」: 丸い堀に囲まれた島。橋は奥の 2 か所だけ。手前の階段で 1 段、奥の階段で玉座へ
+    moat(k) {
+      const { h } = k, cx = 22, cy = 15;
+      k.border(2);
+      k.ell(cx, cy, 13, 11, k.tile(T.WATER)); k.ell(cx, cy, 10.2, 8.4, k.tile(T.FLOOR));
+      k.rect(cx - 1, 2, cx + 1, cy - 6, k.tile(T.FLOOR)); k.rect(cx + 8, cy - 1, 37, cy + 1, k.tile(T.FLOOR));
+      k.rect(cx - 7, cy - 5, cx + 7, cy + 4, k.setLv(1)); k.rect(cx - 3, cy - 2, cx + 3, cy + 2, k.setLv(2));
+      k.stair(cx - 1, cy + 5, cx + 1, cy + 5, 4); k.stair(cx - 1, cy - 3, cx + 1, cy - 3, 3);
+      for (const x of [cx - 6, cx + 6]) for (const y of [cy - 4, cy, cy + 3]) k.post(x, y);
+      for (let y = 5; y <= 11; y += 2) for (let x = 3; x <= 7; x += 2) k.post(x, y);
+      k.grove(5, 20, 1.2, T.BUSH); k.grove(35, 26, 1.6, T.WALL); k.grove(20, 28, 1.0, T.BUSH); k.grove(35, 5, 1.2, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: cx, y: cy } };
+    },
+    // 「三つの霊廟」: 三方に霊廟の台座。まん中の 2 段の祭壇へは、奥（北と東）の階段から
+    tombs(k) {
+      const { h } = k;
+      k.border(2);
+      for (const [x, y] of [[4, 4], [28, 4], [28, 23]]) { k.rect(x, y, x + 7, y + 5, k.setLv(1)); k.rect(x + 3, y + 1, x + 4, y + 3, k.tile(T.WALL)); }
+      k.stair(7, 10, 8, 10, 4); k.stair(31, 10, 32, 10, 4); k.stair(27, 25, 27, 26, 1);
+      k.rect(13, 10, 26, 21, k.setLv(1)); k.rect(17, 13, 23, 18, k.setLv(2));
+      k.stair(19, 9, 21, 9, 3); k.stair(27, 15, 27, 17, 2);
+      k.stair(16, 15, 16, 17, 1);
+      for (const x of [14, 25]) for (const y of [11, 20]) k.post(x, y);
+      for (let x = 14; x <= 26; x += 3) { k.post(x, 5); k.post(x, 26); }
+      k.grove(6, 17, 1.3, T.BUSH); k.grove(33, 17, 1.0, T.BUSH); k.grove(18, 24, 1.0, T.WALL); k.ruin(4, 13, 9, 18);
+      return { start: { x: 4, y: h - 5 }, boss: { x: 20, y: 15 } };
+    },
+    // ---- 氷の国 30 階の案（40×32） ----
+    // 「凍った湖のすり鉢」: ふちの高い所から、湖の上のボスを見下ろす。段丘をまわりながら 2 段下りる
+    basin(k) {
+      const { w, h } = k, cx = 20, cy = 15;
+      k.border(2);
+      k.rect(0, 0, w, h, k.setLv(2)); k.ell(cx, cy, 15.5, 11.6, k.setLv(1)); k.ell(cx, cy, 11, 7.8, k.setLv(0)); k.ell(cx, cy, 9.4, 6.4, k.iceAt);
+      for (const [x, y] of [[14, 12], [26, 18], [25, 11]]) k.ell(x, y, 1.5, 1.2, k.hole);
+      k.rampAt(6, 10, 1); k.rampAt(35, 18, 1); k.rampAt(20, 6, 0); k.rampAt(21, 24, 0);
+      for (const [x, y] of [[8, 5], [32, 5], [34, 26], [12, 27], [27, 28], [4, 15]]) k.post(x, y);
+      k.grove(33, 10, 1.0, T.BUSH); k.grove(9, 21, 1.0, T.BUSH); k.grove(16, 28, 1.0, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: cx, y: cy } };
+    },
+    // 「湖の氷の塔」: 広い凍った湖のまん中に、2 段の氷の塔。割れ目をよけて湖を渡り、裏側の坂から上る
+    tower(k) {
+      const { w, h } = k, cx = 21, cy = 15;
+      k.border(2);
+      k.rect(0, 0, w, h, k.setLv(1)); k.ell(cx, cy, 15.6, 11.8, k.setLv(0)); k.ell(cx, cy, 14.4, 10.8, k.iceAt);
+      k.ell(cx, cy, 6, 4.8, (i) => { k.ice[i] = 0; k.lv[i] = 1; }); k.ell(cx, cy, 3.3, 2.6, k.setLv(2));
+      for (const [x, y, r] of [[11, 19, 1.7], [17, 23, 1.6], [12, 11, 1.4], [30, 20, 1.6], [28, 8, 1.4]]) k.ell(x, y, r, r * 0.8, k.hole);
+      k.rampAt(6, 23, 0); k.rampAt(36, 8, 0); k.rampAt(28, 14, 0); k.rampAt(17, 15, 1);
+      for (const [x, y] of [[4, 5], [36, 27], [35, 3], [28, 28], [19, 11], [24, 11], [16, 13], [26, 13], [16, 18], [26, 17], [19, 19], [23, 19]]) k.post(x, y);   // 島のふちに氷の柱
+      k.grove(6, 6, 1.1, T.BUSH); k.grove(34, 26, 1.1, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: cx, y: cy } };
+    },
+    // 「二つの氷の橋」: 深い裂け目を、右の橋・左の橋と順に渡って、奥の高台へ
+    bridges(k) {
+      const { w, h } = k;
+      k.border(2);
+      k.rect(0, 0, w, 17, k.setLv(1));
+      k.ell(28, 5, 9, 4.6, k.setLv(2));
+      k.rect(2, 20, w - 3, 22, k.tile(T.WATER)); k.rect(31, 20, 33, 22, k.iceAt);
+      k.rect(2, 11, w - 3, 13, k.tile(T.WATER)); k.rect(6, 11, 8, 13, k.iceAt);
+      k.rampAt(20, 18, 0); k.rampAt(18, 6, 1);
+      for (const [x, y] of [[30, 24], [34, 24], [5, 15], [9, 15], [23, 4], [33, 4]]) k.post(x, y);
+      k.grove(14, 26, 1.2, T.WALL); k.grove(22, 26, 1.0, T.BUSH); k.grove(26, 15, 1.0, T.BUSH); k.grove(13, 6, 1.0, T.BUSH);
+      return { start: { x: 4, y: h - 5 }, boss: { x: 28, y: 5 } };
+    },
   };
-  const BOSS_PLAN = { 0: 'terraces' };   // 第80版: 3 案（丘の上の古木・三つの段丘・森の円形広場）から選んだもの
+  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower' };   // 区域ごとに使う形（3 案から選んだもの）
+  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' } };
   function makeBossFloor(fi, seed, zone, plan) {
     const rng = mulberry(seed * 7919 + fi * 104729 + 23);
-    const w = 36, h = 30;
+    const st = BOSS_STYLE[zone], { w, h } = st;
     const k = bossKit(w, h, rng);
     const r = BOSS_LAYOUTS[plan || BOSS_PLAN[zone]](k);
-    const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, zone, shape: 'elde', boss: plan || BOSS_PLAN[zone] };
+    const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, prop: k.prop, ice: k.ice, brick: !!st.brick, zone, shape: st.shape, boss: plan || BOSS_PLAN[zone] };
     const { start } = r;
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = k.I(start.x + dx, start.y + dy); k.tiles[i] = T.FLOOR; k.ramp[i] = 0; }
-    finishLevels(map, rng, start, { per: 0, keep: true });   // 手で置いた坂のまま。行けない所だけ直す
+    finishLevels(map, rng, start, { per: 0, keep: true, stairs: !!st.brick });   // 手で置いた坂のまま。行けない所だけ直す
+    for (let i = 0; i < w * h; i++) { if (k.tiles[i] !== T.WALL) k.prop[i] = 0; if (k.tiles[i] !== T.FLOOR || k.ramp[i]) k.ice[i] = 0; }
     const dist = bfs(map, start.x, start.y);
     let far = 0; for (let i = 0; i < w * h; i++) if (dist[i] > far) far = dist[i];
     map.start = start; map.exit = { x: r.boss.x, y: r.boss.y }; map.dist = dist; map.far = far; map.rng = rng;
     return map;
   }
-  const SHAPES = { 0: makeEldeMap };
+  // ---------- 第81版: 骨の帝国（11〜20階）と氷の国（21〜30階） ----------
+  // map.prop: 1 のマスは「低い置き物」（墓石・氷の柱）。通れないが、壁のように高くしない / map.ice: 1 のマスは歩ける氷 / map.brick: 段の崖と壁を石積みで描く
+  /** 骨の帝国ネクロア: 墓地と廃都。石畳の通りで 3×3 の区画に分け、奥の 1 列は 1 段高い「上の区画」。通りの石の階段で上る */
+  function makeNecroMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 1);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 42, h = 34, N = w * h;
+    const tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, prop, zone: 1, shape: 'necro', brick: true };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const e = Math.min(x, y, w - 1 - x, h - 1 - y); if (e < 2) tiles[I(x, y)] = T.WALL; }
+    // 通り（幅 3）: 縦 2 本・横 2 本
+    const jit = () => Math.floor(rng() * 3) - 1;
+    const vx = [13 + jit(), 26 + jit()], hy = [10 + jit(), 21 + jit()];
+    const cols = [[2, vx[0] - 1], [vx[0] + 3, vx[1] - 1], [vx[1] + 3, w - 3]], rows = [[2, hy[0] - 1], [hy[0] + 3, hy[1] - 1], [hy[1] + 3, h - 3]];
+    // 上の区画: 右の列か、下の行
+    const side = rng() < 0.5;
+    const up = (x, y) => (side ? x >= cols[2][0] : y >= rows[2][0]);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (up(x, y)) lv[I(x, y)] = 1;
+    for (const s of (side ? hy : vx)) for (let k = 0; k < 3; k++) { if (side) ramp[I(cols[2][0] - 1, s + k)] = 5; else ramp[I(s + k, rows[2][0] - 1)] = 7; }
+    // 区画の中身
+    const kinds = ['tomb', 'ruin', 'ruin', 'graves', 'graves', 'pool', rng() < 0.5 ? 'rubble' : 'tomb'];
+    for (let i = kinds.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [kinds[i], kinds[j]] = [kinds[j], kinds[i]]; }
+    const bigYard = rng() < 0.6 ? (rng() < 0.5 ? 0 : 1) : -1;   // 2 区画をつないだ大きな墓地（まん中の行）
+    let goal = null;
+    const wall = (x, y) => { tiles[I(x, y)] = T.WALL; };
+    for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 3; gx++) {
+      const [x0, x1] = cols[gx], [y0, y1] = rows[gy], last = gx === 2 && gy === 2;
+      const kind = gx + gy === 0 ? 'plaza' : last ? 'tomb' : gy === 1 && bigYard >= 0 && (gx === bigYard || gx === bigYard + 1) && !up(x0, y0) ? 'graves' : kinds.pop();
+      const cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1;
+      if (kind === 'tomb') {                 // 霊廟: 1 段高い台座の奥に、石の建物
+        for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) lv[I(x, y)]++;
+        for (let y = cy - 1; y <= cy; y++) for (let x = cx - 1; x <= cx + 1; x++) wall(x, y);
+        if (last) goal = { x: cx, y: cy + 1 };
+      } else if (kind === 'ruin') {          // 廃屋: くずれた壁の四角。入口は 2 か所
+        const door = [cx + jit(), cy + jit()];
+        for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) {
+          if (x > x0 + 1 && x < x1 - 1 && y > y0 + 1 && y < y1 - 1) continue;
+          if (Math.abs(x - door[0]) <= 1 || Math.abs(y - door[1]) <= 0 || rng() < 0.16) continue;
+          wall(x, y);
+        }
+        for (let k = 0; k < 5; k++) { const x = x0 + 2 + Math.floor(rng() * (x1 - x0 - 3)), y = y0 + 2 + Math.floor(rng() * (y1 - y0 - 3)); tiles[I(x, y)] = T.BUSH; }
+      } else if (kind === 'graves') {        // 墓地: 1 つおきに並ぶ墓石
+        for (let y = y0 + 1; y < y1; y += 2) for (let x = x0 + 1; x < (gy === 1 && gx === bigYard && !up(cols[gx + 1][0], y0) ? cols[gx + 1][0] : x1); x += 2) if (rng() < 0.7) { wall(x, y); prop[I(x, y)] = 1; } else if (rng() < 0.5) tiles[I(x, y)] = T.BUSH;
+      } else if (kind === 'pool') {          // 黒い水のたまった広場
+        for (let y = y0 + 2; y < y1 - 1; y++) for (let x = x0 + 2; x < x1 - 1; x++) if (!((x < x0 + 4 || x > x1 - 4) && (y < y0 + 4 || y > y1 - 4) && rng() < 0.5)) tiles[I(x, y)] = T.WATER;   // ふちが所々くずれる
+      } else if (kind === 'rubble') {        // くずれた建物のがれき
+        for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) if (Math.hypot((x - cx) / (x1 - x0), (y - cy) / (y1 - y0)) < 0.36 + rng() * 0.12) wall(x, y);
+      }
+    }
+    const start = { x: 4, y: 4 };
+    for (let i = 0; i < 8; i++) { const x = 3 + Math.floor(rng() * (vx[0] - 4)), y = 6 + Math.floor(rng() * (hy[0] - 7)); if (tiles[I(x, y)] === T.FLOOR) { if (i < 4) { wall(x, y); prop[I(x, y)] = 1; } else tiles[I(x, y)] = T.BUSH; } }
+    finishLevels(map, rng, start, { per: 1, stairs: true, keep: true });
+    for (let i = 0; i < N; i++) if (tiles[i] !== T.WALL) prop[i] = 0;
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
+  /** 氷の国フロスベル: まん中の凍った湖（歩ける氷。ところどころ割れて水）を、氷の段丘（1・2 段）が囲む洞窟 */
+  function makeFrostMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 2);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 44, h = 36, N = w * h;
+    let tiles = new Uint8Array(N);
+    const lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ice = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    // 湖の形は 3 通り: まん中に 1 つ・片側に寄った大きい湖・2 つの湖
+    const kind = Math.floor(rng() * 3), ph = rng() * 6.3;
+    const lakes = kind === 0 ? [[w / 2 + (rng() - 0.5) * 8, h / 2 + (rng() - 0.5) * 6, 8 + rng() * 2.5, 5.5 + rng() * 2]]
+      : kind === 1 ? [[w * 0.72, h * (0.4 + rng() * 0.2), 9 + rng() * 1.5, 9 + rng() * 2]]
+        : [[w * 0.3, h * 0.66, 6 + rng() * 1.5, 5 + rng()], [w * 0.7, h * 0.34, 6 + rng() * 1.5, 5 + rng()]];
+    const cx = lakes[0][0], cy = lakes[0][1];
+    const Q = new Float32Array(N);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let v = 99; for (const [lx, ly, rx, ry] of lakes) { const a = Math.atan2(y - ly, x - lx); v = Math.min(v, Math.hypot((x - lx) / rx, (y - ly) / ry) / (1 + 0.13 * Math.sin(a * 3 + ph) + 0.07 * Math.sin(a * 5 - ph))); } Q[I(x, y)] = v; }
+    for (let i = 0; i < N; i++) tiles[i] = rng() < 0.41 ? T.WALL : T.FLOOR;
+    const edge = (x, y) => x < 2 || y < 2 || x >= w - 2 || y >= h - 2;
+    for (let it = 0; it < 4; it++) {
+      const next = new Uint8Array(N);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        let n = 0;
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && (edge(x + dx, y + dy) || tiles[I(x + dx, y + dy)] === T.WALL)) n++;
+        next[I(x, y)] = edge(x, y) || n >= 5 ? T.WALL : T.FLOOR;
+      }
+      tiles = next;
+    }
+    const map = { w, h, tiles, lv, ramp, prop, ice, zone: 2, shape: 'frost' };
+    for (let i = 0; i < N; i++) {
+      const x = i % w, y = (i / w) | 0;
+      if (Q[i] <= 1.22 && !edge(x, y)) tiles[i] = T.FLOOR;
+      lv[i] = Q[i] <= 1.22 ? 0 : Q[i] <= 1.75 ? 1 : 2;
+      if (Q[i] <= 1 && !edge(x, y)) ice[i] = 1;
+    }
+    // 氷の割れ目（落ちるので通れない）
+    for (let n = 0; n < 4; n++) { const [lx, ly, rx, ry] = lakes[n % lakes.length], a = rng() * 6.3, d = 0.25 + rng() * 0.4, hx = lx + Math.cos(a) * rx * d, hy = ly + Math.sin(a) * ry * d, r = 1 + rng() * 0.8; for (let i = 0; i < N; i++) if (ice[i] && Math.hypot(i % w - hx, ((i / w) | 0) - hy) <= r) { tiles[i] = T.WATER; ice[i] = 0; } }
+    // いちばん広い場所だけを残す
+    const seen = new Int32Array(N).fill(-1); let best = -1, size = 0, nr = 0;
+    for (let i = 0; i < N; i++) { if (!passable(tiles[i]) || seen[i] >= 0) continue; const q = [i]; seen[i] = nr; for (let k = 0; k < q.length; k++) for (const [dx, dy] of D4) { const j = q[k] + dy * w + dx; if (passable(tiles[j]) && seen[j] < 0) { seen[j] = nr; q.push(j); } } if (q.length > size) { size = q.length; best = nr; } nr++; }
+    for (let i = 0; i < N; i++) if (passable(tiles[i]) && seen[i] !== best) { tiles[i] = T.WALL; ice[i] = 0; }
+    let start = null;
+    for (let s = 6; s < w + h && !start; s++) for (let x = 3; x <= s - 3; x++) { const y = s - x; if (x < w - 3 && y < h - 3 && tiles[I(x, y)] === T.FLOOR && Q[I(x, y)] > 1.22) { start = { x, y }; break; } }
+    if (!start) start = { x: Math.round(cx), y: Math.round(cy) };
+    const sl = lv[I(start.x, start.y)];
+    for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = I(start.x + dx, start.y + dy); tiles[i] = T.FLOOR; lv[i] = sl; ice[i] = 0; }
+    // 氷の柱と、霜の草むら（段丘の上だけ）
+    const near = (x, y) => Math.abs(x - start.x) + Math.abs(y - start.y) <= 4;
+    for (let n = 0; n < 60; n++) { const x = 3 + Math.floor(rng() * (w - 6)), y = 3 + Math.floor(rng() * (h - 6)), i = I(x, y); if (tiles[i] !== T.FLOOR || !lv[i] || near(x, y)) continue; let open = true; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (!passable(tiles[i + dy * w + dx])) open = false; if (open) { tiles[i] = T.WALL; prop[i] = 1; } }
+    for (let n = 0; n < 7; n++) { const bx = 3 + Math.floor(rng() * (w - 6)), by = 3 + Math.floor(rng() * (h - 6)), r = 1 + rng() * 0.9; for (let i = 0; i < N; i++) { const x = i % w, y = (i / w) | 0; if (tiles[i] === T.FLOOR && lv[i] && !near(x, y) && Math.hypot(x - bx, y - by) <= r) tiles[i] = T.BUSH; } }
+    finishLevels(map, rng, start, { per: 2 });
+    for (let i = 0; i < N; i++) { if (tiles[i] !== T.WALL) prop[i] = 0; if (tiles[i] !== T.FLOOR || lv[i] || ramp[i]) ice[i] = 0; }
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), null);
+  }
+
+  /** 地図を左右・上下にうら返す（入口と出口の角を変える）。坂の向きも合わせる。返り値は点を移す関数 */
+  function flipMap(map, fx, fy) {
+    const { w, h } = map, N = w * h, to = (x, y) => [fx ? w - 1 - x : x, fy ? h - 1 - y : y];
+    for (const key of ['tiles', 'lv', 'ramp', 'prop', 'ice']) { const a = map[key]; if (!a) continue; const b = a.slice(); for (let i = 0; i < N; i++) { const [x, y] = to(i % w, (i / w) | 0); a[y * w + x] = b[i]; } }
+    for (let i = 0; i < N; i++) { const r = map.ramp[i]; if (!r) continue; const d = rampDir(r); map.ramp[i] = (r > 4 ? 4 : 0) + dirIndex(fx ? -d[0] : d[0], fy ? -d[1] : d[1]); }
+    return (p) => { if (!p) return p; const [x, y] = to(p.x, p.y); return { x, y }; };
+  }
+  /** 出口を決めて仕上げる。goal がなければ、いちばん遠い所（遠くにいちばん高い段があればそこ） */
+  function finishMap(map, rng, start, goal) {
+    const { w, h, tiles, lv, ramp } = map, N = w * h, dist = bfs(map, start.x, start.y);
+    let far = 0, best = -1;
+    for (let i = 0; i < N; i++) if (dist[i] > far) { far = dist[i]; best = i; }
+    if (goal) best = goal.y * w + goal.x;
+    else { let bs = -1; for (let i = 0; i < N; i++) if (dist[i] >= far * 0.7 && !ramp[i] && tiles[i] === T.FLOOR) { const s = lv[i] * 1000 + dist[i]; if (s > bs) { bs = s; best = i; } } }
+    map.start = start; map.exit = { x: best % w, y: (best / w) | 0 }; map.dist = dist; map.far = far; map.rng = rng;
+    return map;
+  }
+  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap };
 
   /** その階のマップを作る（seed が同じなら同じマップ） */
   function makeMap(fi, seed) {
