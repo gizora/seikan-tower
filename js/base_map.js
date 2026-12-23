@@ -93,8 +93,8 @@
     const L = (j) => a[j] + (b[j] - a[j]) * f;
     return { top: mixC(a[1], b[1], f), bottom: mixC(a[2], b[2], f), tint: mixC(a[3], b[3], f), dark: L(4), lights: L(5), stars: L(6), sun: mixC(a[7], b[7], f), sunFar: mixC(a[8], b[8], f) };
   }
-  function phaseOf(h) { return h >= 5 && h < 10 ? { key: 'morning', name: '朝', icon: '🌅' } : h >= 10 && h < 16.5 ? { key: 'day', name: '昼', icon: '☀️' } : h >= 16.5 && h < 19 ? { key: 'evening', name: '夕方', icon: '🌇' } : { key: 'night', name: '夜', icon: '🌙' }; }
-  function clockText() { const h = clockHour(), p = phaseOf(h), m = Math.floor(((h % 1) + 1) % 1 * 60 + 1e-6); return p.icon + ' ' + p.name + ' ' + Math.floor(h) + ':' + String(m).padStart(2, '0'); }
+  function phaseOf(h) { return h >= 5 && h < 10 ? { key: 'morning', name: '朝' } : h >= 10 && h < 16.5 ? { key: 'day', name: '昼' } : h >= 16.5 && h < 19 ? { key: 'evening', name: '夕方' } : { key: 'night', name: '夜' }; }
+  function clockText() { const h = clockHour(), p = phaseOf(h), m = Math.floor(((h % 1) + 1) % 1 * 60 + 1e-6); return p.name + ' ' + Math.floor(h) + ':' + String(m).padStart(2, '0'); }
   // 夜の灯り（マップの座標・半径・色）。建っている施設の窓・見張り塔のかがり火・広場の噴水・時空の隙間
   const LIGHT_COL = { warm: '#ffc463', cyan: '#7fe8ff', violet: '#c48cff', forge: '#ff8a3c' };
   const FAC_LIGHT = { gate: 'cyan', armory: 'forge', alchemy: 'violet', mine: 'forge' };
@@ -472,8 +472,8 @@
     h.dest = sp.act; h.tx = sp.x; h.ty = sp.y;
   }
 
-  const ICONS = { proposal: ['!', '#ffd040'], quarrel: ['怒', '#ff5a5a'], injured: ['✚', '#ff8a8a'], hungry: ['腹', '#ffb070'], sleep: ['Z', '#a8c8ff'], rest: ['…', '#ffffff'], plaza: ['♪', '#ffffff'], sit: ['♪', '#ffffff'], talk: ['…', '#ffffff'], eat: ['♪', '#ffe0a0'],
-    'visit-armory': ['⚒', '#e8e8f0'], 'visit-alchemy': ['⚗', '#8affc8'], 'visit-storage': ['📦', '#f0d8a8'], 'visit-dock': ['☁', '#ffffff'], 'visit-gate': ['✧', '#ffe08a'], 'visit-rift': ['？', '#d8b8ff'], 'visit-dorm': ['⌂', '#ffffff'], mourn: ['…', '#c8d0e0'] };
+  const ICONS = { proposal: ['!', '#ffd040'], quarrel: ['怒', '#ff5a5a'], injured: ['傷', '#ff8a8a'], hungry: ['腹', '#ffb070'], sleep: ['Z', '#a8c8ff'], rest: ['…', '#ffffff'], plaza: ['♪', '#ffffff'], sit: ['♪', '#ffffff'], talk: ['…', '#ffffff'], eat: ['♪', '#ffe0a0'],
+    'visit-armory': ['鍛', '#e8e8f0'], 'visit-alchemy': ['薬', '#8affc8'], 'visit-storage': ['荷', '#f0d8a8'], 'visit-dock': ['船', '#ffffff'], 'visit-gate': ['門', '#ffe08a'], 'visit-rift': ['？', '#d8b8ff'], 'visit-dorm': ['宿', '#ffffff'], mourn: ['…', '#c8d0e0'] };
   function setIcon(h, key) {
     if (h.iconKey === key) return;
     h.iconKey = key;
@@ -481,7 +481,7 @@
     const spec = ICONS[key];
     ic.innerHTML = spec ? `<g class="ch-pop"><ellipse cx="0" cy="-74" rx="11" ry="10" fill="rgba(20,22,30,.78)" stroke="#fff" stroke-width="1.2"/><path d="M-3,-65 L0,-60 L3,-65 Z" fill="rgba(20,22,30,.78)"/><text x="0" y="-70" text-anchor="middle" font-size="12" font-weight="800" fill="${spec[1]}">${spec[0]}</text></g>` : '';
   }
-  const PROD_TEXT = { farm: '+食料', lumber: '+木材', mine: '+鉱石', armory: '⚒鍛冶' };
+  const PROD_TEXT = { farm: '+食料', lumber: '+木材', mine: '+鉱石', armory: '鍛冶' };
   function popup(x, y, text, color) {
     const e = mk('text', { class: 'bm-popup', x: x.toFixed(0), y: (y - 70).toFixed(0), 'text-anchor': 'middle', fill: color || '#fff8d0' }, layers.fx);
     e.textContent = text;

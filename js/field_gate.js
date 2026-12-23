@@ -58,7 +58,8 @@
     // 開口のふち（開くと光る金の線）
     const rimMat = new THREE.MeshBasicMaterial({ color: 0x6a5228 });
     const rimArc = new THREE.Mesh(new THREE.TorusGeometry(HALF, 0.05, 5, 24, Math.PI), rimMat); rimArc.position.set(0, BASE + SPRING, 0.24); group.add(rimArc);
-    for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.09, SPRING, 0.09), rimMat); l.position.set(s * HALF, BASE + SPRING / 2, 0.24); group.add(l); }
+    const rimBack = rimArc.clone(); rimBack.position.z = -0.24; group.add(rimBack);   // 第87版: 裏から見えることもあるので、ふちは両側に
+    for (const s of [-1, 1]) { const l = new THREE.Mesh(new THREE.BoxGeometry(0.09, SPRING, 0.09), rimMat); l.position.set(s * HALF, BASE + SPRING / 2, 0.24); group.add(l); const lb = l.clone(); lb.position.z = -0.24; group.add(lb); }
     // 頂の星
     const starMat = new THREE.MeshBasicMaterial({ color: 0x8a7440 });
     const star = new THREE.Group();
@@ -144,5 +145,15 @@
     }
     return { group, update };
   }
-  root.FieldGate = { make };
+  /** 門の正面の向き。地図の 4 方向のうち、入口からの道のりがいちばん短い側（英雄たちが来る側）を向く */
+  function facing(map) {
+    const { x, y } = map.exit; let best = 0, bd = Infinity;
+    for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+      let d = -1;
+      for (let k = 1; k <= 3; k++) { const X = x + dx * k, Y = y + dy * k, v = X < 0 || Y < 0 || X >= map.w || Y >= map.h || !map.dist ? -1 : map.dist[Y * map.w + X]; if (v < 0) break; d = v + (3 - k) * 4; }
+      if (d >= 0 && d < bd) { bd = d; best = Math.atan2(dx, dy); }
+    }
+    return best;
+  }
+  root.FieldGate = { make, facing };
 })(window);

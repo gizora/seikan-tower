@@ -212,14 +212,16 @@
   function buildBlocks(o) {
     const { W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, toWorld, r } = o;
     const pos = [], nor = [], uv = [], col = [], idx = [];
+    const WHITE = [1, 1, 1];
     const tileVerts = new Map();          // マス → [頂点の番号]（まだ見ていない場所を暗くする）
+    const tints = []; let tintNow = null; // 第87版: マスごとの色（o.tint。100 階の世界のかけら）
     const base = [];                      // 頂点のもとの明るさ（壁ぎわを少し暗く = かげり）
     const E = 0.5 / 128;                  // となりの絵がにじまないよう、半ドット内側
     const cellUV = (cell, fu, fv) => { const q = cell % 3, rr = Math.floor(cell / 3); fu = E + fu * (1 - 2 * E); fv = E + fv * (1 - 2 * E); return [(q + fu) / 3, 1 - (rr + 1) / 3 + fv / 3]; };
     const m4 = (v) => ((v % 4) + 4) % 4;
     const quad = (key, cell, P, N, UVs, shades) => {
       const v0 = pos.length / 3;
-      for (let k = 0; k < 4; k++) { pos.push(P[k][0], P[k][1], P[k][2]); nor.push(N[0], N[1], N[2]); const t = cellUV(cell, UVs[k][0], UVs[k][1]); uv.push(t[0], t[1]); const sh = shades ? shades[k] : 1; col.push(sh, sh, sh); base.push(sh); }
+      for (let k = 0; k < 4; k++) { pos.push(P[k][0], P[k][1], P[k][2]); nor.push(N[0], N[1], N[2]); const t = cellUV(cell, UVs[k][0], UVs[k][1]); uv.push(t[0], t[1]); const sh = shades ? shades[k] : 1; if (tintNow) col.push(sh * tintNow[0], sh * tintNow[1], sh * tintNow[2]); else col.push(sh, sh, sh); base.push(sh); tints.push(tintNow); }
       idx.push(v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3);
       let list = tileVerts.get(key); if (!list) tileVerts.set(key, list = []);
       list.push(v0, v0 + 1, v0 + 2, v0 + 3);
@@ -229,6 +231,7 @@
     const slopeN = (c) => { const sx = ((c[1] + c[3]) - (c[0] + c[2])) / 2, sz = ((c[2] + c[3]) - (c[0] + c[1])) / 2, l = Math.hypot(sx, 1, sz); return [-sx / l, 1 / l, -sz / l]; };
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), h = heightOf(tx, ty);
+      tintNow = o.tint ? o.tint(tx, ty) : null;
       if (o.hang && t === T.WATER) continue;   // 第85版: 空のマスには何も描かない
       const c = toWorld(tx, ty, o.map);
       const x0 = c.x - 0.5, x1 = c.x + 0.5, z0 = c.z - 0.5, z1 = c.z + 0.5;
@@ -248,12 +251,12 @@
       }
       // 床の角は、隣が高いほど少し暗く（壁ぎわのかげり）
       const shadeAt = (cx, cz) => {
-        if (t === T.WALL) return o.wallK || 1;
+        if (t === T.WALL) return o.wallTop || o.wallK || 1;
         let s = o.lvShade ? o.lvShade(tx, ty) : 1;   // 第81版: 暗い区域では、高い段ほど明るい
         for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= o.footShade || 0.13;
         return Math.max(0.6, s);
       };
-      const trim = o.edgeTrim && !(o.stairOf && o.stairOf(tx, ty)) && t !== T.WALL && t !== T.WATER;   // 第81版: 段のふちの明るい線
+      const trim = o.edgeTrim && !(o.stairOf && o.stairOf(tx, ty)) && (t !== T.WALL || o.wallTrim) && t !== T.WATER;   // 第81版: 段のふちの明るい線
       if (trim) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nt = tileAt(tx + dx, ty + dy);
         if (nt === T.WALL || heightOf(tx + dx, ty + dy) > h - 0.3 || (o.cornerH && (o.cornerH(tx, ty) || o.cornerH(tx + dx, ty + dy)))) continue;
@@ -348,7 +351,7 @@
       for (const [key, list] of tileVerts) {
         const tx = (key % TW) - M, ty = Math.floor(key / TW) - M;
         const lit = seen(tx, ty);
-        for (const v of list) { const b = base[v]; cols[v * 3] = lit ? b : dark.r * b; cols[v * 3 + 1] = lit ? b : dark.g * b; cols[v * 3 + 2] = lit ? b : dark.b * b; }
+        for (const v of list) { const b = base[v], tn = tints[v] || WHITE; cols[v * 3] = (lit ? b : dark.r * b) * tn[0]; cols[v * 3 + 1] = (lit ? b : dark.g * b) * tn[1]; cols[v * 3 + 2] = (lit ? b : dark.b * b) * tn[2]; }
       }
       geo.attributes.color.needsUpdate = true;
     };

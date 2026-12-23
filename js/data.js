@@ -4,12 +4,12 @@
 
   // 職業ごとの基本能力（★1・レベル1のとき）
   const CLASSES = {
-    warrior:   { name: '戦士',   icon: '🛡️', hp: 260, atk: 22, def: 22, spd: 85,  row: 'front', crit: 0.05, body: 'armor' },
-    swordsman: { name: '剣士',   icon: '⚔️', hp: 190, atk: 32, def: 12, spd: 100, row: 'front', crit: 0.08, body: 'tunic' },
-    thief:     { name: '盗賊',   icon: '🗡️', hp: 165, atk: 27, def: 9,  spd: 130, row: 'front', crit: 0.2,  body: 'light' },
-    archer:    { name: '弓手',   icon: '🏹', hp: 150, atk: 30, def: 8,  spd: 105, row: 'back',  crit: 0.1,  body: 'light' },
-    mage:      { name: '魔術師', icon: '🔮', hp: 130, atk: 33, def: 6,  spd: 95,  row: 'back',  crit: 0.05, body: 'robe' },
-    priest:    { name: '僧侶',   icon: '✨', hp: 155, atk: 24, def: 10, spd: 100, row: 'back',  crit: 0.05, body: 'robe', healer: true },
+    warrior:   { name: '戦士',   icon: '', hp: 260, atk: 22, def: 22, spd: 85,  row: 'front', crit: 0.05, body: 'armor' },
+    swordsman: { name: '剣士',   icon: '', hp: 190, atk: 32, def: 12, spd: 100, row: 'front', crit: 0.08, body: 'tunic' },
+    thief:     { name: '盗賊',   icon: '', hp: 165, atk: 27, def: 9,  spd: 130, row: 'front', crit: 0.2,  body: 'light' },
+    archer:    { name: '弓手',   icon: '', hp: 150, atk: 30, def: 8,  spd: 105, row: 'back',  crit: 0.1,  body: 'light' },
+    mage:      { name: '魔術師', icon: '', hp: 130, atk: 33, def: 6,  spd: 95,  row: 'back',  crit: 0.05, body: 'robe' },
+    priest:    { name: '僧侶',   icon: '', hp: 155, atk: 24, def: 10, spd: 100, row: 'back',  crit: 0.05, body: 'robe', healer: true },
   };
 
   // 星（★）の段階: 能力の倍率・最大レベル・次の★に上げるのに必要な「星の欠片」
@@ -566,10 +566,10 @@
 
   // ---------- 英雄の状態（英雄の声は聞こえない。状態はメッセージで伝わる） ----------
   const STATUS = {
-    fear:  { name: '恐怖', icon: '😨', turns: 3, mult: 0.7, msg: '{n}が恐怖状態、能力値が30%減少' },
-    bleed: { name: '出血', icon: '🩸', turns: 3, dmg: 0.06, msg: '{n}が出血状態、体力が減少中' },
-    cold:  { name: '凍え', icon: '❄️', msg: '{n}が凍えている、行動が遅れる' },
-    hunger: { name: '空腹', icon: '🍞', mult: 0.85, msg: '{n}が空腹状態、能力値が15%減少' },
+    fear:  { name: '恐怖', icon: '', turns: 3, mult: 0.7, msg: '{n}が恐怖状態、能力値が30%減少' },
+    bleed: { name: '出血', icon: '', turns: 3, dmg: 0.06, msg: '{n}が出血状態、体力が減少中' },
+    cold:  { name: '凍え', icon: '', msg: '{n}が凍えている、行動が遅れる' },
+    hunger: { name: '空腹', icon: '', mult: 0.85, msg: '{n}が空腹状態、能力値が15%減少' },
   };
   // 英雄の今の行動（戦闘の映像の英雄一覧に出す）
   const ACTIONS = { attack: '攻撃', skill: 'スキル', heal: '回復', guard: '防御', slack: 'サボり', freeze: '立ちすくむ', wait: '待機', down: '戦闘不能', investigate: '調査', follow: '同行', explore: '探索', move: '移動', flee: '逃走' };
@@ -611,21 +611,21 @@
 
   // ---------- 待機所の施設 ----------
   const BUILDINGS = {
-    gate:     { name: '召喚所',   icon: '🔮', start: 1, desc: '英雄を呼ぶ魔法陣。レベルが上がると ★3 が出やすくなる' },
-    dorm:     { name: '宿舎',     icon: '🛏️', start: 1, desc: '暮らせる英雄が増える。英雄の一覧' },
-    plaza:    { name: '広場',     icon: '⛲', start: 1, desc: '英雄が集まって過ごす。仲が深まり、提案が出やすくなる' },
-    training: { name: '訓練所',   icon: '🎯', start: 1, desc: '訓練した英雄の能力が上がる（才能がないと上がらない）' },
-    strategy: { name: '作戦の間', icon: '🗺️', start: 0, desc: '時空の隙間（塔への門）のそばの部屋。細かい作戦が使え、命令を出しやすくなる' },
-    storage:  { name: '倉庫',     icon: '📦', start: 1, desc: '物資と素材をためておく。星のかけらから昇級石を、鉱石から鋼塊などを合成する。レベルが上がるとたくさんためられる' },   // 第54版: 合成所の代わり
-    armory:   { name: '鍛冶場', icon: '⚒️', start: 0, desc: '鍛冶の英雄が、鉱石と魔物の素材で武器と防具を作る。良い素材を扱えるようになる' },
-    alchemy:  { name: '錬金場',   icon: '🧪', start: 0, desc: 'ポーションを作る。持っていける数が増え、上のポーションを作れるようになる' },
+    gate:     { name: '召喚所',   icon: '', start: 1, desc: '英雄を呼ぶ魔法陣。レベルが上がると ★3 が出やすくなる' },
+    dorm:     { name: '宿舎',     icon: '', start: 1, desc: '暮らせる英雄が増える。英雄の一覧' },
+    plaza:    { name: '広場',     icon: '', start: 1, desc: '英雄が集まって過ごす。仲が深まり、提案が出やすくなる' },
+    training: { name: '訓練所',   icon: '', start: 1, desc: '訓練した英雄の能力が上がる（才能がないと上がらない）' },
+    strategy: { name: '作戦の間', icon: '', start: 0, desc: '時空の隙間（塔への門）のそばの部屋。細かい作戦が使え、命令を出しやすくなる' },
+    storage:  { name: '倉庫',     icon: '', start: 1, desc: '物資と素材の置き場。レベルが上がるとたくさんためられる' },   // 第54版: 合成所の代わり
+    armory:   { name: '鍛冶場', icon: '', start: 0, desc: '鍛冶の英雄が、鉱石と魔物の素材で武器と防具を作る。良い素材を扱えるようになる' },
+    alchemy:  { name: '錬金場',   icon: '', start: 0, desc: 'ポーションを作る。持っていける数が増え、上のポーションを作れるようになる' },
   };
   // 第6版: 物資を作る施設（城壁の外側に広げた陣地に建つ）
-  BUILDINGS.farm =   { name: '畑',     icon: '🌾', start: 1, prod: true, desc: '食料を作る。働く英雄が多いほど増える' };
-  BUILDINGS.lumber = { name: '製材所', icon: '🪵', start: 1, prod: true, desc: '木材を作る。建設に使う' };
-  BUILDINGS.mine =   { name: '採掘場', icon: '⛏️', start: 0, prod: true, desc: '石材と鉱石を掘る。レベルが上がると銀・ミスリル・星鉄の鉱石も出る。魔石と、召喚に使う魔晶石もときどき出る' };
+  BUILDINGS.farm =   { name: '畑',     icon: '', start: 1, prod: true, desc: '食料を作る。働く英雄が多いほど増える' };
+  BUILDINGS.lumber = { name: '製材所', icon: '', start: 1, prod: true, desc: '木材を作る。建設に使う' };
+  BUILDINGS.mine =   { name: '採掘場', icon: '', start: 0, prod: true, desc: '石材と鉱石を掘る。レベルが上がると銀・ミスリル・星鉄の鉱石も出る。魔石と、召喚に使う魔晶石もときどき出る' };
   // 第19版: 飛行船で別の島へ（曜日のダンジョン）
-  BUILDINGS.dock =   { name: '飛行船発着場', icon: '⛵', start: 1, desc: '飛行船で別の島へ渡る（曜日のダンジョン）。持ち帰る物資と、1日に行ける回数が増える' };
+  BUILDINGS.dock =   { name: '飛行船発着場', icon: '', start: 1, desc: '曜日ごとに変わる島へ物資を取りに行く。レベルが上がると、物資と1日の回数が増える' };
   const BUILDING_ORDER = ['gate', 'dorm', 'plaza', 'training', 'strategy', 'storage', 'armory', 'alchemy', 'farm', 'lumber', 'mine', 'dock'];
   const DOCK_MULT = [0, 1, 1.15, 1.3, 1.5, 1.75];    // 曜日のダンジョンで持ち帰る物資
   const DOCK_TRIES = [0, 3, 3, 4, 4, 5];              // 1日に行ける回数
@@ -638,14 +638,14 @@
 
   // ---------- 第6版: 物資（現実の時間で少しずつ作られる） ----------
   const RESOURCES = {
-    food: { name: '食料',       icon: '🍞', short: '食' },
-    wood: { name: '木材',       icon: '🪵', short: '木' },
-    stone: { name: '石材',      icon: '🧱', short: '石' },
-    ore:  { name: '鉄鉱石',     icon: '🪨', short: '鉄' },
-    silver: { name: '銀鉱石',   icon: '🥈', short: '銀' },        // 第54版: 鉱石を素材ごとに分けた
-    mithril: { name: 'ミスリル鉱石', icon: '💠', short: 'ミ' },
-    starIron: { name: '星鉄鉱石', icon: '🌠', short: '星' },
-    mana: { name: '魔石',       icon: '🔮', short: '魔' },
+    food: { name: '食料',       icon: '', short: '食' },
+    wood: { name: '木材',       icon: '', short: '木' },
+    stone: { name: '石材',      icon: '', short: '石' },
+    ore:  { name: '鉄鉱石',     icon: '', short: '鉄' },
+    silver: { name: '銀鉱石',   icon: '', short: '銀' },        // 第54版: 鉱石を素材ごとに分けた
+    mithril: { name: 'ミスリル鉱石', icon: '', short: 'ミ' },
+    starIron: { name: '星鉄鉱石', icon: '', short: '星' },
+    mana: { name: '魔石',       icon: '', short: '魔' },
   };
   const RES_KEYS = ['food', 'wood', 'stone', 'ore', 'silver', 'mithril', 'starIron', 'mana'];
   const START_RES = { food: 120, wood: 80, stone: 40, ore: 20, silver: 0, mithril: 0, starIron: 0, mana: 10 };
@@ -662,8 +662,8 @@
 
   // ---------- 第6版: 陣地（城壁と見張り塔。物資で広げる） ----------
   const FORT = {
-    wall:  { name: '城壁',     icon: '🏰', max: 5, desc: '陣地を広げる。畑・製材所・採掘場のレベルの上限が上がる' },
-    tower: { name: '見張り塔', icon: '🗼', max: 5, desc: '塔の偵察。入ったときに見える範囲が広がり、Lv3 から手掛かりの場所、Lv5 から魔物の巣がはじめからわかる' },
+    wall:  { name: '城壁',     icon: '', max: 5, desc: '陣地を広げる。畑・製材所・採掘場のレベルの上限が上がる' },
+    tower: { name: '見張り塔', icon: '', max: 5, desc: '塔の偵察。入ったときに見える範囲が広がり、Lv3 から手掛かりの場所、Lv5 から魔物の巣がはじめからわかる' },
   };
   const FORT_COST = {                  // そのレベルにするのに必要なもの
     wall:  [null, null, { gold: 400, wood: 100, stone: 60 }, { gold: 1200, wood: 250, stone: 250 }, { gold: 3000, wood: 500, stone: 700, ore: 80 }, { gold: 7000, wood: 1000, stone: 1500, ore: 200, mana: 120 }],
@@ -675,13 +675,13 @@
 
   // ---------- 第6版: 曜日のダンジョン（現実の曜日で入れる場所が変わる。1日に3回まで） ----------
   const DAILY = [
-    { day: 0, name: '黄金の回廊',   icon: '🪙', zone: 7, reward: { gold: 900 },             desc: '金貨がたくさん手に入る' },
-    { day: 1, name: '実りの森',     icon: '🍞', zone: 0, reward: { food: 260 },             desc: '食料がたくさん手に入る' },
-    { day: 2, name: '炎の坑道',     icon: '🪨', zone: 5, reward: { ore: 160, silver: 40, mithril: 8 }, desc: '鉄・銀・ミスリルの鉱石が手に入る' },
-    { day: 3, name: '魔石の泉',     icon: '🔮', zone: 6, reward: { mana: 70 },              desc: '魔石がたくさん手に入る' },
-    { day: 4, name: '古代樹の森',   icon: '🪵', zone: 3, reward: { wood: 220, stone: 160 }, desc: '木材と石材がたくさん手に入る' },
-    { day: 5, name: '星屑の聖堂',   icon: '✨', zone: 8, reward: { shards: 40, gems: 60 },  desc: '星のかけらと魔晶石が手に入る' },
-    { day: 6, name: '修練の迷宮',   icon: '📘', zone: 4, reward: { exp: 2.5, food: 80, wood: 60, stone: 40, ore: 40, mana: 15 }, desc: '経験値が多く、物資も少しずつ手に入る' },
+    { day: 0, name: '黄金の回廊',   icon: '', zone: 7, reward: { gold: 900 },             desc: '金貨がたくさん手に入る' },
+    { day: 1, name: '実りの森',     icon: '', zone: 0, reward: { food: 260 },             desc: '食料がたくさん手に入る' },
+    { day: 2, name: '炎の坑道',     icon: '', zone: 5, reward: { ore: 160, silver: 40, mithril: 8 }, desc: '鉄・銀・ミスリルの鉱石が手に入る' },
+    { day: 3, name: '魔石の泉',     icon: '', zone: 6, reward: { mana: 70 },              desc: '魔石がたくさん手に入る' },
+    { day: 4, name: '古代樹の森',   icon: '', zone: 3, reward: { wood: 220, stone: 160 }, desc: '木材と石材がたくさん手に入る' },
+    { day: 5, name: '星屑の聖堂',   icon: '', zone: 8, reward: { shards: 40, gems: 60 },  desc: '星のかけらと魔晶石が手に入る' },
+    { day: 6, name: '修練の迷宮',   icon: '', zone: 4, reward: { exp: 2.5, food: 80, wood: 60, stone: 40, ore: 40, mana: 15 }, desc: '経験値が多く、物資も少しずつ手に入る' },
   ];
   const DAY_NAMES = ['日', '月', '火', '水', '木', '金', '土'];
   const DAILY_TIERS = [                                           // 難しさ（クリアした階数で選べるようになる）
@@ -711,7 +711,7 @@
     { name: 'ミスリル', atk: 0.35, def: 0.35, hp: 0.25, cost: 3500 },
     { name: '星鉄',     atk: 0.5,  def: 0.5,  hp: 0.35, cost: 8000 },
   ];
-  const EQUIP_KINDS = { weapon: { name: '武器', icon: '🗡️' }, armor: { name: '防具', icon: '🛡️' } };
+  const EQUIP_KINDS = { weapon: { name: '武器', icon: '' }, armor: { name: '防具', icon: '' } };
 
   // ---------- 武器（第7版: 召喚したときは素手。はじめの1本はもらえる。鍛冶場で作る・塔で拾う） ----------
   // classes: この武器が合う職業（合うと強く、スキルも使える）。mod: 種類ごとのくせ
@@ -744,10 +744,10 @@
   };
   // 第52版: 防具の種類（素材は EQUIP_TIERS。種類で効き方が変わる）。fits: 向いている職業（だれでも着られる）
   const ARMORS = {
-    mail:    { name: '鎧',     icon: '🛡️', mod: {},                                   fits: ['warrior', 'swordsman'], note: '守りと体力をバランスよく上げる' },
-    plate:   { name: '重鎧',   icon: '🪖', mod: { def: 1.4, hp: 1.25, spd: 0.94 },     fits: ['warrior'],              note: 'とても硬いが、動きが遅くなる' },
-    leather: { name: '革鎧',   icon: '🧥', mod: { def: 0.7, hp: 0.8, spd: 1.04, evade: 0.03 }, fits: ['thief', 'archer', 'swordsman'], note: '軽くて動きやすく、攻撃をよけやすい' },
-    robe:    { name: 'ローブ', icon: '🧙', mod: { def: 0.45, hp: 0.6, cd: 0.92, heal: 1.08 }, fits: ['mage', 'priest'], note: '守りは薄いが、技を早く使え、回復も強くなる' },
+    mail:    { name: '鎧',     icon: '', mod: {},                                   fits: ['warrior', 'swordsman'], note: '守りと体力をバランスよく上げる' },
+    plate:   { name: '重鎧',   icon: '', mod: { def: 1.4, hp: 1.25, spd: 0.94 },     fits: ['warrior'],              note: 'とても硬いが、動きが遅くなる' },
+    leather: { name: '革鎧',   icon: '', mod: { def: 0.7, hp: 0.8, spd: 1.04, evade: 0.03 }, fits: ['thief', 'archer', 'swordsman'], note: '軽くて動きやすく、攻撃をよけやすい' },
+    robe:    { name: 'ローブ', icon: '', mod: { def: 0.45, hp: 0.6, cd: 0.92, heal: 1.08 }, fits: ['mage', 'priest'], note: '守りは薄いが、技を早く使え、回復も強くなる' },
   };
   const ARMOR_ORDER = ['mail', 'plate', 'leather', 'robe'];
   // 素材（0 = 木。1〜5 は防具と同じ段階）
@@ -811,10 +811,10 @@
   };
   // 第74版: 鍛冶の方法。order = 工程の順（難易度の数だけ前から使う）。ore = 鉱石の量の倍率・grade = 等級のずれ・fx = 特別な効き目・lv = 要る鍛冶場のレベル
   const FORGE_METHODS = {
-    forge: { name: '鍛造',         icon: '🔨', lv: 1, ore: 1,   order: ['hammer', 'heat', 'quench', 'grind', 'fold', 'engrave', 'enchant', 'polish'], note: 'たたいて鍛える。ふつうの作り方' },
-    cast:  { name: '鋳造',         icon: '🫗', lv: 1, ore: 0.7, grade: -1, order: ['pour', 'quench', 'grind', 'polish', 'heat', 'engrave', 'hammer', 'enchant'], note: '型に流す。鉱石が少なくて済むが、等級が 1 つ下がる' },
-    fold:  { name: '折り返し鍛錬', icon: '📜', lv: 2, ore: 1.3, fx: { weapon: { crit: 0.02 }, armor: { hp: 0.03 } }, order: ['fold', 'hammer', 'heat', 'quench', 'grind', 'engrave', 'polish', 'enchant'], note: '何度も折り返す。鉱石が多く要るが、会心（防具は体力）が上がる' },
-    magic: { name: '魔法鍛冶',     icon: '✨', lv: 3, ore: 1,   mana: 12, fx: { weapon: { cd: 0.03 }, armor: { cd: 0.03 } }, order: ['enchant', 'hammer', 'heat', 'quench', 'engrave', 'grind', 'fold', 'polish'], note: '魔石を込める。技の待ち時間が短くなる' },
+    forge: { name: '鍛造',         icon: '', lv: 1, ore: 1,   order: ['hammer', 'heat', 'quench', 'grind', 'fold', 'engrave', 'enchant', 'polish'], note: 'たたいて鍛える。ふつうの作り方' },
+    cast:  { name: '鋳造',         icon: '', lv: 1, ore: 0.7, grade: -1, order: ['pour', 'quench', 'grind', 'polish', 'heat', 'engrave', 'hammer', 'enchant'], note: '型に流す。鉱石が少なくて済むが、等級が 1 つ下がる' },
+    fold:  { name: '折り返し鍛錬', icon: '', lv: 2, ore: 1.3, fx: { weapon: { crit: 0.02 }, armor: { hp: 0.03 } }, order: ['fold', 'hammer', 'heat', 'quench', 'grind', 'engrave', 'polish', 'enchant'], note: '何度も折り返す。鉱石が多く要るが、会心（防具は体力）が上がる' },
+    magic: { name: '魔法鍛冶',     icon: '', lv: 3, ore: 1,   mana: 12, fx: { weapon: { cd: 0.03 }, armor: { cd: 0.03 } }, order: ['enchant', 'hammer', 'heat', 'quench', 'engrave', 'grind', 'fold', 'polish'], note: '魔石を込める。技の待ち時間が短くなる' },
   };
   const FORGE_METHOD_ORDER = ['forge', 'cast', 'fold', 'magic'];
   // 第74版: ポーション。工程の順・要る薬草の数・もとの等級（回復の量は等級で上下する: 1 つにつき 4%）・錬金の練度
@@ -830,12 +830,12 @@
   const SMITH_EXP = { forge: [8, 12, 18, 26, 36, 48, 64], work: 1 };   // 鍛冶の練度: 作った素材ごと / 鍛冶場で 1 分働くごと
   // 魔物の素材の系統。fx = 素材の質（grade）1 つあたりの効き目
   const MAT_FAMS = {
-    fang:    { icon: '🦷', name: '牙・爪', fx: { crit: 0.01 },  text: (g) => '会心+' + g + '%' },
-    bone:    { icon: '🦴', name: '骨',     fx: { atk: 0.02 },   text: (g) => '攻撃+' + g * 2 + '%' },
-    hide:    { icon: '🐾', name: '皮',     fx: { hp: 0.03 },    text: (g) => 'HP+' + g * 3 + '%' },
-    scale:   { icon: '🐚', name: '鱗・殻', fx: { def: 0.03 },   text: (g) => '守り+' + g * 3 + '%' },
-    spirit:  { icon: '👻', name: '霊気',   fx: { cd: 0.02 },    text: (g) => '技の待ち時間-' + g * 2 + '%' },
-    feather: { icon: '🪶', name: '羽',     fx: { spd: 0.015 },  text: (g) => '速さ+' + Math.round(g * 1.5 * 10) / 10 + '%' },
+    fang:    { icon: '', name: '牙・爪', fx: { crit: 0.01 },  text: (g) => '会心+' + g + '%' },
+    bone:    { icon: '', name: '骨',     fx: { atk: 0.02 },   text: (g) => '攻撃+' + g * 2 + '%' },
+    hide:    { icon: '', name: '皮',     fx: { hp: 0.03 },    text: (g) => 'HP+' + g * 3 + '%' },
+    scale:   { icon: '', name: '鱗・殻', fx: { def: 0.03 },   text: (g) => '守り+' + g * 3 + '%' },
+    spirit:  { icon: '', name: '霊気',   fx: { cd: 0.02 },    text: (g) => '技の待ち時間-' + g * 2 + '%' },
+    feather: { icon: '', name: '羽',     fx: { spd: 0.015 },  text: (g) => '速さ+' + Math.round(g * 1.5 * 10) / 10 + '%' },
   };
   // 魔物の素材（塔の中で魔物を倒すと落とす）と、倉庫で合成するもの。pre = 装備の名前に使う言葉
   const MATERIALS = {
@@ -869,16 +869,16 @@
     heroBlade:    { name: '勇者の折れた剣', fam: 'bone',    grade: 6, pre: '勇者', boss: true },
     eaterEye:     { name: '星喰らいの瞳',   fam: 'spirit',  grade: 6, pre: '星喰', boss: true },
     // 第74版: 薬草（ポーションの材料）。薬草は農場で採れる。めずらしい薬草は塔で見つかる。g = 等級を上げる・n = 作れる数を増やす
-    herb:          { name: '薬草',         herb: true, icon: '🌿' },
-    moonGrass:     { name: '月光草',       herb: true, icon: '🌙', g: 1, note: '等級 +1' },
-    sunPetal:      { name: '陽だまりの花', herb: true, icon: '🌼', n: 1, note: '作れる数 +1' },
-    dragonBlossom: { name: '竜血花',       herb: true, icon: '🌺', g: 3, note: '等級 +3', floor: 30 },
+    herb:          { name: '薬草',         herb: true, icon: '' },
+    moonGrass:     { name: '月光草',       herb: true, icon: '', g: 1, note: '等級 +1' },
+    sunPetal:      { name: '陽だまりの花', herb: true, icon: '', n: 1, note: '作れる数 +1' },
+    dragonBlossom: { name: '竜血花',       herb: true, icon: '', g: 3, note: '等級 +3', floor: 30 },
     // 倉庫で合成するもの（装備の「＋α」には使わない）
-    steel:        { name: '鋼塊',           made: true, icon: '🔩' },
-    orichalcum:   { name: 'オリハルコン塊', made: true, icon: '🌟' },
-    ascend:       { name: '昇級石',         made: true, icon: '🔶' },
+    steel:        { name: '鋼塊',           made: true, icon: '' },
+    orichalcum:   { name: 'オリハルコン塊', made: true, icon: '' },
+    ascend:       { name: '昇級石',         made: true, icon: '' },
   };
-  for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '◆';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
+  for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
   // 第58版: 物資・お金・素材・ポーションの絵（ユーザーが Gemini で描いた絵を tests/cut_icons.py で img/items.webp にまとめた。1 つ 96 ドット、横 8 つ）
   const ITEM_ICONS = { cols: 8, rows: 7, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye", "tower", "rift", "party", "summon"] };
   // 魔物 → 落とす素材
@@ -905,9 +905,9 @@
   const POTIONS = {
     // 第54版: ポーションは初級・中級・上級の 3 つ（どれも HP を回復）。慎重な英雄は早め、勇敢な英雄は粘ってから飲む。仲間思いの英雄は倒れそうな仲間に渡す
     // 第57版: 金貨は使わない（魔力だけ）
-    lesser: { name: '初級ポーション', icon: '🧪', heal: 0.25, mana: 5,  lv: 1, desc: 'HP を 25% 回復' },
-    mid:    { name: '中級ポーション', icon: '⚗️', heal: 0.45, mana: 12, lv: 3, desc: 'HP を 45% 回復' },
-    high:   { name: '上級ポーション', icon: '🍷', heal: 0.7,  mana: 30, lv: 5, desc: 'HP を 70% 回復' },
+    lesser: { name: '初級ポーション', icon: '', heal: 0.25, mana: 5,  lv: 1, desc: 'HP を 25% 回復' },
+    mid:    { name: '中級ポーション', icon: '', heal: 0.45, mana: 12, lv: 3, desc: 'HP を 45% 回復' },
+    high:   { name: '上級ポーション', icon: '', heal: 0.7,  mana: 30, lv: 5, desc: 'HP を 70% 回復' },
   };
 
   // ---------- 第5版: 才能・訓練・仲・時間 ----------
@@ -1044,9 +1044,9 @@
   };
   // 第35版: 拠点（潰した巣のかがり火）に建てる守り。Lv1〜3
   const REGION_BUILD = {
-    fence: { name: '柵', icon: '🪵', desc: 'かがり火の耐久を上げ、受けるダメージを減らす', cost: [null, { wood: 15, stone: 10 }, { wood: 30, stone: 25 }, { wood: 50, stone: 45 }] },
-    tower: { name: '見張り台', icon: '🏹', desc: '近づいた敵に矢を射る', cost: [null, { wood: 20, ore: 8 }, { wood: 35, ore: 18 }, { wood: 55, ore: 32, mana: 3 }] },
-    trap:  { name: '罠', icon: '⚙', desc: '拠点に近づいた敵に、一度だけ傷を負わせる', cost: [null, { wood: 8, ore: 12 }, { wood: 16, ore: 24 }, { wood: 28, ore: 40, mana: 2 }] },
+    fence: { name: '柵', icon: '', desc: 'かがり火の耐久を上げ、受けるダメージを減らす', cost: [null, { wood: 15, stone: 10 }, { wood: 30, stone: 25 }, { wood: 50, stone: 45 }] },
+    tower: { name: '見張り台', icon: '', desc: '近づいた敵に矢を射る', cost: [null, { wood: 20, ore: 8 }, { wood: 35, ore: 18 }, { wood: 55, ore: 32, mana: 3 }] },
+    trap:  { name: '罠', icon: '', desc: '拠点に近づいた敵に、一度だけ傷を負わせる', cost: [null, { wood: 8, ore: 12 }, { wood: 16, ore: 24 }, { wood: 28, ore: 40, mana: 2 }] },
   };
   const MISSIONS = {
     hunt:    { name: '討伐', desc: '魔物の巣をすべて潰せ' },
@@ -1061,7 +1061,7 @@
     elite:   { name: '精鋭の討伐', desc: '「{name}」を倒せ' },
     thief:   { name: '奪還', desc: '{item}を持って逃げる「{name}」を捕まえろ' },
     defend:  { name: '防衛', desc: '{ward}の城壁と砦を、魔物の群れから守りぬけ（75秒）' },
-    region:  { name: '大地図の探索', desc: '霧を晴らし、魔物の巣を潰し、物資を持ち帰れ（時間になったら帰る）' },
+    region:  { name: '大地図の探索', desc: '霧を晴らし、魔物の巣を潰し、物資を持ち帰れ' },
   };
   // 第6版: 任務の手掛かり。調べた手掛かりの点数が CLUE_NEED に届くと、任務が判明する
   const CLUES = {
@@ -1108,11 +1108,11 @@
 
   // ---------- 戦闘中の命令 ----------
   const ORDERS = {
-    target: { name: '狙え', icon: '⚔️' },
-    skill:  { name: 'スキル', icon: '✦' },
-    guard:  { name: '守れ', icon: '🛡️' },
-    move:   { name: 'ここへ', icon: '📍' },
-    flee:   { name: '逃げろ', icon: '💨' },
+    target: { name: '狙え', icon: '' },
+    skill:  { name: 'スキル', icon: '' },
+    guard:  { name: '守れ', icon: '' },
+    move:   { name: 'ここへ', icon: '' },
+    flee:   { name: '逃げろ', icon: '' },
   };
 
   const data = {

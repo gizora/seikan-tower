@@ -747,15 +747,56 @@
       k.grove(12, 20, 1.1, T.BUSH); k.grove(26, 32, 1.0, T.BUSH);
       return { start: { x: 4, y: 31 }, boss: { x: bx, y: by } };
     },
+    // ---- 終焉の深淵 100 階の案 ----
+    // 「玉座への大階段」（50×38・奈落の上）: まっすぐな参道と 3 つの大階段。いちばん高い所に玉座。左右の翼からも回りこめる
+    throne(k) {
+      const c = k.sky(), cx = 25;
+      c.slab(17, 29, 33, 35, 0); c.slab(11, 21, 39, 27, 1); c.slab(16, 13, 34, 19, 2); c.slab(14, 3, 36, 11, 3);
+      c.slab(3, 12, 8, 26, 1); c.slab(41, 12, 46, 26, 1); c.slab(3, 3, 9, 10, 2); c.slab(40, 3, 46, 10, 2);
+      for (const [y, v] of [[28, 0], [20, 1], [12, 2]]) { k.rect(cx - 4, y, cx + 4, y, (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = v; }); k.stair(cx - 4, y, cx + 4, y, 4); }
+      for (const [x0, x1] of [[4, 7], [42, 45]]) { k.rect(x0, 11, x1, 11, (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = 1; }); k.stair(x0, 11, x1, 11, 4); }
+      c.bridge(6, 24, 20, 24); c.bridge(44, 24, 30, 24); c.bridge(6, 6, 20, 6); c.bridge(44, 6, 30, 6);
+      for (const y of [30, 34, 22, 26, 14, 18]) for (const x of [cx - 6, cx + 6]) k.post(x, y);
+      for (const y of [4, 7, 10]) for (const x of [16, 34]) k.post(x, y);
+      for (const x of [19, 22, 28, 31]) k.post(x, 3);
+      for (const [x, y] of [[13, 22], [13, 26], [37, 22], [37, 26], [4, 14], [4, 20], [45, 14], [45, 20], [4, 4], [45, 4]]) k.post(x, y);
+      return { start: { x: cx, y: 33 }, boss: { x: cx + 7, y: 7 }, boss2: { x: cx, y: 7 }, seat: { x: cx, y: 4 }, shape: 'void' };
+    },
+    // 「迷宮の心臓」: 三重の輪の壁。戸口はたがいちがいで、輪をめぐりながら 1 段ずつ中心の深い穴へ下りる
+    heart(k) {
+      const cx = 25, cy = 19;
+      k.tiles.fill(T.WALL);
+      k.rect(1, 1, k.w - 2, k.h - 2, (i, x, y) => { const d = Math.round(Math.hypot(x - cx, y - cy)); const v = d <= 5 ? 0 : d >= 7 && d <= 9 ? 1 : d >= 11 && d <= 13 ? 2 : d >= 15 && d <= 17 ? 3 : -1; if (v >= 0) { k.tiles[i] = T.FLOOR; k.lv[i] = v; } });
+      const door = (dx, dy, d, v) => { for (let q = -1; q <= 1; q++) { const i = k.I(cx + dx * d + dy * q, cy + dy * d + dx * q); k.tiles[i] = T.FLOOR; k.lv[i] = v; k.ramp[i] = 4 + dirIndex(dx, dy); } };
+      door(-1, 0, 14, 2); door(1, 0, 14, 2); door(0, -1, 10, 1); door(0, 1, 10, 1); door(-1, 0, 6, 0); door(1, 0, 6, 0);
+      const at = (a, d, f) => f(cx + Math.round(Math.cos(a) * d), cy + Math.round(Math.sin(a) * d));
+      for (let n = 0; n < 8; n++) { const a = (n + 0.5) * Math.PI / 4; at(a, 4.4, (x, y) => k.post(x, y)); at(a, 13, (x, y) => k.post(x, y)); if (n % 2) at(a, 17, (x, y) => k.post(x, y)); }
+      for (const a of [0.4, 2.7, 3.6, 5.8]) at(a, 10, (x, y) => { k.tiles[k.I(x, y)] = T.WATER; k.lv[k.I(x, y)] = 1; });
+      return { start: { x: cx, y: cy + 16 }, boss: { x: cx - 4, y: cy }, boss2: { x: cx, y: cy }, seat: { x: cx, y: cy - 3 } };
+    },
+    // 「砕けた世界」（奈落の上）: これまでの 9 つの区域のかけらが輪になってうかぶ。右回りか左回りでめぐり、まん中の玉座（3 段）へ
+    shards(k) {
+      const c = k.sky(), cx = 25, cy = 18;
+      c.disc(cx, cy, 8.2, 6, 3);
+      const S = [[6, 31, 0], [18, 31, 0], [31, 31, 1], [44, 30, 1], [44, 18, 2], [44, 6, 2], [25, 5, 2], [6, 6, 2], [6, 18, 1]];   // 区域 0〜8 の順
+      k.shard = new Uint8Array(k.w * k.h);
+      S.forEach(([x, y, v], n) => { const r = n % 2 ? 3.7 : 4.1; k.ell(x, y, r, r * 0.92, (i) => { k.tiles[i] = T.FLOOR; k.lv[i] = v; k.shard[i] = n + 1; }); });
+      for (const [a, b] of [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [8, 0]]) { const p = S[a], q = S[b], hz = Math.abs(p[0] - q[0]) > Math.abs(p[1] - q[1]), m = hz ? (p[1] + q[1]) >> 1 : (p[0] + q[0]) >> 1; if (hz) c.bridge(p[0], m, q[0], m); else c.bridge(m, p[1], m, q[1]); }
+      c.bridge(25, 5, 25, cy); c.bridge(44, cy, cx, cy);
+      for (let n = 0; n < 8; n++) { const a = (n + 0.5) * Math.PI / 4; k.post(Math.round(cx + Math.cos(a) * 6.6), Math.round(cy + Math.sin(a) * 4.6)); }
+      k.grove(8, 33, 0.8, T.BUSH); k.grove(42, 32, 0.8, T.BUSH);
+      return { start: { x: 5, y: 31 }, boss: { x: cx + 5, y: cy }, boss2: { x: cx, y: cy + 1 }, seat: { x: cx, y: cy - 2 }, shape: 'void', shard: k.shard };
+    },
   };
-  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle', 5: 'vortex', 6: 'shrine', 7: 'sanctum', 8: 'orbit' };   // 区域ごとに使う形（3 案から選んだもの）
-  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true }, 5: { w: 46, h: 32, shape: 'mine' }, 6: { w: 48, h: 32, shape: 'sunken', brick: true }, 7: { w: 48, h: 34, shape: 'isles' }, 8: { w: 48, h: 36, shape: 'stars', brick: true } };
+  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle', 5: 'vortex', 6: 'shrine', 7: 'sanctum', 8: 'orbit', 9: 'throne' };   // 区域ごとに使う形（3 案から選んだもの）
+  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true }, 5: { w: 46, h: 32, shape: 'mine' }, 6: { w: 48, h: 32, shape: 'sunken', brick: true }, 7: { w: 48, h: 34, shape: 'isles' }, 8: { w: 48, h: 36, shape: 'stars', brick: true }, 9: { w: 50, h: 38, shape: 'maze', brick: true } };
   function makeBossFloor(fi, seed, zone, plan) {
     const rng = mulberry(seed * 7919 + fi * 104729 + 23);
     const st = BOSS_STYLE[zone], { w, h } = st;
     const k = bossKit(w, h, rng);
     const r = BOSS_LAYOUTS[plan || BOSS_PLAN[zone]](k);
-    const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, prop: k.prop, ice: k.ice, ford: k.ford, houses: k.houses, house: new Uint8Array(w * h), brick: !!st.brick, zone, shape: st.shape, boss: plan || BOSS_PLAN[zone] };
+    const map = { w, h, tiles: k.tiles, lv: k.lv, ramp: k.ramp, prop: k.prop, ice: k.ice, ford: k.ford, houses: k.houses, house: new Uint8Array(w * h), brick: !!st.brick, zone, shape: r.shape || st.shape, boss: plan || BOSS_PLAN[zone], shard: r.shard || null };
+    if (r.seat) { for (let q = -1; q <= 1; q++) k.post(r.seat.x + q, r.seat.y); map.bossAt = r.boss2; map.seat = r.seat; }   // 第87版: 終焉の玉座。ボスは玉座の前、星の門はその横
     let { start } = r;
     for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]]) { const i = k.I(start.x + dx, start.y + dy); k.tiles[i] = T.FLOOR; k.ramp[i] = 0; }
     finishLevels(map, rng, start, { per: 0, keep: true, stairs: !!st.brick });   // 手で置いた坂のまま。行けない所だけ直す
@@ -1203,6 +1244,69 @@
     return finishMap(map, rng, mv(start), mv(goal));
   }
 
+  // ---------- 第87版: 終焉の深淵（91〜100階） ----------
+  /** 終焉の深淵: 迷宮。9×9 の升目に幅 2〜3 の通路を掘り、厚さ 2 の壁で仕切る。外の 3 段から中心の 0 段へ、石段で 1 段ずつ下りる。行き止まりはほとんど残さず、回り道がある */
+  function makeMazeMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 9);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const G = 9, w = G * 5 + 4, h = w, N = w * h, R = (n) => Math.floor(rng() * n);
+    const tiles = new Uint8Array(N).fill(T.WALL), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N);
+    const I = (x, y) => y * w + x, X = (g) => 3 + g * 5;                                 // 升目 g の通路は X(g)〜X(g)+2
+    const map = { w, h, tiles, lv, ramp, prop, zone: 9, shape: 'maze', brick: true };
+    const C = (G - 1) / 2, cell = (gx, gy) => gy * G + gx;
+    const L = new Uint8Array(G * G); for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) L[cell(gx, gy)] = Math.max(0, Math.max(Math.abs(gx - C), Math.abs(gy - C)) - 1);
+    // 広間: 2×2 の升目を 1 つの部屋にする（段は、いちばん多い段にそろえる）
+    const hall = new Int8Array(G * G).fill(-1), halls = [];
+    for (let t = 0; t < 40 && halls.length < 5; t++) {
+      const gx = R(G - 1), gy = R(G - 1), cs = [cell(gx, gy), cell(gx + 1, gy), cell(gx, gy + 1), cell(gx + 1, gy + 1)];
+      if (cs.some(c => hall[c] >= 0) || cs.includes(cell(C, C)) || gx + gy < 2 || new Set(cs.map(c => L[c])).size > 1 && rng() < 0.5) continue;
+      if (halls.some(o => Math.abs(o.gx - gx) < 3 && Math.abs(o.gy - gy) < 3)) continue;
+      const v = cs.map(c => L[c]).sort((a, b) => a - b)[2]; for (const c of cs) { L[c] = v; hall[c] = halls.length; }
+      halls.push({ gx, gy, v });
+    }
+    // 通路: 全部の升目がつながるように結ぶ。段のちがう升目どうしは後まわしにして、階段を増やしすぎない
+    const par = Array.from({ length: G * G }, (_, i) => i), root = (i) => (par[i] === i ? i : (par[i] = root(par[i])));
+    const E = []; for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) for (const [dx, dy] of [[1, 0], [0, 1]]) { if (gx + dx >= G || gy + dy >= G) continue; const a = cell(gx, gy), b = cell(gx + dx, gy + dy), d = Math.abs(L[a] - L[b]); if (d < 2) E.push({ a, b, d, hz: !!dx, same: hall[a] >= 0 && hall[a] === hall[b], k: rng() + d * 0.55 }); }
+    E.sort((p, q) => (q.same - p.same) || p.k - q.k);
+    const deg = new Uint8Array(G * G), open = (e) => { e.on = true; deg[e.a]++; deg[e.b]++; };
+    for (const e of E) { const p = root(e.a), q = root(e.b); if (p !== q) { par[p] = q; open(e); } else if (e.same || rng() < (e.d ? 0.1 : 0.14)) open(e); }
+    for (let c = 0; c < G * G; c++) if (deg[c] < 2 && c) { const o = E.filter(e => !e.on && (e.a === c || e.b === c)).sort((p, q) => p.d - q.d); if (o.length) open(o[0]); }   // 行き止まりを回り道に
+    const fill = (x0, y0, x1, y1, f) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) f(I(x, y), x, y); };
+    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) fill(X(gx), X(gy), X(gx) + 2, X(gy) + 2, (i) => { tiles[i] = T.FLOOR; lv[i] = L[cell(gx, gy)]; });
+    for (const e of E) {
+      const ax = X(e.a % G), ay = X((e.a / G) | 0), [x0, y0] = e.hz ? [ax + 3, ay] : [ax, ay + 3];
+      if (!e.on) {                                                       // 仕切り: ところどころ壁が落ちて、紅い裂け目になっている
+        if (rng() < 0.15) fill(x0, y0, x0 + (e.hz ? 1 : 2), y0 + (e.hz ? 2 : 1), (i) => { tiles[i] = T.WATER; lv[i] = Math.min(L[e.a], L[e.b]); });
+        continue;
+      }
+      for (let q = 0; q < 2; q++) for (let k = 0; k < 3; k++) {
+        const i = e.hz ? I(x0 + q, y0 + k) : I(x0 + k, y0 + q); tiles[i] = T.FLOOR;
+        lv[i] = q ? L[e.b] : L[e.a];
+        if (L[e.a] > L[e.b] && q === 1) ramp[i] = 4 + (e.hz ? 2 : 4);
+        if (L[e.a] < L[e.b] && q === 0) ramp[i] = 4 + (e.hz ? 1 : 3);
+      }
+    }
+    for (const o of halls) {                                             // 広間: まん中のすき間も床に。柱か、紅い裂け目
+      const x = X(o.gx), y = X(o.gy); fill(x, y, x + 7, y + 7, (i) => { tiles[i] = T.FLOOR; lv[i] = o.v; });
+      if (rng() < 0.5) fill(x + 3, y + 3, x + 4, y + 4, (i) => { tiles[i] = T.WATER; }); else for (const [px, py] of [[2, 2], [5, 2], [2, 5], [5, 5]]) { tiles[I(x + px, y + py)] = T.WALL; prop[I(x + px, y + py)] = 1; }
+    }
+    // 中心の広間（0 段）: 柱に囲まれた出口
+    const cx = X(C) + 1; fill(cx - 4, cx - 4, cx + 4, cx + 4, (i) => { tiles[i] = T.FLOOR; lv[i] = 0; ramp[i] = 0; });
+    for (const [dx, dy] of [[3, 3], [-3, 3], [3, -3], [-3, -3]]) { tiles[I(cx + dx, cx + dy)] = T.WALL; prop[I(cx + dx, cx + dy)] = 1; }
+    // 通路に変化: 壁ぎわの 1 列をふさいで幅 2 に・黒い草むら
+    const linked = new Set(E.filter(e => e.on).flatMap(e => (e.hz ? [e.a + ':r', e.b + ':l'] : [e.a + ':d', e.b + ':u'])));
+    for (let c = 1; c < G * G; c++) {
+      const gx = c % G, gy = (c / G) | 0; if (hall[c] >= 0 || Math.max(Math.abs(gx - C), Math.abs(gy - C)) < 2) continue;
+      const x = X(gx), y = X(gy), k = rng();
+      if (k < 0.28) { const s = ['l', 'r', 'u', 'd'].filter(q => !linked.has(c + ':' + q)); if (!s.length) continue; const q = s[R(s.length)]; for (let t = 0; t < 3; t++) tiles[q === 'l' ? I(x, y + t) : q === 'r' ? I(x + 2, y + t) : q === 'u' ? I(x + t, y) : I(x + t, y + 2)] = T.WALL; } else if (k < 0.42) { const i = I(x + 2 * R(2), y + 2 * R(2)); if (!ramp[i]) tiles[i] = T.BUSH; }
+    }
+    const start = { x: X(0) + 1, y: X(0) + 1 }, goal = { x: cx, y: cx };
+    finishLevels(map, rng, start, { per: 0, stairs: true, keep: true });
+    for (let i = 0; i < N; i++) if (tiles[i] !== T.WALL) prop[i] = 0;
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
   /** 出口を決めて仕上げる。goal がなければ、いちばん遠い所（遠くにいちばん高い段があればそこ） */
   function finishMap(map, rng, start, goal) {
     const { w, h, tiles, lv, ramp } = map, N = w * h, dist = bfs(map, start.x, start.y);
@@ -1213,7 +1317,7 @@
     map.start = start; map.exit = { x: best % w, y: (best / w) | 0 }; map.dist = dist; map.far = far; map.rng = rng;
     return map;
   }
-  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap, 5: makeMineMap, 6: makeSunkenMap, 7: makeIslesMap, 8: makeStarMap };
+  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap, 5: makeMineMap, 6: makeSunkenMap, 7: makeIslesMap, 8: makeStarMap, 9: makeMazeMap };
 
   /** その階のマップを作る（seed が同じなら同じマップ） */
   function makeMap(fi, seed) {
@@ -1770,7 +1874,7 @@
     for (let c = 0; c < campCount; c++) {
       const isBossCamp = boss && c === campCount - 1;
       const wave = isBossCamp ? waves.find(wv => wv.some(k => D.ENEMIES[k].boss)) : normalWaves[c % Math.max(1, normalWaves.length)] || waves[0];
-      const spot = isBossCamp ? map.exit : placeAt(map, 0.25 + c * 0.18, 0.55 + c * 0.15, placed, 7) || placeAt(map, 0.2, 1, placed, 4);
+      const spot = isBossCamp ? map.bossAt || map.exit : placeAt(map, 0.25 + c * 0.18, 0.55 + c * 0.15, placed, 7) || placeAt(map, 0.2, 1, placed, 4);
       if (!spot) continue;
       placed.push(spot);
       const camp = { id: c, x: spot.x, y: spot.y, boss: isBossCamp, cleared: false, units: [] };
@@ -1873,7 +1977,7 @@
       this.mission.clues = this.clueNeed;
       const m = D.MISSIONS[kind];
       this.note(`${this.label}に入った。任務「${m.name}: ${D.missionDesc(kind, this.mission.names)}」`, 'mission');
-      if (this.story) this.note('📖 ' + this.story.brief, 'story');
+      if (this.story) this.note(this.story.brief, 'story');
     } else {
       this.note(`${this.label}に入った。任務はまだわからない。手掛かりを探そう`, 'mission');
       if (this.scout >= 3 && this.clues.length) this.note(`見張り塔の偵察で、手掛かりの場所が${this.clues.length}つわかっている`, 'sys');
@@ -2247,7 +2351,7 @@
     if (!u.skill) { u.skill = tech; u.skillIdx = u.skills.length - 1; }
     u.skillT = Math.min(u.skillT, 0.5);
     this.learned.push({ heroId: u.heroId, tech: id, cond });
-    this.note(`${u.name}が閃いた —— 技「${tech.name}」を覚えた（${D.INSPIRE_NAMES[cond]}）`, 'inspire', u);
+    this.note(`${u.name}が閃いた。技「${tech.name}」を覚えた（${D.INSPIRE_NAMES[cond]}）`, 'inspire', u);
     this.emit({ type: 'inspire', unit: u.id, tech: id, cond });
   };
   P.heal = function (a, t, mult) {
@@ -2381,8 +2485,8 @@
     this.mission.revealed = true;
     this.mission.clues = this.clueNeed || D.CLUE_NEED;
     const m = D.MISSIONS[this.mission.kind];
-    this.note(`${by.name}が${how || '手掛かりをつなぎ合わせた'} —— 任務「${m.name}: ${D.missionDesc(this.mission.kind, this.mission.names)}」が判明`, 'mission', by);
-    if (this.story) this.note('📖 ' + this.story.brief, 'story');
+    this.note(`${by.name}が${how || '手掛かりをつなぎ合わせた'}。任務「${m.name}: ${D.missionDesc(this.mission.kind, this.mission.names)}」が判明`, 'mission', by);
+    if (this.story) this.note(this.story.brief, 'story');
     this.emit({ type: 'mission', mission: this.mission });
     if (this.mission.kind === 'escort' && this.npc.met) this.npc.following = true;
     if (this.mission.kind === 'survive') { this.mission.surviveStarted = true; this.surviveSpawnT = 4; }
@@ -3090,7 +3194,7 @@
     if (plan === 'split') others.forEach((h, i) => { h.group = i % 2 ? 'A' : 'B'; });
     if (plan === 'scout') others.slice().sort((a, b) => b.spd - a.spd)[0].group = 'S';
     const msg = { together: 'まとまって進む', split: '二手に分かれて探す', scout: `${(others.find(h => h.group === 'S') || {}).name || ''}を偵察に出す`, hold: '守りを固めて待つ' }[plan];
-    this.note(`${L.name}が指示を出した —— ${msg}`, 'order', L);
+    this.note(`${L.name}が指示を出した。${msg}`, 'order', L);
     this.emit({ type: 'plan', plan, leader: L.id });
     return true;
   };

@@ -225,26 +225,26 @@
     },
     abyss: {    // 終焉の深淵（91〜100階）: 黒と紅。絶望の結晶
       atlas: {
-        floor: { type: 'stones', pal: ['#1e1418', '#22171c', '#261a20', '#1a1115'], mortar: '#080406', split: 0.3, crack: 0.45, speck: 0.003 },
-        floor2: { type: 'stones', pal: ['#20151a', '#24181e'], mortar: '#d02a6a', split: 0.35, crack: 0.3, speck: 0.003, glowMortar: true },
-        path: { type: 'stones', pal: ['#2c2026', '#32242a', '#38282e'], mortar: '#100a0c', split: 0.1, crack: 0.2, speck: 0.003 },
-        top1: { type: 'patchy', base: '#160e12', hi: '#24141a', thr: 0.5, sp: '#ff4a8a', rate: 0.004 },
-        top2: { type: 'patchy', base: '#1a1014', hi: '#2c1a20', thr: 0.55, sp: '#4a2a34', rate: 0.004 },
-        cliff: { type: 'cliff', pal: ['#140c10', '#1a1014', '#100a0c', '#1e1418'], vein: '#a01a50', veinHi: '#ff5aa0', veins: 4 },
-        wall: { type: 'bricks', top: '#2e1e24', bot: '#1c1216', edge: '#8a2a4a', mortar: '#060304' },
-        liquid: { type: 'liquid', base: '#2a0618', light: '#4a0a2a', crack: '#ff4a9a', sparkle: '#ffb0d0', cracks: 6 },
-        slab: { type: 'stones', pal: ['#30222a', '#362630', '#2a1e24'], mortar: '#100a0c', split: 0.1, crack: 0.3, speck: 0.003 },
+        floor: { type: 'stones', pal: ['#46403f', '#4c4544', '#524a48', '#403a3a'], mortar: '#140c0c', split: 0.3, crack: 0.3, speck: 0.003 },   // 第87版: 迷宮の通路が見えるよう明るく
+        floor2: { type: 'stones', pal: ['#423a3a', '#484040'], mortar: '#d81c2c', split: 0.35, crack: 0.3, speck: 0.003, glowMortar: true },
+        path: { type: 'stones', pal: ['#685c5a', '#706462', '#625654'], mortar: '#241616', split: 0.1, crack: 0.2, speck: 0.003 },
+        top1: { type: 'patchy', base: '#3a2022', hi: '#4a2a2a', thr: 0.5, sp: '#ff4a3a', rate: 0.004 },
+        top2: { type: 'patchy', base: '#361e20', hi: '#442628', thr: 0.55, sp: '#5a3030', rate: 0.004 },
+        cliff: { type: 'cliff', pal: ['#140c10', '#1a1014', '#100a0c', '#1e1418'], vein: '#a01620', veinHi: '#ff4a3a', veins: 4 },
+        wall: { type: 'bricks', top: '#3a262e', bot: '#22161a', edge: '#b03038', mortar: '#0a0406' },
+        liquid: { type: 'liquid', base: '#2a0408', light: '#4a080e', crack: '#ff3a2a', sparkle: '#ffb8a0', cracks: 6 },
+        slab: { type: 'stones', pal: ['#5c5050', '#645858', '#564a4a'], mortar: '#1c1010', split: 0.1, crack: 0.3, speck: 0.003 },
       },
-      liquidMat: { color: 0x8a1a4a, opacity: 0.45, shininess: 120, emissive: 0x3a0418 },
-      glow: { shape: 'crystal', color: 0xff6ab0, emissive: 0xc01a60, rim: 0xff70b8, pool: [255, 80, 150], n: 0.9 },
-      lamp: { kind: 'brazier', color: 0xff6a8a, light: 0xff3a6a, power: 2.4 },
+      liquidMat: { color: 0x8a1418, opacity: 0.45, shininess: 120, emissive: 0x3a0406 },
+      glow: { shape: 'crystal', color: 0xff4a50, emissive: 0xb01018, rim: 0xff5a58, pool: [255, 50, 50], n: 0.9 },
+      lamp: { kind: 'brazier', color: 0xff8a5a, light: 0xff5a38, power: 2.4 },
       deco: [['obsidian', 0.6], ['bone', 0.2], ['rock', 0.2]], decoRate: 0.36, decoColor: { obsidian: 0x1a0c14 }, rock: 0x241a1e, tuft: null, tuftRate: 0, bushTuft: 'dark',
-      wisps: { color: 0xff7ab8, n: 12, size: 0.08 }, rise: { color: 0xff5a9a, n: 60, size: 0.05 }, fall: { color: 0x3a2a30, n: 50, size: 0.05 },
+      wisps: { color: 0xff7a60, n: 12, size: 0.08 }, rise: { color: 0xff5a40, n: 60, size: 0.05 }, fall: { color: 0x3a2a30, n: 50, size: 0.05 },
       boids: null,
-      mist: { color: '#5a1a3a', opacity: 0.24 }, shafts: { color: 0xff7ab0, n: 2, opacity: 0.08 },
-      light: { bg: 0x0e0408, near: 17, far: 46, sun: 0xc89aaa, sunI: 0.5, sunDir: [0.4, 0.7, -0.4], hemi: 0x5a3448, hemiG: 0x100408, hemiI: 0.48, hero: 0xffe0ec, heroI: 1.5 },
-      grade: { saturation: 0.96, contrast: 1.12, tint: [1.02, 0.98, 1.0], lift: [0.03, 0.006, 0.016], vignette: 0.6, filmic: 0.55, shadowTint: [1.0, 0.9, 1.06], highTint: [1.08, 0.98, 1.0] },
-      selfLit: 0.3, rimColor: 0xff8ac0,
+      mist: { color: '#4a1618', opacity: 0.24 }, shafts: { color: 0xff7a68, n: 2, opacity: 0.08 },
+      light: { bg: 0x0e0408, near: 17, far: 46, sun: 0xffdccc, sunI: 0.85, sunDir: [0.4, 0.7, -0.4], hemi: 0x968a88, hemiG: 0x2a1212, hemiI: 0.8, hero: 0xffe8e0, heroI: 1.5 },
+      grade: { saturation: 0.96, contrast: 1.12, tint: [1.02, 0.98, 1.0], lift: [0.03, 0.006, 0.008], vignette: 0.6, filmic: 0.55, shadowTint: [1.04, 0.94, 0.96], highTint: [1.08, 0.98, 1.0] },
+      selfLit: 0.3, rimColor: 0xff9080,
     },
   };
   const ZONE_THEME = ['meadow', 'necro', 'frost', 'garm', 'nox', 'volcano', 'sea', 'sky', 'astra', 'abyss'];
@@ -521,6 +521,11 @@
       const top = new THREE.CylinderGeometry(0.21, 0.21, 0.12, 8, 1, false, 0, Math.PI); top.rotateX(Math.PI / 2); top.rotateZ(Math.PI / 2); top.rotateY(Math.PI / 2); tr(top, 0, 0.55, 0);
       const base = tr(new THREE.BoxGeometry(0.52, 0.08, 0.22), 0, 0.04, 0);
       g = merged([s, top, base]);
+    } else if (shape === 'seat') {   // 第87版: 終焉の玉座。3 段の台、高い背もたれ、とがった飾り
+      const b = (w, h, d, x, y, z) => tr(new THREE.BoxGeometry(w, h, d), x, y, z), sp = (r, h, x, y, z) => { const c = new THREE.ConeGeometry(r, h, 4); c.rotateY(Math.PI / 4); return tr(c, x, y, z); };
+      g = groupedGeo([[b(3, 0.24, 1.5, 0, 0.12, 0.1), b(2.3, 0.24, 1.2, 0, 0.36, 0), b(1.3, 0.45, 0.8, 0, 0.7, 0), b(1.5, 2.6, 0.24, 0, 1.75, -0.42), b(0.24, 0.42, 0.8, -0.72, 1.05, 0), b(0.24, 0.42, 0.8, 0.72, 1.05, 0),
+        b(0.3, 3.1, 0.34, -0.9, 1.9, -0.42), b(0.3, 3.1, 0.34, 0.9, 1.9, -0.42), sp(0.26, 0.9, -0.9, 3.9, -0.42), sp(0.26, 0.9, 0.9, 3.9, -0.42), sp(0.36, 1.3, 0, 3.7, -0.42), sp(0.2, 0.8, -0.48, 3.4, -0.42), sp(0.2, 0.8, 0.48, 3.4, -0.42)],
+        [b(1.05, 0.08, 0.66, 0, 0.95, 0.04), b(0.8, 1.7, 0.04, 0, 1.95, -0.28), b(0.16, 0.16, 0.1, -0.9, 3.0, -0.24), b(0.16, 0.16, 0.1, 0.9, 3.0, -0.24)]]);
     } else if (shape === 'column') {
       g = merged([tr(new THREE.BoxGeometry(0.5, 0.14, 0.5), 0, 0.07, 0), tr(new THREE.CylinderGeometry(0.17, 0.19, 1.1, 8), 0, 0.69, 0), tr(new THREE.CylinderGeometry(0.2, 0.17, 0.1, 8), 0, 1.27, 0)]);
     } else if (shape === 'rock') {
@@ -541,7 +546,7 @@
   const LAMP_Y = { pillar: 1.55, post: 1.22, brazier: 1.02 };
 
   /** 第85版: 島の下に広がる空。浮島は雲海（下の層と、うすい上の層）、星の海は星雲と星。くり返してもつながる絵 */
-  function makeSky(clouds) {
+  function makeSky(clouds, abyss) {
     const S = 256, rnd = root.Scenery ? root.Scenery.rng(clouds ? 71 : 81) : Math.random;
     const paint = (bg, blobs) => {
       const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d');
@@ -560,6 +565,10 @@
       layer(paint('#2f68b8', (at) => { puff(at, 12, '86,140,206', 0.6, 24, 60); bank(at, 9, '128,168,216', 0.75, 10, 22); }), -7, 40, 1, -3),
       layer(paint(null, (at) => { bank(at, 7, '206,218,238', 0.85, 6, 15); }), -3.2, 30, 0.9, -2),
     ];
+    if (abyss) return [layer(paint('#0a0206', (at) => {   // 第87版: 奈落。紅い渦の雲と火の粉
+      puff(at, 9, '110,14,40', 0.4, 26, 66); puff(at, 7, '60,8,48', 0.45, 24, 60); puff(at, 4, '220,50,60', 0.2, 14, 40);
+      for (let i = 0; i < 150; i++) { const b = rnd(); at(Math.floor(rnd() * S), Math.floor(rnd() * S), (g) => { g.fillStyle = b > 0.85 ? '#ffb0a0' : 'rgba(255,80,100,0.5)'; g.fillRect(0, 0, b > 0.95 ? 2 : 1, 1); }); }
+    }), -5, 24, 1, -3)];
     return [layer(paint('#05040f', (at) => {
       puff(at, 9, '70,40,130', 0.35, 26, 66); puff(at, 6, '30,60,140', 0.35, 24, 60); puff(at, 4, '150,50,120', 0.22, 16, 44);
       for (let i = 0; i < 260; i++) { const b = rnd(), s = b > 0.95 ? 2 : 1; at(Math.floor(rnd() * S), Math.floor(rnd() * S), (g) => { g.fillStyle = b > 0.8 ? '#ffffff' : b > 0.5 ? 'rgba(200,200,255,0.7)' : 'rgba(160,160,230,0.4)'; g.fillRect(0, 0, s, s); }); }
@@ -571,7 +580,7 @@
     const { world, map, T, toWorld, SC, trailPaths } = api;
     const W = map.w, Hh = map.h, M = 4, TW = W + M * 2, TH = Hh + M * 2;
     const big = W * Hh > 2500, CH = 20;
-    const isles = map.shape === 'isles', stars = map.shape === 'stars', sky = isles || stars;   // 第85版: 床のない所が空の区域
+    const isles = map.shape === 'isles', stars = map.shape === 'stars', abyss = map.shape === 'void', maze = map.shape === 'maze', sky = isles || stars || abyss;   // 第85版: 床のない所が空の区域
     const tileAt = (x, y) => (x < 0 || y < 0 || x >= W || y >= Hh) ? (sky ? T.WATER : T.WALL) : map.tiles[y * W + x];
     const passable = (t) => t !== T.WALL && t !== T.WATER;
     const seed = map.tiles.reduce((a, v, i) => (a + v * (i % 89)) % 100000, 23);
@@ -603,7 +612,7 @@
     const isProp = (x, y) => !!(map.prop && inMap(x, y) && map.prop[y * W + x]);   // 第81版: 低い置き物（墓石・氷の柱）
     const isFord = (x, y) => !!(map.ford && inMap(x, y) && map.ford[y * W + x]), isHouse = (x, y) => !!(map.house && inMap(x, y) && map.house[y * W + x]);   // 第82版: 浅瀬・家
     const isIce = (x, y) => !!(map.ice && inMap(x, y) && map.ice[y * W + x]);
-    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return (sky ? 0 : 0.03) + lvAt(tx, ty) * LVH; if (isHouse(tx, ty)) return 1.15 + lvAt(tx, ty) * LVH; if (t === T.WALL) return (map.shape === 'mine' ? [0, 0.8, 1.05, 1.3] : H_WALL)[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return sky ? -3 : (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
+    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return (sky ? 0 : 0.03) + lvAt(tx, ty) * LVH; if (isHouse(tx, ty)) return 1.15 + lvAt(tx, ty) * LVH; if (t === T.WALL) return (map.shape === 'mine' ? [0, 0.8, 1.05, 1.3] : maze ? [0, 0.95, 1.05, 1.4] : H_WALL)[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return sky ? -3 : (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
     // 坂のマスの四すみの高さ [x0z0, x1z0, x0z1, x1z1]（上る向きの側が 1 段上）
     const cornerH = (tx, ty) => {
       if (!map.ramp || !inMap(tx, ty)) return null;
@@ -615,11 +624,17 @@
     const isRamp = (tx, ty) => !!(map.ramp && inMap(tx, ty) && map.ramp[ty * W + tx]);
     const nearWall = (tx, ty) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WALL);
     const SIDE4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const shardAt = (x, y) => (map.shard && inMap(x, y) ? map.shard[y * W + x] : 0);
+    const SHARD = [null, [0.7, 2.6, 0.5], [0.8, 1.7, 1.4], [1.4, 2.9, 3.8], [2.6, 1.7, 0.55], [1.15, 0.95, 3.0], [2.9, 0.65, 0.28], [0.4, 2.4, 2.2], [2.3, 2.9, 2.8], [0.7, 1.15, 3.4]];   // 第87版: 世界のかけらの色（緑・骨・氷・獣・影・溶岩・海・空・星）
+    const SHARD_DECO = [null, 'pine', 'grave', 'ice', 'bone', 'column', 'obsidian', 'column', 'tree', 'ice'];
     const topCell = (tx, ty, t) => {
       if (stairOf(tx, ty)) return CELL.slab;
       if (isles && isFord(tx, ty)) return CELL.slab;   // 白い石の橋
       if (stars && isFord(tx, ty)) return CELL.path;
-      if (isProp(tx, ty)) return mine || sunken || sky ? CELL.floor : CELL.floor2;
+      if (shardAt(tx, ty)) return CELL.slab;
+      if (abyss && isFord(tx, ty)) return CELL.path;
+      if (maze && t === T.WALL && !isProp(tx, ty)) return depthAt(tx, ty) <= 2 && h2(tx, ty, 1) < 0.2 ? CELL.top1 : CELL.top2;   // 壁の上は黒い土（床の石と見分ける）
+      if (isProp(tx, ty)) return mine || sunken || sky || maze ? CELL.floor : CELL.floor2;
       if (map.shape === 'frost' && isRamp(tx, ty)) return CELL.top1;   // 氷の国の坂は雪の面
       if (isIce(tx, ty)) return CELL.liquid;
       if (isFord(tx, ty)) return sunken ? CELL.floor2 : CELL.path;
@@ -631,6 +646,7 @@
       if (isles) return map.boss === 'sanctum' && lvAt(tx, ty) && tx > 13 && tx < 35 ? CELL.slab : CELL.floor;   // 大神殿は白い石の床
       if (stars && map.boss && Math.abs(tx - map.exit.x) < 6 && Math.abs(ty - map.exit.y) < 6 && Math.abs((tx - map.exit.x) * (ty - map.exit.y)) <= 2) return CELL.path;   // ボスの足もとの星の紋章
       if (stars) return (Math.floor(Math.hypot(tx - W / 2, ty - Hh / 2)) % 3) ? CELL.floor : CELL.floor2;   // 輪のもよう
+      if (maze || abyss) return Math.max(Math.abs(tx - (map.bossAt || map.exit).x), Math.abs(ty - (map.bossAt || map.exit).y)) === (map.boss ? 3 : 2) || h2(tx >> 1, ty >> 1, 5) < 0.16 ? CELL.floor2 : CELL.floor;   // 第87版: 紅く光る割れ目
       if (mine || sunken) return CELL.floor;   // 第83版: 坑道は灰の地面だけ（溶岩の岸は lvShade でこがす）。遺跡の砂の色は浅瀬だけに使う
       return nearWall(tx, ty) && h2(tx, ty, 2) < 0.5 ? CELL.floor2 : h2(tx, ty, 3) < 0.15 ? CELL.floor2 : CELL.floor;
     };
@@ -643,14 +659,14 @@
       return CELL.cliff;
     };
     const nox = map.shape === 'nox';
-    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvAt(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvAt(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : 1) * (tileAt(tx, ty) === T.WATER ? (lava ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
+    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvAt(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvAt(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : maze || abyss ? 1.5 : 1) * (tileAt(tx, ty) === T.WATER ? (lava || maze ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : maze || abyss ? 0.22 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
-    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, stairOf, stepH: LVH, lvShade, edgeTrim, wallK: mine ? 1.9 : 1, footShade: mine ? 0.42 : isles ? 0.22 : 0, stairNose: isles ? 1.35 : stars ? 1.7 : 0, hang: sky ? (tx, ty, vx, vy) => lvAt(tx, ty) * LVH - (isFord(tx, ty) || isRamp(tx, ty) ? 0.3 : stars ? 0.6 : 0.55 + lvAt(tx, ty) * 0.35 + h2(vx, vy, 9) * h2(vx, vy, 9) * 1.5) : null, material: terrainMat });
+    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, stairOf, stepH: LVH, lvShade, edgeTrim, wallTrim: maze, wallTop: maze ? 3 : 0, wallK: mine ? 1.9 : 1, footShade: mine ? 0.42 : isles ? 0.22 : 0, stairNose: isles ? 1.35 : stars || abyss || maze ? 1.7 : 0, tint: map.shard ? (tx, ty) => SHARD[shardAt(tx, ty)] : null, hang: sky ? (tx, ty, vx, vy) => lvAt(tx, ty) * LVH - (isFord(tx, ty) || isRamp(tx, ty) ? 0.3 : stars ? 0.6 : 0.55 + lvAt(tx, ty) * 0.35 + h2(vx, vy, 9) * h2(vx, vy, 9) * 1.5) : null, material: terrainMat });
     const terrainMesh = blocks.mesh, terrainCols = blocks.cols;
     world.scene.add(terrainMesh);
-    const skyPlane = sky ? makeSky(isles) : null;
+    const skyPlane = sky ? makeSky(isles, abyss) : null;
     if (skyPlane) for (const m of skyPlane) world.scene.add(m);
 
     // ---------- 置くもの ----------
@@ -685,7 +701,8 @@
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), p = toWorld(tx, ty, map);
       const jx = (r() - 0.5) * 0.45, jz = (r() - 0.5) * 0.45;
-      if (isProp(tx, ty)) { const kind = th.deco[0][0]; put(kind, tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: (0.95 + r() * 0.3) * (sunken && map.boss && lvAt(tx, ty) >= 2 ? 1.7 : 1), ry: kind === 'grave' ? Math.PI / 4 + (r() - 0.5) * 0.3 : r() * 6.3 }); continue; }
+      if (map.seat && ty === map.seat.y && Math.abs(tx - map.seat.x) <= 1) { if (tx === map.seat.x) put('seat', tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: 1, ry: 0 }); continue; }
+      if (isProp(tx, ty)) { const kind = abyss ? 'column' : th.deco[0][0]; put(kind, tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: (0.95 + r() * 0.3) * (sunken && map.boss && lvAt(tx, ty) >= 2 || abyss ? 1.7 : 1), ry: kind === 'grave' ? Math.PI / 4 + (r() - 0.5) * 0.3 : r() * 6.3 }); continue; }
       if (isHouse(tx, ty)) {   // 第82版: 家の壁に窓（ところどころ灯りがつく）と戸口
         for (const [dx, dy] of SIDE) {
           if (!passable(tileAt(tx + dx, ty + dy))) continue;
@@ -708,13 +725,14 @@
         continue;
       }
       if (t === T.WATER && sky) continue;
-      if (t === T.WATER) { put(dim && !lava ? 'deep' : 'liquid', tx, ty, { x: p.x, z: p.z, y: (sunken ? -0.06 : dim ? -0.26 : -0.05) + lvAt(tx, ty) * LVH }); continue; }
+      if (t === T.WATER) { put(dim && !lava && !maze ? 'deep' : 'liquid', tx, ty, { x: p.x, z: p.z, y: (sunken ? -0.06 : dim ? -0.26 : -0.05) + lvAt(tx, ty) * LVH }); continue; }
       if (isIce(tx, ty)) { put('liquid', tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty) + 0.012 }); continue; }   // 凍った湖: 氷の面に光をのせる
       if (sunken && isFord(tx, ty)) { put('liquid', tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty) + 0.03 }); continue; }   // 第83版: 浅瀬は、砂の上にうすい水
       const y = heightOf(tx, ty) + (isRamp(tx, ty) ? LVH / 2 : 0);
       if (isRamp(tx, ty)) continue;   // 第80版: 坂の上には何も置かない
       if (t === T.BUSH) { for (let i = 0; i < 3; i++) put('bush', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.4, ry: r() * 6.3, tint: 1.0 + r() * 0.2 }); continue; }
       if (isPath(tx, ty) || sky && isFord(tx, ty)) continue;
+      if (shardAt(tx, ty) && r() < 0.42 && SIDE.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER)) { put(SHARD_DECO[shardAt(tx, ty)], tx, ty, { x: p.x, z: p.z, y, s: 0.8 + r() * 0.4, ry: r() * 6.3 }); continue; }
       const nW = SIDE.filter(([dx, dy]) => { const q = tileAt(tx + dx, ty + dy); return q === T.WALL || sky && q === T.WATER; }).length;
       const nearStart = !startLit && Math.hypot(tx - map.start.x, ty - map.start.y) < 4.5;
       if (nW >= 1 && !(sky && [-2, -1, 0, 1, 2].some(a => [-2, -1, 0, 1, 2].some(b => isProp(tx + a, ty + b)))) && lampCount() < LMAX && (nearStart || r() < 0.14) && lights.every(l => l.kind !== 'lamp' || Math.hypot(l.tx - tx, l.ty - ty) > LGAP)) {
@@ -771,6 +789,7 @@
       else if (shape === 'deadtree') m = new THREE.MeshLambertMaterial({ color: c || 0x3a3036, flatShading: true });
       else if (shape === 'bone') m = new THREE.MeshLambertMaterial({ color: c || 0xcfc6ae, flatShading: true });
       else if (shape === 'grave') m = new THREE.MeshLambertMaterial({ color: c || 0x6a6874, flatShading: true });
+      else if (shape === 'seat') m = [new THREE.MeshLambertMaterial({ color: 0x6a5c5e, flatShading: true }), new THREE.MeshBasicMaterial({ color: 0xc01c24 })];
       else if (shape === 'column') m = new THREE.MeshLambertMaterial({ color: c || 0x5a5664, flatShading: true });
       else m = new THREE.MeshLambertMaterial({ color: th.rock, flatShading: true });
       return (decoMats[shape] = m);

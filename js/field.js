@@ -911,7 +911,7 @@
     const shadow = W3.blobShadow(0.42);
     const mk = (color) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ color, depthTest: false })); sp.center.set(0, 0.5); sp.renderOrder = 9; sp.layers.set(W3.CRISP); return sp; };
     const barBg = mk(0x120a10), bar = mk(0x6ad0ff);
-    const icon = W3.iconSprite('👑', '#ffd36a', 0.55);
+    const icon = W3.iconSprite('主', '#ffd36a', 0.55);
     for (const x of [mesh, shadow, barBg, bar, icon]) world.scene.add(x);
     let hitT = 0;
     return {
@@ -1550,7 +1550,7 @@
         if (g) { g.gesture = { pose: 'point', t: 0.9 }; number(e.from, '薬を渡す', 'heal'); }
         break;
       }
-      case 'drop': { const M = D.MATERIALS[e.mat]; if (M) { number(e.id, (M.icon || '◆') + (e.n > 1 ? '×' + e.n : ''), 'drop', D.itemIcon(e.mat) ? D.itemIcon(e.mat) + (e.n > 1 ? '<b>×' + e.n + '</b>' : '') : null); fxAtUnit('pickups/collect-burst', e.id, 0.5, 1 / 24); } break; }   // 第54版: 魔物の素材。第58版: 名前は出さず絵だけ（まとめて結果の画面に出す）
+      case 'drop': { const M = D.MATERIALS[e.mat]; if (M) { number(e.id, M.name + (e.n > 1 ? '×' + e.n : ''), 'drop', D.itemIcon(e.mat) ? D.itemIcon(e.mat) + (e.n > 1 ? '<b>×' + e.n + '</b>' : '') : null); fxAtUnit('pickups/collect-burst', e.id, 0.5, 1 / 24); } break; }   // 第54版: 魔物の素材。第58版: 名前は出さず絵だけ（まとめて結果の画面に出す）
       case 'note': if (e.kind === 'slack' && e.unit) fxAtUnit('status/sleep', e.unit, 2.1, 1 / 32); break;
       default: break;
     }
@@ -1824,9 +1824,9 @@
       const m = ex.mission;
       const seen = ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1;
       exitObj.group.visible = !ex.region && seen && (m.exitFound || m.kind !== 'explore');
-      if (!exitObj.placed) {                      // はじめの視点に正面を向け、少し奥へ下げる（ボスや英雄が門に埋まらない）
+      if (!exitObj.placed) {                      // 第87版: カメラではなく、英雄たちが来る道のほうへまっすぐ向ける。少し奥へ下げる（ボスや英雄が門に埋まらない）
         exitObj.placed = true;
-        const g = exitObj.group; g.rotation.y = az; g.position.x -= Math.sin(az) * 0.7; g.position.z -= Math.cos(az) * 0.7;
+        const g = exitObj.group, ga = root.FieldGate.facing(ex.map); g.rotation.y = ga; g.position.x -= Math.sin(ga) * 0.7; g.position.z -= Math.cos(ga) * 0.7;
       }
       let behind = false;                         // 門の向こうにいる英雄・見えている敵
       if (exitObj.group.visible) {

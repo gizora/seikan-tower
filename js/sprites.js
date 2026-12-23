@@ -830,9 +830,9 @@
       return u ? `<img class="px wicon aimg ${cls || ''}" src="${u}" alt="" width="32" height="32">` : `<span class="wicon" aria-hidden="true">${(D.ARMORS[type] || D.ARMORS.mail).icon}</span>`;
     },
     weaponImg(w, cls) {
-      if (!w) return '<span class="wicon none" aria-hidden="true">✊</span>';
+      if (!w) return '<span class="wicon none" aria-hidden="true"></span>';
       const u = this.weaponIconUrl(w.type, w.tier, 2);
-      return u ? `<img class="px wicon ${cls || ''}" src="${u}" alt="" width="32" height="32">` : '<span class="wicon" aria-hidden="true">🗡️</span>';
+      return u ? `<img class="px wicon ${cls || ''}" src="${u}" alt="" width="32" height="32">` : '<span class="wicon" aria-hidden="true"></span>';
     },
     /** look から直接（人型の敵など） */
     lookCanvas(key, look, pose) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>星喚の塔 — マップの見本（第85版）</title>
+<title>星喚の塔 — マップの見本（第87版）</title>
 <style>
   body { margin: 0; background: #14161c; color: #e8e6e0; font-family: system-ui, "Yu Gothic UI", sans-serif; }
   header { padding: 14px 18px; border-bottom: 1px solid #2a2e38; }
@@ -51,9 +51,10 @@
     { lv: ['#c8b888', '#4c8078', '#7cb8aa', '#bcece0'], wall: '#0c1a18', dot: '#1c3430', wallName: '廃墟', prop: '#f0f4e8', propName: '柱', bush: 'rgba(20,80,50,0.5)' },
     { lv: ['#4e7440', '#7c9c58', '#b0c480', '#e6ecc0'], wall: '#6a6470', dot: '#8a8490', wallName: '岩', prop: '#ffffff', propName: '柱', bush: 'rgba(230,130,170,0.55)' },
     { lv: ['#3c3c70', '#6460a4', '#9c94d8', '#ddd4ff'], wall: '#26244a', dot: '#3a3866', wallName: '壁', prop: '#ffe9a8', propName: '柱', bush: 'rgba(130,230,255,0.4)' },
+    { lv: ['#4a2430', '#7c4654', '#b07a86', '#e2b8bc'], wall: '#150a0e', dot: '#2c161c', wallName: '壁', prop: '#ff8aa8', propName: '黒曜石', bush: 'rgba(200,60,120,0.4)' },
   ];
   let P = PAL[0];
-  const liqColor = () => (P === PAL[5] ? '#ff6a18' : P === PAL[7] ? '#86aee0' : P === PAL[8] ? '#0a0820' : '#2a62a8');
+  const liqColor = () => (P === PAL[5] ? '#ff6a18' : P === PAL[7] ? '#86aee0' : P === PAL[8] ? '#0a0820' : P === PAL[9] ? '#d02a5a' : '#2a62a8');
   function legend() {
     const it = [[P.lv[0], '低い所（0 段）'], [P.lv[1], '1 段上'], [P.lv[2], '2 段上'], ...(PAL.indexOf(P) >= 3 ? [[P.lv[3], '3 段上']] : []), ['#c9955a', '坂・階段（矢印が上る向き）'], [P.wall, P.wallName + '（通れない）'], [liqColor(), P === PAL[5] ? '溶岩' : P === PAL[7] ? '空' : P === PAL[8] ? '星空' : '水'], ['#fff', '入口'], ['#ff5a4a', '出口・ボス']];
     if (P.propName) it.push([P.prop, P.propName + '（通れない）']);
@@ -61,7 +62,7 @@
     document.getElementById('legend').innerHTML = it.map(([c, n]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') + '<span>うすい四角 = 草むら</span>';
   }
   const floorSel = document.getElementById('floor');
-  for (let fi = 0; fi < 90; fi++) { const o = document.createElement('option'); o.value = fi; o.textContent = (fi + 1) + '階' + (fi === 6 || fi === 26 || fi === 46 ? '（防衛の町）' : fi % 10 === 9 ? '（ボス）' : ''); floorSel.appendChild(o); }
+  for (let fi = 0; fi < 100; fi++) { const o = document.createElement('option'); o.value = fi; o.textContent = (fi + 1) + '階' + (fi === 6 || fi === 26 || fi === 46 ? '（防衛の町）' : fi % 10 === 9 ? '（ボス）' : ''); floorSel.appendChild(o); }
 
   function check(m) {
     const { w, h, tiles } = m, pass = (t) => t !== T.WALL && t !== T.WATER;
@@ -111,7 +112,7 @@
     for (let s = 1; s <= n; s++) list.appendChild(card(`${fi + 1}階 ・ 種 ${s}`, E.makeMap(fi, s)));
   }
   // 選んでいる階の区域のボスの階。候補が残っている区域は、候補を並べて見比べる
-  const PLANS = { 0: { terraces: '三つの段丘' }, 1: { avenue: '帝都の大階段' }, 2: { tower: '湖の氷の塔' }, 3: { mesa: '獣王の大岩' }, 4: { isle: '大運河の橋の島' }, 5: { vortex: '火口の渦の道' }, 6: { shrine: '沈んだ神殿の参道' }, 7: { sanctum: '天空の大神殿' }, 8: { orbit: '星の円環' } };
+  const PLANS = { 0: { terraces: '三つの段丘' }, 1: { avenue: '帝都の大階段' }, 2: { tower: '湖の氷の塔' }, 3: { mesa: '獣王の大岩' }, 4: { isle: '大運河の橋の島' }, 5: { vortex: '火口の渦の道' }, 6: { shrine: '沈んだ神殿の参道' }, 7: { sanctum: '天空の大神殿' }, 8: { orbit: '星の円環' }, 9: { throne: '玉座への大階段', heart: '迷宮の心臓', shards: '砕けた世界' } };
   function showBoss(z) {
     if (typeof z !== 'number') z = Math.floor(+floorSel.value / 10);
     list.innerHTML = ''; P = PAL[z]; legend();

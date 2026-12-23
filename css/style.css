@@ -1381,3 +1381,17 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .x-warn-win.out { opacity: 0; transform: scaleY(.06); transition: transform .2s ease-in, opacity .24s ease-in; }
 @keyframes warn-in { from { opacity: 0; transform: scale(1.12, .06); filter: brightness(2.2); } }
 @keyframes warn-blink { 50% { opacity: .45; } }
+
+/* 第87版: 絵文字をやめて言葉にしたところ */
+.dock button { font-size: 14px; height: 44px; }
+.tf .tb { font-size: 10px; font-weight: 800; color: #ffb0a0; }
+.leadbtn { font-size: 11px; font-weight: 800; white-space: nowrap; }
+.hrow .hs { font-size: 10px; font-weight: 700; color: #ffb8a8; }
+.x-sys { padding-top: 9px; }
+/* 見出しと通知の頭の菱形はつけない（第87版） */
+#modal-body h2::before, .x-sys .x-log li::before { content: none; display: none; }
+#modal-body h2 { align-items: center; }
+/* 塔の区域の見出し: 1 行目に国の名前、2 行目に章の名前（第87版） */
+.tz { flex-wrap: wrap; row-gap: 0; }
+.tz span, .tz b, .tz em { white-space: nowrap; }
+.tz small.tz-ch { order: 9; flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

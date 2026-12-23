@@ -57,11 +57,11 @@
   function costText(cost) {
     if (!cost) return '';
     const out = [];
-    if (cost.gold) out.push('🪙' + cost.gold);
-    if (cost.shards) out.push('✦' + cost.shards);
-    for (const k of D.RES_KEYS) if (cost[k]) out.push(D.RESOURCES[k].icon + cost[k]);
+    if (cost.gold) out.push('金貨' + cost.gold);
+    if (cost.shards) out.push('星のかけら' + cost.shards);
+    for (const k of D.RES_KEYS) if (cost[k]) out.push(D.RESOURCES[k].name + cost[k]);
     for (const k of Object.keys(D.MATERIALS)) if (cost[k]) out.push(D.MATERIALS[k].name + '×' + cost[k]);   // 第54版: 素材・昇級石
-    return out.join(' ');
+    return out.join('・');
   }
   const ORE_KEYS = ['ore', 'silver', 'mithril', 'starIron', 'steel', 'orichalcum'];   // 第74版: 鍛冶の方法で量が変わる鉱石
   const relKey = (a, b) => (a < b ? a + '|' + b : b + '|' + a);
