@@ -834,6 +834,27 @@
     const rimMat = new THREE.MeshBasicMaterial({ color: G.rim, side: THREE.BackSide, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false });
     const stemMat = new THREE.MeshLambertMaterial({ color: 0xb8b4a8, flatShading: true });
     const glowGeos = G.shape === 'mushroom' ? [mushroomGeo(11), mushroomGeo(29), mushroomGeo(47)] : [clusterGeo(11), clusterGeo(29), clusterGeo(47)];
+    // 第90版: 大地図では、英雄（と近くの見えている敵）の手前に来た大きな物を、網目状に抜いて姿が見えるようにする
+    const SEE_N = 10, see = map.region ? { uSee: { value: Array.from({ length: SEE_N }, () => new THREE.Vector4(0, 0, -1, 1)) }, uSeeAsp: { value: 1 } } : null;
+    const seeThrough = (mat) => {
+      if (!see) return mat;
+      for (const m of [].concat(mat)) {
+        const prev = m.onBeforeCompile;
+        m.onBeforeCompile = function (sh, rd) {
+          if (prev) prev.call(this, sh, rd);
+          Object.assign(sh.uniforms, see);
+          sh.vertexShader = 'varying vec4 vSeeClip;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vSeeClip = gl_Position;');
+          sh.fragmentShader = ['varying vec4 vSeeClip;', 'uniform vec4 uSee[' + SEE_N + '];', 'uniform float uSeeAsp;', ''].join('\n') + sh.fragmentShader.replace('void main() {', [
+            'void main() {',
+            '  { float hid = 0.0; vec2 q = vSeeClip.xy / vSeeClip.w;',            // uSee: 画面の x・y、奥行き、まるの半径
+            '    for (int i = 0; i < ' + SEE_N + '; i++) { vec4 s = uSee[i]; if (vSeeClip.w > s.z - 0.5) continue; vec2 e = (q - s.xy) * vec2(uSeeAsp, 0.85) / s.w; hid = max(hid, 1.0 - smoothstep(0.65, 1.0, length(e))); }',
+            '    vec2 c = mod(floor(gl_FragCoord.xy), 2.0); float b = c.x < 0.5 ? (c.y < 0.5 ? 0.0 : 0.5) : (c.y < 0.5 ? 0.75 : 0.25);',
+            '    if (hid * 0.72 > b) discard; }'].join('\n'));
+        };
+        m.customProgramCacheKey = () => 'see90' + (prev ? prev.toString().length : 0);
+      }
+      return mat;
+    };
     const decoMats = {};
     const decoMat = (shape) => {
       if (decoMats[shape]) return decoMats[shape];
@@ -847,11 +868,11 @@
       else if (shape === 'deadtree') m = new THREE.MeshLambertMaterial({ color: c || 0x3a3036, flatShading: true });
       else if (shape === 'bone') m = new THREE.MeshLambertMaterial({ color: c || 0xcfc6ae, flatShading: true });
       else if (shape === 'grave') m = new THREE.MeshLambertMaterial({ color: c || 0x6a6874, flatShading: true });
-      else if (MARKS[shape]) m = [new THREE.MeshLambertMaterial({ color: shape === 'ribs' ? 0x8a8270 : shape === 'dragon' ? 0xa89f88 : shape === 'stakes' || shape === 'bonfire' ? 0x5a4634 : 0x5a5c68, flatShading: true }), new THREE.MeshBasicMaterial({ color: shape === 'bonfire' ? new THREE.Color(0xff7a28) : shape === 'descent' ? new THREE.Color(0x4a2a90) : new THREE.Color(th.glow.color).multiplyScalar(0.42) })];
+      else if (MARKS[shape]) m = [new THREE.MeshLambertMaterial({ color: shape === 'ribs' ? 0x6e6858 : shape === 'dragon' ? 0x8a8370 : shape === 'stakes' || shape === 'bonfire' ? 0x4a3a2c : 0x3a3d48, flatShading: true }), new THREE.MeshBasicMaterial({ color: shape === 'bonfire' ? new THREE.Color(0xff7a28) : shape === 'descent' ? new THREE.Color(0x4a2a90) : new THREE.Color(th.glow.color).multiplyScalar(0.42) })];
       else if (shape === 'seat') m = [new THREE.MeshLambertMaterial({ color: 0x6a5c5e, flatShading: true }), new THREE.MeshBasicMaterial({ color: 0xc01c24 })];
       else if (shape === 'column') m = new THREE.MeshLambertMaterial({ color: c || 0x5a5664, flatShading: true });
       else m = new THREE.MeshLambertMaterial({ color: th.rock, flatShading: true });
-      return (decoMats[shape] = m);
+      return (decoMats[shape] = seeThrough(m));
     };
     const lampBase = new THREE.MeshLambertMaterial({ color: th.lamp.kind === 'post' ? 0x3a2e26 : 0x4a556e, flatShading: true });
     const lampGlow = new THREE.MeshBasicMaterial({ color: th.lamp.color });
@@ -884,7 +905,7 @@
         const lm = instanced(lg, new THREE.MeshPhongMaterial({ color: DEEP[map.shape] || 0x030a16, emissive: DEEP_GLOW[map.shape] || 0x000000, transparent: true, opacity: DEEP_GLOW[map.shape] ? 0.72 : 0.82, shininess: 160, specular: sunken ? 0x1c3448 : 0x9fc8d8, depthWrite: false }), list); register(lm, list, ck);
       } else if (kind === 'roof') {   // 第82版: 廃都の家の屋根・窓・戸口
         const rg = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4); rg.rotateY(Math.PI / 4); rg.translate(0, 0.5, 0);
-        const rm = instanced(rg, new THREE.MeshLambertMaterial({ color: map.region ? 0x24262c : 0x2a2640, emissive: map.region ? 0x05070a : 0x0a0814, flatShading: true }), list, (o, it) => o.scale.set(it.sx, it.sy, it.sz)); rm.castShadow = true; rm.receiveShadow = true; register(rm, list, ck);
+        const rm = instanced(rg, seeThrough(new THREE.MeshLambertMaterial({ color: map.region ? 0x15171d : 0x2a2640, emissive: map.region ? 0x05070a : 0x0a0814, flatShading: true })), list, (o, it) => o.scale.set(it.sx, it.sy, it.sz)); rm.castShadow = true; rm.receiveShadow = true; register(rm, list, ck);
       } else if (kind === 'window' || kind === 'windowLit' || kind === 'door') {
         const wg = kind === 'door' ? new THREE.PlaneGeometry(0.42, 0.72) : new THREE.PlaneGeometry(0.26, 0.36);
         register(instanced(wg, new THREE.MeshBasicMaterial({ color: kind === 'windowLit' ? 0xffc070 : kind === 'door' ? 0x0c0814 : 0x181028 }), list), list, ck);
@@ -1086,6 +1107,25 @@
       });
     }
 
+    if (see) {   // 透かす相手（英雄と、英雄の近くの見えている敵）の画面の位置を、毎フレーム渡す
+      const v = new THREE.Vector3(), ex = api.ex;
+      ambient.push({
+        update() {
+          const c = world.camera; if (!c || !ex.heroes) return;
+          c.updateMatrixWorld(); see.uSeeAsp.value = c.aspect || 1;
+          const hs = ex.heroes.filter(u => u.alive);
+          const es = ex.enemies.filter(u => u.alive && !u.hidden && ex.explored[Math.round(u.y) * W + Math.round(u.x)] && hs.some(h => Math.abs(h.x - u.x) + Math.abs(h.y - u.y) < 9));
+          const list = hs.concat(es);
+          for (let i = 0; i < SEE_N; i++) {
+            const u = list[i], s = see.uSee.value[i]; if (!u) { s.set(0, 0, -1, 1); continue; }
+            const p = toWorld(u.x, u.y, map); v.set(p.x, E.groundH(map, u.x, u.y) + 0.75, p.z).applyMatrix4(c.matrixWorldInverse);
+            const depth = -v.z; v.applyMatrix4(c.projectionMatrix); s.set(v.x, v.y, depth, 1.35 * c.projectionMatrix.elements[5] / Math.max(1, depth));
+          }
+        },
+        dispose() {},
+      });
+    }
+
     // ---------- 光と霧 ----------
     const Lt = th.light;
     world.setTimeOfDay(key === 'sky' ? 17 : key === 'meadow' || key === 'garm' ? 18 : 22);
@@ -1095,6 +1135,7 @@
     world.scene.fog.base = { near: Lt.near, far: Lt.far };   // 第82版: 引いたぶんだけ、かすみも遠くへ（field.js の fitFog）
     world.sun.color.set(Lt.sun); world.sun.intensity = Lt.sunI;
     world.hemi.color.set(Lt.hemi); world.hemi.groundColor.set(Lt.hemiG); world.hemi.intensity = Lt.hemiI;
+    if (map.region) { world.hemi.color.set(0x7088a8); world.hemi.groundColor.set(0x1c2024); world.hemi.intensity = Lt.hemiI * 1.9; }   // 第90版: 大地図は広く、灯りの間が遠いので、空の明かりを強める
     return { terrainMesh, terrainCols, tileIndex, ambient, theme: th };
   }
 
