@@ -229,6 +229,7 @@
     const slopeN = (c) => { const sx = ((c[1] + c[3]) - (c[0] + c[2])) / 2, sz = ((c[2] + c[3]) - (c[0] + c[1])) / 2, l = Math.hypot(sx, 1, sz); return [-sx / l, 1 / l, -sz / l]; };
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), h = heightOf(tx, ty);
+      if (o.hang && t === T.WATER) continue;   // 第85版: 空のマスには何も描かない
       const c = toWorld(tx, ty, o.map);
       const x0 = c.x - 0.5, x1 = c.x + 0.5, z0 = c.z - 0.5, z1 = c.z + 0.5;
       const key = (ty + M) * TW + tx + M;
@@ -270,18 +271,18 @@
           quad(key, cell, [[xa, yy, za], [xb, yy, za], [xa, yy, zb], [xb, yy, zb]], [0, 1, 0], [U(xa, za), U(xb, za), U(xa, zb), U(xb, zb)], [1.12, 1.12, 1.12, 1.12]);
           {   // 踏み面の先の明るい線
             const e = 0.05, na = sd[0] > 0 ? [xa, xa + e, za, zb] : sd[0] < 0 ? [xb - e, xb, za, zb] : sd[1] > 0 ? [xa, xb, za, za + e] : [xa, xb, zb - e, zb], y2 = yy + 0.008;
-            quad(key, cell, [[na[0], y2, na[2]], [na[1], y2, na[2]], [na[0], y2, na[3]], [na[1], y2, na[3]]], [0, 1, 0], [U(na[0], na[2]), U(na[1], na[2]), U(na[0], na[3]), U(na[1], na[3])], [3, 3, 3, 3]);
+            quad(key, cell, [[na[0], y2, na[2]], [na[1], y2, na[2]], [na[0], y2, na[3]], [na[1], y2, na[3]]], [0, 1, 0], [U(na[0], na[2]), U(na[1], na[2]), U(na[0], na[3]), U(na[1], na[3])], Array(4).fill(o.stairNose || 3));
           }
           for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
             const front = dx === -sd[0] && dy === -sd[1], back = dx === sd[0] && dy === sd[1];
             if (back) continue;
             if (!front && o.stairOf(tx + dx, ty + dy)) continue;
-            const lo = front ? yb : Math.min(yy, heightOf(tx + dx, ty + dy));
+            const lo = front ? yb : Math.max(o.hang ? h - 0.12 : -99, Math.min(yy, heightOf(tx + dx, ty + dy)));
             if (yy - lo < 0.01) continue;
             const P = dx > 0 ? [[xb, yy, zb], [xb, yy, za], [xb, lo, zb], [xb, lo, za]] : dx < 0 ? [[xa, yy, za], [xa, yy, zb], [xa, lo, za], [xa, lo, zb]]
               : dy > 0 ? [[xa, yy, zb], [xb, yy, zb], [xa, lo, zb], [xb, lo, zb]] : [[xb, yy, za], [xa, yy, za], [xb, lo, za], [xa, lo, za]];
             const v = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
-            quad(key, cell, P, [dx, 0, dy], [[a0, v(yy)], [a0 + 0.25, v(yy)], [a0, v(lo)], [a0 + 0.25, v(lo)]], front ? [0.7, 0.7, 0.5, 0.5] : [0.8, 0.8, 0.6, 0.6]);
+            quad(key, cell, P, [dx, 0, dy], [[a0, v(yy)], [a0 + 0.25, v(yy)], [a0, v(lo)], [a0 + 0.25, v(lo)]], front ? (o.stairNose ? [0.42, 0.42, 0.34, 0.34] : [0.7, 0.7, 0.5, 0.5]) : [0.8, 0.8, 0.6, 0.6]);
           }
         }
         continue;
@@ -299,7 +300,9 @@
         if (o.cornerH) {   // 第80版: 辺ごとに、こちらの上の辺と、となりの同じ辺の高さを比べる（坂のわきの三角の崖も出す）
           const nc = cornerOf(tx + dx, ty + dy, nh);
           const E2 = dx > 0 ? [[3, 2], [1, 0]] : dx < 0 ? [[0, 1], [2, 3]] : dy > 0 ? [[2, 0], [3, 1]] : [[1, 3], [0, 2]];   // [こちらのすみ, となりのすみ] × 2（下の P の順）
-          const ta = ch[E2[0][0]], tb = ch[E2[1][0]], ba = Math.min(ta, nc[E2[0][1]]), bb = Math.min(tb, nc[E2[1][1]]);
+          const ta = ch[E2[0][0]], tb = ch[E2[1][0]], ba0 = Math.min(ta, nc[E2[0][1]]), bb0 = Math.min(tb, nc[E2[1][1]]);
+          const hangs = o.hang && tileAt(tx + dx, ty + dy) === T.WATER, low = (c) => o.hang(tx, ty, tx + (c & 1), ty + (c >> 1));   // 第85版: 空に面した側は、島の底まで（すみごとに深さがちがう）
+          const ba = hangs ? low(E2[0][0]) : ba0, bb = hangs ? low(E2[1][0]) : bb0;
           if (ta - ba < 0.01 && tb - bb < 0.01) continue;
           const nt = tileAt(tx + dx, ty + dy);
           const side = o.sideCell ? o.sideCell(tx, ty, t, dx, dy, nt) : CELLS.dirt;
@@ -308,7 +311,7 @@
           else if (dx < 0) P = [[x0, ta, z0], [x0, tb, z1], [x0, ba, z0], [x0, bb, z1]];
           else if (dy > 0) P = [[x0, ta, z1], [x1, tb, z1], [x0, ba, z1], [x1, bb, z1]];
           else P = [[x1, ta, z0], [x0, tb, z0], [x1, ba, z0], [x0, bb, z0]];
-          const fv = (y) => Math.min(1, Math.max(0, (y + 0.3) / 4));
+          const fv = (y) => Math.min(1, Math.max(0, (y + (o.hang ? 1.8 : 0.3)) / 4));
           const a0 = (dx !== 0 ? m4(ty) : m4(tx)) / 4, a1 = a0 + 0.25;
           quad(key, side, P, [dx, 0, dy], [[a0, fv(ta)], [a1, fv(tb)], [a0, fv(ba)], [a1, fv(bb)]], o.edgeTrim && t !== T.WALL ? [1.7, 1.7, 0.8, 0.8] : [0.95, 0.95, 0.62, 0.62].map(k => k * (o.wallK || 1)));
           continue;

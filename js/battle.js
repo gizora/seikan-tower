@@ -414,6 +414,11 @@
         if (best >= 0) ramp[best] = dirIndex(bdir[0], bdir[1]);
         return best;
       },
+      // 第85版: 床のない空から始める。disc = 円い島、slab = 四角い床、bridge = 空の上の橋（段がちがえば階段つき）
+      sky() {
+        tiles.fill(T.WATER); const on = (v) => (i) => { tiles[i] = T.FLOOR; lv[i] = v; };
+        return { disc: (cx, cy, rx, ry, v) => k.ell(cx, cy, rx, ry, on(v)), slab: (x0, y0, x1, y1, v) => k.rect(x0, y0, x1, y1, on(v)), bridge: (ax, ay, bx, by) => { if (!skyBridge(k, ax, ay, bx, by)) throw new Error('橋をかけられない ' + [ax, ay, bx, by]); } };
+      },
       // 低い所の木立と草むら（決まった場所のまわりに少しゆらす）
       grove(cx, cy, r, t) { k.ell(cx, cy, r + rng() * 0.6, r * (0.8 + rng() * 0.4), (i) => { if (tiles[i] === T.FLOOR && !ramp[i]) tiles[i] = t; }); },
     };
@@ -679,9 +684,72 @@
       for (const [x, y] of [[31, 13], [14, 19], [29, 4], [43, 26]]) k.rect(x, y, x + 1, y + 1, k.tile(T.WALL));
       return { start: { x: 4, y: h - 6 }, boss: { x: 40, y: 8 } };
     },
+    // ---- 天空の回廊 80 階の案（48×34）。床のない所は空 ----
+    // 「天へ上る島々」: 島を 1 つずつ上り、いちばん高い大きな島へ。左の小島を通る別の道もある
+    ascent(k) {
+      const c = k.sky();
+      c.disc(7, 27, 5, 4, 0); c.disc(23, 27, 5, 4, 1); c.disc(39, 26, 5.4, 4.6, 2); c.disc(34, 9, 11, 6.6, 3); c.disc(11, 11, 6, 5, 1);
+      c.bridge(7, 27, 23, 27); c.bridge(23, 26, 39, 26); c.bridge(39, 26, 39, 9); c.bridge(8, 27, 8, 11); c.bridge(11, 10, 34, 10);
+      for (const [x, y] of [[27, 6], [31, 4], [37, 4], [41, 6], [28, 13], [35, 14], [21, 25], [25, 29], [36, 28], [42, 28], [9, 8], [14, 13]]) k.post(x, y);
+      k.grove(13, 9, 1.2, T.BUSH); k.grove(24, 30, 1.1, T.BUSH); k.grove(41, 23, 1.0, T.BUSH);
+      return { start: { x: 6, y: 27 }, boss: { x: 33, y: 8 } };
+    },
+    // 「雲海の輪」: 大きな島を小島の輪が囲む。どの小島からも橋で中央へ攻めこめる
+    crown(k) {
+      const c = k.sky(), cx = 24, cy = 17;
+      c.disc(cx, cy, 9, 6.5, 2); c.disc(8, 28, 5, 3.7, 0); c.disc(24, 29, 5, 2.8, 1); c.disc(40, 28, 4.4, 3.6, 1); c.disc(42, 16, 4, 4.6, 1); c.disc(24, 5, 6, 2.6, 1); c.disc(7, 15, 4, 4.4, 1); c.disc(9, 5, 4.2, 3, 1); c.disc(40, 5, 4.2, 3, 1);
+      c.bridge(8, 28, 24, 28); c.bridge(24, 28, 40, 28); c.bridge(41, 28, 41, 16); c.bridge(41, 16, 41, 5); c.bridge(40, 5, 24, 5); c.bridge(24, 5, 9, 5); c.bridge(8, 5, 8, 15); c.bridge(7, 15, 7, 28);
+      c.bridge(24, 29, 24, 17); c.bridge(24, 5, 24, 17); c.bridge(7, 16, 24, 16); c.bridge(42, 16, 24, 16);
+      for (const [x, y] of [[19, 13], [29, 13], [18, 20], [30, 20], [21, 29], [43, 19], [6, 12], [38, 4], [11, 4], [27, 4]]) k.post(x, y);
+      k.grove(42, 29, 1.0, T.BUSH); k.grove(9, 7, 0.9, T.BUSH); k.grove(20, 4, 0.9, T.BUSH);
+      return { start: { x: 7, y: 28 }, boss: { x: cx, y: cy } };
+    },
+    // 「天空の大神殿」: 正面の橋から広場へ上り、柱のならぶ神殿の奥の祭壇（3 段）へ。左右の翼からも回りこめる
+    sanctum(k) {
+      const c = k.sky(), cx = 24;
+      c.disc(cx, 29, 6, 3.4, 0); c.slab(8, 17, 40, 22, 1); c.slab(16, 3, 32, 13, 2); c.slab(5, 6, 13, 13, 2); c.slab(35, 6, 43, 13, 2);
+      c.bridge(cx, 29, cx, 20); c.bridge(cx, 20, cx, 10); c.bridge(10, 19, 10, 10); c.bridge(38, 19, 38, 10); c.bridge(10, 10, 20, 10); c.bridge(38, 10, 28, 10);
+      k.rect(19, 3, 29, 7, k.setLv(3)); k.stair(cx - 2, 8, cx + 2, 8, 4);
+      for (const y of [4, 10, 12]) for (const x of [17, 31]) k.post(x, y);
+      for (const x of [20, 28]) k.post(x, 4);
+      for (const x of [12, 17, 31, 36]) for (const y of [18, 21]) k.post(x, y);
+      for (const x of [6, 42]) for (const y of [7, 12]) k.post(x, y);
+      k.grove(7, 9, 1.0, T.BUSH); k.grove(41, 9, 1.0, T.BUSH);
+      return { start: { x: cx, y: 30 }, boss: { x: cx, y: 5 } };
+    },
+    // ---- 星の海 90 階の案（48×36） ----
+    // 「星の円環」: 輪の床をめぐり、4 本の階段のどれかで中央の円い舞台（2 段）へ
+    orbit(k) {
+      const c = k.sky(), cx = 24, cy = 18;
+      k.rect(1, 1, k.w - 2, k.h - 2, (i, x, y) => { const d = Math.hypot(x - cx, y - cy); if (d <= 8.6 || d >= 12.2 && d <= 16.3) { k.tiles[i] = T.FLOOR; k.lv[i] = d <= 6.3 ? 2 : d <= 8.6 ? 1 : 0; } });
+      c.disc(5, 31, 3.6, 3.6, 0); c.disc(43, 5, 3.6, 3.6, 1); c.disc(43, 31, 3.6, 3.6, 1); c.disc(5, 5, 3.6, 3.6, 1);
+      for (const [dx, dy, r] of [[0, -1, 3], [0, 1, 4], [-1, 0, 1], [1, 0, 2]]) { c.bridge(cx + dx * 14, cy + dy * 14, cx + dx * 8, cy + dy * 8); for (let q = -1; q <= 1; q++) k.ramp[k.I(cx + dx * 7 + dy * q, cy + dy * 7 + dx * q)] = 4 + r; }
+      c.bridge(5, 30, 16, 30); c.bridge(43, 6, 32, 6); c.bridge(43, 30, 32, 30); c.bridge(5, 6, 16, 6);
+      for (let n = 0; n < 16; n++) { const a = (n + 0.5) * Math.PI / 8; k.post(Math.round(cx + Math.cos(a) * 15.4), Math.round(cy + Math.sin(a) * 15.4)); if (n % 4 === 1 || n % 4 === 2) k.post(Math.round(cx + Math.cos(a) * 4.4), Math.round(cy + Math.sin(a) * 4.4)); }
+      return { start: { x: 4, y: 31 }, boss: { x: cx, y: cy } };
+    },
+    // 「星座の道」: 星（円い床）と星を細い橋で結んだ星座。2 つの道が、いちばん明るい大きな星（3 段）で出会う
+    constel(k) {
+      const c = k.sky();
+      c.disc(6, 29, 4.2, 4.2, 0); c.disc(20, 30, 3.6, 3.6, 1); c.disc(6, 15, 3.6, 3.6, 1); c.disc(19, 17, 3.6, 3.6, 1); c.disc(35, 29, 4, 4, 2); c.disc(18, 5, 3.6, 3.6, 2); c.disc(37, 11, 8.6, 8.6, 3);
+      c.bridge(6, 29, 20, 29); c.bridge(6, 29, 6, 15); c.bridge(6, 16, 19, 16); c.bridge(20, 30, 35, 30); c.bridge(18, 17, 18, 5); c.bridge(35, 29, 35, 11); c.bridge(18, 6, 37, 6);
+      for (const [x, y] of [[33, 5], [41, 5], [31, 11], [43, 11], [33, 17], [41, 17], [22, 32], [38, 30], [4, 13], [21, 19], [16, 3]]) k.post(x, y);
+      return { start: { x: 5, y: 30 }, boss: { x: 38, y: 11 } };
+    },
+    // 「三日月の祭壇」: 三日月の床（1 段）が、うかぶ円い祭壇（2〜3 段）を抱く
+    crescent(k) {
+      const c = k.sky(), bx = 30, by = 14;
+      k.rect(1, 1, k.w - 2, k.h - 2, (i, x, y) => { const d = Math.hypot(x - bx, y - by); if (Math.hypot(x - 25, y - 18) <= 16.2 && d >= 11.4 && !(x > 36 && y < 24)) { k.tiles[i] = T.FLOOR; k.lv[i] = 1; } if (d <= 8.2) { k.tiles[i] = T.FLOOR; k.lv[i] = d <= 4.6 ? 3 : 2; } });
+      c.disc(5, 31, 3.8, 3.8, 0); c.bridge(5, 31, 17, 31); c.bridge(12, by, bx, by); c.bridge(bx, 29, bx, by);
+      for (let q = -1; q <= 1; q++) { k.ramp[k.I(bx - 5, by + q)] = 5; k.ramp[k.I(bx + q, by + 5)] = 8; }
+      for (let n = 0; n < 8; n++) { const a = (n + 0.5) * Math.PI / 4; k.post(Math.round(bx + Math.cos(a) * 7.2), Math.round(by + Math.sin(a) * 7.2)); }
+      for (const [x, y] of [[10, 14], [12, 25], [20, 32], [35, 31], [14, 8]]) k.post(x, y);
+      k.grove(12, 20, 1.1, T.BUSH); k.grove(26, 32, 1.0, T.BUSH);
+      return { start: { x: 4, y: 31 }, boss: { x: bx, y: by } };
+    },
   };
-  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle', 5: 'vortex', 6: 'shrine' };   // 区域ごとに使う形（3 案から選んだもの）
-  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true }, 5: { w: 46, h: 32, shape: 'mine' }, 6: { w: 48, h: 32, shape: 'sunken', brick: true } };
+  const BOSS_PLAN = { 0: 'terraces', 1: 'avenue', 2: 'tower', 3: 'mesa', 4: 'isle', 5: 'vortex', 6: 'shrine', 7: 'sanctum', 8: 'orbit' };   // 区域ごとに使う形（3 案から選んだもの）
+  const BOSS_STYLE = { 0: { w: 36, h: 30, shape: 'elde' }, 1: { w: 40, h: 32, shape: 'necro', brick: true }, 2: { w: 40, h: 32, shape: 'frost' }, 3: { w: 46, h: 32, shape: 'garm' }, 4: { w: 46, h: 34, shape: 'nox', brick: true }, 5: { w: 46, h: 32, shape: 'mine' }, 6: { w: 48, h: 32, shape: 'sunken', brick: true }, 7: { w: 48, h: 34, shape: 'isles' }, 8: { w: 48, h: 36, shape: 'stars', brick: true } };
   function makeBossFloor(fi, seed, zone, plan) {
     const rng = mulberry(seed * 7919 + fi * 104729 + 23);
     const st = BOSS_STYLE[zone], { w, h } = st;
@@ -1042,6 +1110,99 @@
     return finishMap(map, rng, mv(start), mv(goal));
   }
 
+  // ---------- 第85版: 天空の回廊（71〜80階）と星の海（81〜90階）。島や床のない所は「空」（WATER のマス。通れない） ----------
+  /** a から b（たてか横にまっすぐ）へ、空の上に幅 3 の橋をかける。両はしの段がちがえば、橋のまん中に石の階段を並べる。橋のマスは map.ford */
+  function skyBridge(map, ax, ay, bx, by) {
+    const { w, tiles, lv, ramp, ford } = map, hz = ay === by, n = hz ? Math.abs(bx - ax) : Math.abs(by - ay), s = Math.sign(hz ? bx - ax : by - ay) || 1;
+    const at = (t, k) => (hz ? (ay + k) * w + ax + t * s : (ay + t * s) * w + ax + k);
+    const la = lv[ay * w + ax], lb = lv[by * w + bx], d = Math.abs(lb - la), up = Math.sign(lb - la);
+    const gap = []; for (let t = 0; t <= n; t++) if ([-1, 0, 1].every(k => tiles[at(t, k)] === T.WATER)) gap.push(t);
+    if (gap.length < Math.max(1, d * 2 - 1)) return false;
+    const mid = gap[gap.length >> 1] , st = []; for (let i = 0; i < d; i++) st.push(mid - (d - 1) + i * 2);
+    if (d && (st[0] < gap[0] || st[d - 1] > gap[gap.length - 1])) return false;
+    for (let t = 0; t <= n; t++) for (let k = -1; k <= 1; k++) {
+      const i = at(t, k); if (tiles[i] !== T.WATER) continue;
+      const pass = st.filter(q => (up > 0 ? q < t : q <= t)).length;   // t までに越えた階段の数（下りの階段のマスは、下の段に数える）
+      tiles[i] = T.FLOOR; ford[i] = 1; lv[i] = la + up * pass;
+      if (st.includes(t)) { ramp[i] = 4 + (hz ? (up * s > 0 ? 1 : 2) : (up * s > 0 ? 3 : 4)); ford[i] = 0; }
+    }
+    return true;
+  }
+  /** 天空の回廊: 雲の上の浮島。島ごとに高さがちがい（0〜3 段）、白い石の橋と階段でつながる */
+  function makeIslesMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 7);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 58, h = 44, N = w * h, R = (n) => Math.floor(rng() * n);
+    const tiles = new Uint8Array(N).fill(T.WATER), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ford = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, prop, ford, zone: 7, shape: 'isles' };
+    const nodes = [];
+    for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 4; gx++) {
+      const k = gx + gy, ends = k === 0 || k === 5;
+      nodes.push({ x: 8 + gx * 14 + R(3) - 1, y: 8 + gy * 14 + R(3) - 1, rx: ends ? 4.7 : 3.5 + rng() * 1.2, ry: ends ? 4.5 : 3.4 + rng() * 1.2, lv: k === 0 ? 0 : k === 5 ? 3 : Math.min(3, Math.floor(k * 0.6 + rng() * 1.3)), ph: rng() * 6.3 });
+    }
+    // となりの島との段の差は 2 まで（入口 0 段・出口 3 段）
+    for (let it = 0; it < 4; it++) nodes.forEach((n, i) => { for (const j of [i % 4 < 3 ? i + 1 : -1, i + 4]) { const m = nodes[j]; if (!m) continue; if (m.lv - n.lv > 2) { if (i) n.lv = m.lv - 2; else m.lv = n.lv + 2; } if (n.lv - m.lv > 2) n.lv = m.lv + 2; } });
+    nodes.forEach((n, i) => { for (const j of [i % 4 < 3 ? i + 1 : -1, i + 4]) { const m = nodes[j]; if (m && Math.abs(m.lv - n.lv) === 2) for (const o of [n, m]) { o.rx = Math.min(o.rx, 3.7); o.ry = Math.min(o.ry, 3.6); } } });   // 2 段ちがう島の間は、階段 2 つぶん空ける
+    for (const n of nodes) for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { const a = Math.atan2(y - n.y, x - n.x); if (Math.hypot((x - n.x) / n.rx, (y - n.y) / n.ry) <= 1 + 0.1 * Math.sin(a * 3 + n.ph) + 0.05 * Math.sin(a * 5 - n.ph)) { tiles[I(x, y)] = T.FLOOR; lv[I(x, y)] = n.lv; } }
+    for (const [a, b] of gridLinks(4, 3, rng, 0.4)) {
+      const A = nodes[a], B = nodes[b], hz = b === a + 1, c = hz ? (A.y + B.y) >> 1 : (A.x + B.x) >> 1;
+      if (hz) skyBridge(map, A.x, c, B.x, c); else skyBridge(map, c, A.y, c, B.y);
+    }
+    // 島の上: くずれた回廊の柱・石の壁・花の草むら
+    const start = { x: nodes[0].x, y: nodes[0].y }, goal = { x: nodes[11].x, y: nodes[11].y };
+    const free = (x, y) => { const i = I(x, y); return tiles[i] === T.FLOOR && !ramp[i] && !ford[i]; };
+    nodes.forEach((n, k) => {
+      if (k === 0) return;
+      if (k === 11 || rng() < 0.4) { for (const sx of [-2, 2]) for (const sy of [-2, 2]) if (free(n.x + sx, n.y + sy)) { tiles[I(n.x + sx, n.y + sy)] = T.WALL; prop[I(n.x + sx, n.y + sy)] = 1; } return; }
+      const sx = rng() < 0.5 ? -1 : 1, sy = rng() < 0.5 ? -1 : 1;
+      if (rng() < 0.5) for (const [dx, dy] of [[2, 2], [3, 2], [2, 3]]) { if (free(n.x + sx * dx, n.y + sy * dy)) tiles[I(n.x + sx * dx, n.y + sy * dy)] = T.WALL; }
+      for (const [dx, dy] of [[-2, 2], [-3, 2], [-2, 3]]) if (free(n.x + sx * dx, n.y + sy * dy)) tiles[I(n.x + sx * dx, n.y + sy * dy)] = T.BUSH;
+    });
+    // 空にうかぶ小さな岩（通れない）
+    for (let k = 0; k < 16; k++) { const x = 3 + R(w - 6), y = 3 + R(h - 6); let ok = true; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (tiles[I(x + dx, y + dy)] !== T.WATER) ok = false; if (!ok) continue; const v = R(4); for (const [dx, dy] of [[0, 0], [1, 0], [0, 1]]) if (rng() < 0.75 || !(dx + dy)) { tiles[I(x + dx, y + dy)] = T.WALL; lv[I(x + dx, y + dy)] = v; } }
+    finishLevels(map, rng, start, { per: 1, stairs: true, keep: true });
+    for (let i = 0; i < N; i++) { if (tiles[i] !== T.WALL) prop[i] = 0; if (tiles[i] !== T.FLOOR || ramp[i]) ford[i] = 0; }
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
+  /** 星の海: 星の広間。星空にうかぶ同心円の床（外の輪 0 段・中の輪 1 段・中央 2 段・祭壇 3 段）を、放射の階段で中央へ上る。四すみに小さな円い部屋 */
+  function makeStarMap(fi, seed) {
+    if (fi % 10 === 9) return makeBossFloor(fi, seed, 8);
+    const rng = mulberry(seed * 7919 + fi * 104729 + 17);
+    const w = 50, h = 50, N = w * h, C = 25, R = (n) => Math.floor(rng() * n);
+    const tiles = new Uint8Array(N).fill(T.WATER), lv = new Uint8Array(N), ramp = new Uint8Array(N), prop = new Uint8Array(N), ford = new Uint8Array(N);
+    const I = (x, y) => y * w + x;
+    const map = { w, h, tiles, lv, ramp, prop, ford, zone: 8, shape: 'stars', brick: true };
+    const each = (f) => { for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) f(I(x, y), x, y, Math.hypot(x - C, y - C), Math.atan2(y - C, x - C)); };
+    const wide = 17 + rng() * 0.9;
+    each((i, x, y, d) => { const v = d <= 2.6 ? 3 : d <= 5.3 ? 2 : d >= 7.4 && d <= 10.6 ? 1 : d >= 13 && d <= wide ? 0 : -1; if (v >= 0) { tiles[i] = T.FLOOR; lv[i] = v; } });
+    // 四すみの円い部屋。右下が入口（あとで裏返す）
+    const rooms = [[1, 1], [-1, 1], [1, -1], [-1, -1]].filter((_, k) => k === 0 || rng() < 0.75).map(([sx, sy], k) => ({ x: C + sx * 15, y: C + sy * 15, r: 4.3 + rng() * 0.8 }));
+    for (const r of rooms) each((i, x, y) => { if (Math.hypot(x - r.x, y - r.y) <= r.r) { if (tiles[i] === T.WATER) lv[i] = 0; tiles[i] = T.FLOOR; } });
+    // 輪の切れ目: 1 か所ずつ。近道をなくし、輪をめぐらせる
+    const ang = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+    const c0 = (22.5 + 45 * R(8)) * Math.PI / 180, c1 = (45 + 90 * R(4)) * Math.PI / 180;
+    each((i, x, y, d, a) => { if (rooms.some(r => Math.hypot(x - r.x, y - r.y) <= r.r)) return; if (d > 12 && ang(a, c0) * d < 1.6 || d > 7 && d < 11 && ang(a, c1) * d < 1.6) { tiles[i] = T.WATER; lv[i] = 0; } });
+    // 放射の橋と階段: 外 → 中は入口から遠い上・左、中 → 中央はそれと別の向き
+    const D = [[0, -1], [-1, 0], [1, 0], [0, 1]], p = R(3), outs = p === 2 ? [0, 1] : [p], ins = [0, 1, 2, 3].filter(k => !outs.includes(k)), in1 = ins[R(ins.length)];
+    for (const k of outs) skyBridge(map, C + D[k][0] * 15, C + D[k][1] * 15, C + D[k][0] * 9, C + D[k][1] * 9);
+    skyBridge(map, C + D[in1][0] * 9, C + D[in1][1] * 9, C + D[in1][0] * 4, C + D[in1][1] * 4);
+    const up = [0, 1, 2, 3].filter(k => k !== in1)[R(3)];
+    for (let q = -1; q <= 1; q++) ramp[I(C + D[up][0] * 3 + D[up][1] * q, C + D[up][1] * 3 + D[up][0] * q)] = 4 + dirIndex(-D[up][0], -D[up][1]);
+    // 柱: 輪にそって等間隔。星の草むら
+    const start = { x: rooms[0].x, y: rooms[0].y }, goal = { x: C, y: C };
+    const put = (x, y, t) => { const i = I(x, y); if (tiles[i] !== T.FLOOR || ramp[i] || ford[i]) return; tiles[i] = t; if (t === T.WALL) prop[i] = 1; };
+    for (let k = 0; k < 16; k++) { const a = (k + 0.5) * Math.PI / 8; if (k % 2 || rng() < 0.4) put(Math.round(C + Math.cos(a) * (wide - 0.9)), Math.round(C + Math.sin(a) * (wide - 0.9)), T.WALL); if (k % 4 === 1) put(Math.round(C + Math.cos(a) * 8.2), Math.round(C + Math.sin(a) * 8.2), T.WALL); }
+    rooms.slice(1).forEach(r => { const t = rng() < 0.5 ? T.WALL : T.BUSH; for (const [dx, dy] of [[2, 2], [-2, 2], [2, -2], [-2, -2]]) put(r.x + dx, r.y + dy, t); if (t === T.BUSH) put(r.x, r.y, t); });
+    for (let k = 0; k < 5; k++) { const a = rng() * 6.3; for (let q = 0; q < 3; q++) put(Math.round(C + Math.cos(a + q * 0.07) * 15), Math.round(C + Math.sin(a + q * 0.07) * 15), T.BUSH); }
+    finishLevels(map, rng, start, { per: 0, stairs: true, keep: true });
+    for (let i = 0; i < N; i++) { if (tiles[i] !== T.WALL) prop[i] = 0; if (tiles[i] !== T.FLOOR || ramp[i]) ford[i] = 0; }
+    const mv = flipMap(map, rng() < 0.5, rng() < 0.5);
+    return finishMap(map, rng, mv(start), mv(goal));
+  }
+
   /** 出口を決めて仕上げる。goal がなければ、いちばん遠い所（遠くにいちばん高い段があればそこ） */
   function finishMap(map, rng, start, goal) {
     const { w, h, tiles, lv, ramp } = map, N = w * h, dist = bfs(map, start.x, start.y);
@@ -1052,7 +1213,7 @@
     map.start = start; map.exit = { x: best % w, y: (best / w) | 0 }; map.dist = dist; map.far = far; map.rng = rng;
     return map;
   }
-  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap, 5: makeMineMap, 6: makeSunkenMap };
+  const SHAPES = { 0: makeEldeMap, 1: makeNecroMap, 2: makeFrostMap, 3: makeGarmMap, 4: makeNoxMap, 5: makeMineMap, 6: makeSunkenMap, 7: makeIslesMap, 8: makeStarMap };
 
   /** その階のマップを作る（seed が同じなら同じマップ） */
   function makeMap(fi, seed) {
