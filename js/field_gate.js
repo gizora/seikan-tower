@@ -1,5 +1,5 @@
 /* 星喚の塔 — 星の門（第86版）: 任務を果たすと開く、出口のワープゲート
-   白い石と金のアーチ。開く前は暗く静か。開くと中に星空の渦が回り、足元に魔法陣が広がり、光の粒が吸い込まれる。
+   白い石と金のアーチ。任務を果たすと地面から現れ（それまでは見えない）、中に星空の渦が回り、足元に魔法陣が広がり、光の粒が吸い込まれる。
    素材ファイルなし（形・渦・魔法陣はコードで作る）。field.js から FieldGate.make(W3) で呼ぶ。
    返り値: { group, update(dt, t, open, behind, left) }。向きは置いたときのまま（カメラについて回らない）。
    behind = 門の向こうにだれかいる。そのあいだは門を透かして、姿が見えるようにする。
@@ -110,7 +110,7 @@
     dots.frustumCulled = false; dots.visible = false; group.add(dots);
 
     const cRimOff = new THREE.Color(0x6a5228), cRimOn = new THREE.Color(0xffe2a0), cStarOff = new THREE.Color(0x8a7440), cStarOn = new THREE.Color(0xfff0c0);
-    let k = 0, flash = 0, was = false, alpha = 1;
+    let k = 0, flash = 0, was = false, alpha = 1, rise = 0;   // rise: 0 → 1 で地面から現れる（第88版）
     function update(dt, t, open, behind, left) {
       if (!group.visible) return;                 // 見えてから開く演出を始める
       if (open && !was) flash = 1;
@@ -118,10 +118,12 @@
       alpha += ((behind ? (open ? 0.45 : 0.3) : 1) - alpha) * Math.min(1, dt * 7);
       const rest = open ? left - 0.5 : 99, gone = Math.max(0, Math.min(1, rest / 2));   // gone: 1 → 0 で門ごと消える
       if (gone <= 0) { group.visible = false; return; }
-      const a = alpha * gone, clear = a < 0.97;
+      rise = Math.min(1, rise + dt / 0.9);
+      const up = 1 - Math.pow(1 - rise, 3); group.scale.y = 0.05 + 0.95 * up;
+      const a = alpha * gone * up, clear = a < 0.97;
       for (const m of solid) { m.opacity = clear ? a : 1; m.depthWrite = !clear; }
       swirlMat.uniforms.uA.value = clear ? a : 1;
-      k = open ? Math.min(1, k + dt / 1.4) : 0;
+      k = open && rise > 0.5 ? Math.min(1, k + dt / 1.4) : 0;
       flash = Math.max(0, flash - dt / 0.9);
       const weak = Math.max(0, Math.min(1, (10 - rest) / 8));                            // 0 → 1 で光が弱まる
       const e = (1 - Math.pow(1 - k, 3)) * (1 - weak * (0.6 + 0.25 * Math.sin(t * 7)));

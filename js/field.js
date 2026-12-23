@@ -1823,7 +1823,7 @@
     if (exitObj) {
       const m = ex.mission;
       const seen = ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1;
-      exitObj.group.visible = !ex.region && seen && (m.exitFound || m.kind !== 'explore');
+      exitObj.group.visible = !ex.region && seen && m.exitOpen;   // 第88版: 任務を果たすまで門は出ない
       if (!exitObj.placed) {                      // 第87版: カメラではなく、英雄たちが来る道のほうへまっすぐ向ける。少し奥へ下げる（ボスや英雄が門に埋まらない）
         exitObj.placed = true;
         const g = exitObj.group, ga = root.FieldGate.facing(ex.map); g.rotation.y = ga; g.position.x -= Math.sin(ga) * 0.7; g.position.z -= Math.cos(ga) * 0.7;
@@ -2052,7 +2052,7 @@
       if (ex.defense && !ex.defense.o.lost && seen(ex.defense.o.x, ex.defense.o.y)) dot(ex.defense.o.x, ex.defense.o.y, '#3ab8a8', 6);
       for (const sp of ex.spots || []) if (!sp.done && seen(sp.x, sp.y)) dot(sp.x, sp.y, sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 5);
       if (!ex.region) for (const r of ex.relics) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffe27a', 4);
-      if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitFound || ex.mission.kind !== 'explore')) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
+      if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitOpen || ex.mission.kind === 'escort' && ex.mission.revealed)) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
       for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, u.elite || u.thief ? '#ffb020' : '#ff7a5a', u.elite || u.thief ? 5 : 3);
       for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
     },
