@@ -371,7 +371,7 @@
       // 縦長の画面では引いて、広く見えるようにする
       cam.aspectK = w / h < 1 ? Math.min(1.9, 1 / Math.max(0.45, w / h) * 0.95) : 1;
       camera.updateProjectionMatrix();
-      if (composer) { composer.setSize(w, h); if (hTilt) { const k = opts.tiltAmount || 0.9; if (hTilt.uniforms.amount) { hTilt.uniforms.amount.value = k / w; vTilt.uniforms.amount.value = k / h; } else { hTilt.uniforms.h.value = k / w; vTilt.uniforms.v.value = k / h; } } }
+      if (composer) { composer.setSize(w, h); if (hTilt) { const k = (opts.tiltAmount || 0.9) * (cam.tiltK == null ? 1 : cam.tiltK); if (hTilt.uniforms.amount) { hTilt.uniforms.amount.value = k / w; vTilt.uniforms.amount.value = k / h; } else { hTilt.uniforms.h.value = k / w; vTilt.uniforms.v.value = k / h; } } }
     }
 
     // 操作: ドラッグで移動・ピンチ/ホイールで拡大・2本指でひねって回転。動かさずに離したらタップ
@@ -525,6 +525,8 @@
       impactStep(dt) { fx.step(dt); },
       /** 第79版: ぼかしの帯（くっきり見える横帯）の真ん中の高さ r（画面の下 0〜上 1）と、半分の幅 band。帯つきのぼかしのときだけ */
       setFocus(r, band) { for (const p of [hTilt, vTilt]) if (p && p.uniforms.band) { p.uniforms.r.value = r; p.uniforms.band.value = band; } },
+      /** 第84版: ぼかしの強さの倍率（1 でふつう）。カメラを引いたときに弱める */
+      setTiltScale(k) { cam.tiltK = k; const a = (opts.tiltAmount || 0.9) * k; if (hTilt && hTilt.uniforms.amount) { hTilt.uniforms.amount.value = a / (container.clientWidth || 360); vTilt.uniforms.amount.value = a / (container.clientHeight || 640); } },
       hasFocusBand() { return !!(hTilt && hTilt.uniforms.band); },   // テスト用: 仕上げの段の時間だけを進める
       impactState() { return { on: !!(impact && impact.enabled), rings: fx.rings.length, ab: +fx.ab.toFixed(4), flash: +fx.flash.toFixed(4), heat: fx.heat, has: !!impact }; },
       setTilt(k) { if (world._tilt0 === undefined) world._tilt0 = opts.tiltAmount; opts.tiltAmount = k == null ? world._tilt0 : k; resize(); },   // 第56版: ぼかしの強さ（null で元に戻す）

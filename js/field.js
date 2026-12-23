@@ -1663,6 +1663,7 @@
   const FOCUS_MIN = 0.22, FOCUS_MAX = 0.42, FOCUS_PAD = 0.06;
   function updateFocus(dt) {
     if (!world.hasFocusBand()) return;
+    focus.k = 1 - 0.85 * Math.max(0, Math.min(1, (world.cam.dist - 17) / 13)); world.setTiltScale(focus.k);   // 第84版: 引くほど（17 → 30）ぼかしを弱め、地形を見渡せるように
     if (focus.off) { world.setFocus(0.5, 0.3); return; }
     let lo = 2, hi = -1;
     const v = new THREE.Vector3();
@@ -2007,7 +2008,7 @@
     /** 視点の状態（テスト用） */
     poses() { return Object.values(units).map(r => ({ id: r.u.id, side: r.u.side, pose: r.pose, flip: r.flipNow })); },   // 第44版: 確認用
     setFocusOff(v) { focus.off = !!v; },
-    focusInfo() { return { r: +focus.r.toFixed(3), band: +focus.band.toFixed(3), need: focus.need, on: !!(world && world.hasFocusBand()) }; },
+    focusInfo() { return { r: +focus.r.toFixed(3), band: +focus.band.toFixed(3), need: focus.need, k: focus.k, on: !!(world && world.hasFocusBand()) }; },
     camInfo() { if (!world) return null; const c = world.cam; return { dist: c.dist, distGoal: c.distGoal, az: c.az, azGoal: c.azGoal, pol: c.pol, follow: !!c.follow, x: c.target.x, z: c.target.z }; },
     zoom(f) { if (world) world.zoom(f); },
     /** 小さな地図（見た場所・英雄・見えている敵・出口・巣・手掛かり） */
