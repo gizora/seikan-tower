@@ -82,6 +82,9 @@
   }
   const SYS_LOG = new Set(['n-mission', 'n-clue', 'n-story', 'n-down', 'n-fear', 'n-bleed', 'n-cold', 'n-hunger', 'n-sense']);   // 第52版: 塔の中のログに出す種類
   const SYS_ALERT = new Set(['n-down', 'n-sense']);
+  // 第86版: 赤い WARNING！の小窓。1 枚だけ出す出来事と、何枚も出すときの場所（左から %・上から %・大きさ）
+  const WARN_ONE = new Set(['ambush', 'howl', 'raidWarn', 'wallBreak', 'leaderDown', 'summoned']);
+  const WARN_MANY = [[50, 46, 1.35], [27, 20, 0.95], [74, 28, 1.05], [24, 66, 1.05], [76, 74, 0.95], [52, 92, 0.85], [58, 4, 0.8]];
   /** 第52版: 防具の効き目（素材 tier・種類 type）の短い文 */
   function armorEffect(tier, type, g) {   // 第74版: g = 等級（なければ素材のもとの等級）
     const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, G = D.gradeArmor(g == null ? (D.GRADE_BASE_A[tier] || 0) : g);
@@ -1468,6 +1471,7 @@
       $('#x-retreat').textContent = this.ex.region ? '帰還' : '撤退';    // 第42版
       $('#x-log').innerHTML = ''; $('#x-sys').hidden = true;
       { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
+      $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.warnAt = this.warnManyAt = 0;
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
       Field.load(this.ex);
@@ -1520,18 +1524,51 @@
       try { Field.events(events); } catch (err) { console.warn('Field.events', err); }
       for (const e of events) {
         if (e.type === 'note') this.log(e.text, 'n-' + e.kind);
-        else if (e.type === 'proposal') this.showProposal(e.proposal);
+        else if (e.type === 'proposal') { this.showProposal(e.proposal); if (e.proposal.kind === 'sense') this.warning(true); }
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
         else if (e.type === 'mission' || e.type === 'exit') this.updateTop();
         else if (e.type === 'area') this.banner('📍 ' + e.name);
         else if (e.type === 'skillAwaken') this.banner('✦ ' + e.name + ' 覚醒');
-        else if (e.type === 'raidWarn') this.banner('⚠ 襲撃の予告');
+        else if (WARN_ONE.has(e.type)) this.warning(false);
         else if (e.type === 'raid') this.banner('⚔ 防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : this.ex && this.ex.region ? '拠点を奪われた' : '守りきれなかった', !e.ok);
         else if (e.type === 'outpost') this.banner('🔥 拠点');
         else if (e.type === 'end') this.onEnd(e);
       }
+      this.watchMenace();
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
+    },
+    /** 第86版: ボスと群れの隊長が、はじめて画面に見えたときに警告を出す（見え方の決まりは field.js と同じ） */
+    watchMenace() {
+      const x = this.ex;
+      if (!x || x.state !== 'running') return;
+      for (const u of x.enemies) {
+        if (!(u.boss || u.captain) || !u.alive || u.hidden || this.menaced.has(u.id)) continue;
+        if (x.explored[Math.round(u.y) * x.map.w + Math.round(u.x)] !== 1) continue;
+        this.menaced.add(u.id);
+        this.warning(true);
+      }
+    },
+    /** 第86版: 赤い WARNING！の小窓。many = ボスや正体不明の敵（重ねて何枚も）、それ以外は 1 枚。理由は書かない。少したつと消える */
+    warning(many) {
+      const now = performance.now();
+      if (now < (many ? this.warnManyAt : this.warnAt)) return;      // 続けて起きても出しすぎない
+      this.warnAt = now + 7000; if (many) this.warnManyAt = now + 4000;
+      const box = $('#x-warn');
+      if (many) box.innerHTML = '';
+      const list = (many ? WARN_MANY : [[50, 50, 1.1]]).map(([x, y, k], i) => {
+        const el = document.createElement('div');
+        el.className = 'x-warn-win';
+        el.style.cssText = `left:${x}%;top:${y}%;--k:${k};animation-delay:${i * 90}ms`;
+        el.innerHTML = '<div class="sw-frame mini"><i class="sw-c tl"></i><i class="sw-c tr"></i><i class="sw-c bl"></i><i class="sw-c br"></i></div><span>WARNING！</span>';
+        box.appendChild(el);
+        return el;
+      });
+      list.forEach((el, i) => {
+        setTimeout(() => el.classList.add('out'), 2100 + i * 70);
+        setTimeout(() => el.remove(), 2450 + i * 70);
+      });
+      if (window.Sound) window.Sound.play('warning');
     },
     /** 第49版: 戦いが終わった。結果の画面でエラーが出ても、簡単な結果の画面で待機室へ戻れるようにする */
     onEnd(e) {
@@ -1594,7 +1631,7 @@
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
       if (x.caches.length && !m.exitOpen) text += `・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
-      if (m.exitOpen) text = '出口が開いた → 出口へ向かっている';
+      if (m.exitOpen) text = `出口へ向かっている（門は あと${Math.max(0, Math.ceil(x.gateLeft()))}秒で消える）`;
       if (x.region) text = `🗺 ${x.areaName || ''}・魔物の巣 ${x.camps.filter(c => c.cleared).length}/${x.camps.length}・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
       if (x.region && x.raid) { const o = x.raid.o; text = x.raid.started ? '⚔ 防衛中「' + o.name + '」かがり火 ' + Math.ceil(o.hp) + '/' + o.maxHp : '⚠ 「' + o.name + '」に襲撃まで ' + Math.max(0, Math.ceil(x.raid.at - x.time)) + '秒'; }
       $('#x-mission').textContent = text;

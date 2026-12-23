@@ -187,6 +187,13 @@
       glints(o, { count: 30, span: 1.4, amp: 0.2, at: 0.4 });
       return norm(o);
     },
+    /** 第86版: 警告（低い方へ落ちる 2 音を 2 回） */
+    warning() {
+      const o = make(1.0);
+      [0, 0.36].forEach(at => { voiceTone(o, { f0: 880, f1: 860, dur: 0.17, amp: 0.7, at, attack: 0.004 }); voiceTone(o, { f0: 622, f1: 600, dur: 0.24, amp: 0.7, at: at + 0.15, attack: 0.004 }); });
+      thump(o, { f0: 120, f1: 45, drop: 0.05, dec: 0.3, amp: 0.7 });
+      return norm(o);
+    },
     defeat() {
       const o = make(2.4);
       [587.3, 523.3, 440, 349.2].forEach((f, i) => bells(o, glass(f, 0.45, 0.9), { at: i * 0.38, attack: 0.02, vib: 0.03 }));
@@ -208,7 +215,7 @@
   const MIX = {
     tap: [0.056, 1], open: [0.056, 1], coin: [0.062], summonCharge: [0.45], summonPillar: [0.3], summonFlash: [0.46], cardIn: [0.055], cardFlip: [0.18], reveal: [0.092],
     hit: [0.106, 1], crit: [0.2, 1], shot: [0.056, 1], miss: [0.057, 1], heal: [0.062, 1], skill: [0.061, 1], death: [0.135, 1], heroDown: [0.124],
-    inspire: [0.18], levelup: [0.076], victory: [0.18], defeat: [0.096], promote: [0.14],
+    inspire: [0.18], levelup: [0.076], victory: [0.18], defeat: [0.096], warning: [0.12], promote: [0.14],
     anvil: [0.14, 1], anvilGood: [0.11, 1], anvilMiss: [0.1, 1], quench: [0.09], forgeFire: [0.07],   // 第72版: 鍛冶のミニゲーム
     bubble: [0.06, 1], chop: [0.09, 1], clink: [0.07, 1], pourL: [0.06], brewGood: [0.07, 1], brewMiss: [0.08, 1],   // 第74版: 錬金のミニゲーム
   };

@@ -31,7 +31,7 @@
   let lastExplored = 0;
   let fxList = [];
   let numbers = [];
-  let npcObj = null, relicObjs = [], exitObj = null, exitFx = null, campObjs = [], clueObjs = [], outpostObjs = [], spotObjs = [];
+  let npcObj = null, relicObjs = [], exitObj = null, campObjs = [], clueObjs = [], outpostObjs = [], spotObjs = [];
   let fortObj = null;   // 第50版: 防衛の砦（城壁・門・四隅の塔）
   /** 第35版: 大地図の拠点（かがり火・柵・見張り台・罠） */
   function addOutpostObj(o) {
@@ -96,7 +96,7 @@
     units = {};
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     flashes = [];
-    npcObj = null; relicObjs = []; exitObj = null; exitFx = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
+    npcObj = null; relicObjs = []; exitObj = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
     fortObj = null;
   }
 
@@ -509,14 +509,11 @@
       spotObjs.push({ sp, group: g2, rune, mesh, icon, fade: 1 });
     }
     // 出口
-    const g = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.18, 6, 16), W3.mat(W3.TEX.stone()));
-    ring.position.y = 1.0; ring.castShadow = true; g.add(ring);
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(0.8, 16), new THREE.MeshBasicMaterial({ color: 0x5a4a8a, transparent: true, opacity: 0.35, side: THREE.DoubleSide }));
-    disc.position.y = 1.0; g.add(disc);
-    g.position.copy(toWorld(map.exit.x, map.exit.y, map));
-    exitObj = { group: g, disc };
-    world.scene.add(g);
+    // 第86版: 星の門（field_gate.js）。高い段の上でも埋まらないよう、床の高さに置く
+    exitObj = root.FieldGate.make(W3);
+    exitObj.group.position.copy(toWorld(map.exit.x, map.exit.y, map));
+    exitObj.group.position.y = heightAt(map.exit.x, map.exit.y);
+    world.scene.add(exitObj.group);
     for (const o of ex.outposts || []) addOutpostObj(o);
     if (ex.fort) buildFort();
     // 魔物の巣（旗）
@@ -1827,10 +1824,20 @@
       const m = ex.mission;
       const seen = ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1;
       exitObj.group.visible = !ex.region && seen && (m.exitFound || m.kind !== 'explore');
-      exitObj.disc.material.color.set(m.exitOpen ? 0xc8a8ff : 0x4a3a6a);
-      exitObj.disc.material.opacity = m.exitOpen ? 0.9 : 0.3;
-      exitObj.group.rotation.y = az;
-      if (m.exitOpen && !exitFx) { const p = exitObj.group.position; exitFx = addFx('arcane/portal', p.x, 0.1, p.z + 0.1, 1 / 30); if (exitFx) exitFx.keep = true; }
+      if (!exitObj.placed) {                      // はじめの視点に正面を向け、少し奥へ下げる（ボスや英雄が門に埋まらない）
+        exitObj.placed = true;
+        const g = exitObj.group; g.rotation.y = az; g.position.x -= Math.sin(az) * 0.7; g.position.z -= Math.cos(az) * 0.7;
+      }
+      let behind = false;                         // 門の向こうにいる英雄・見えている敵
+      if (exitObj.group.visible) {
+        const g = exitObj.group.position, sx = Math.sin(az), cz = Math.cos(az);
+        for (const list of [ex.heroes, ex.enemies]) for (const u of list) {
+          if (!u.alive || !units[u.id] || !units[u.id].mesh.visible) continue;
+          const dx = u.x - ex.map.w / 2 - g.x, dz = u.y - ex.map.h / 2 - g.z, back = -(dx * sx + dz * cz);
+          if (back > 0 && back < 4 && Math.abs(dx * cz - dz * sx) < 2) { behind = true; break; }
+        }
+      }
+      exitObj.update(dt, t, m.exitOpen, behind, ex.gateLeft());
     }
     if (fortObj) updateFort(dt, az);
     for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o) || !!(ex.defense && ex.defense.started && !ex.defense.done && ex.defense.o === p.o));

@@ -2763,13 +2763,16 @@
     else if (this.mission.exitOpen && alive.some(h => this.dist(h, this.map.exit) < 1.6)) {
       if (!this.exitTouch) this.exitTouch = this.time;
       if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
-    } else if (this.mission.exitOpen && this.time - (this.mission.exitAt || this.time) > 60) { this.note('英雄たちは別の道を見つけ、出口から外へ出た', 'mission'); this.finish(true); }   // 第49版: 出口にたどり着けないときの安全装置 else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
+    } else if (this.mission.exitOpen && this.gateLeft() <= 0) { this.note('星の門が消えた。英雄たちは別の道を見つけ、外へ出た', 'mission'); this.finish(true); }   // 第49版: 出口にたどり着けないときの安全装置
+    else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
     else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'mission'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;
   };
 
+  /** 第86版: 出口の門（星の門）が消えるまでの秒数。開いてから 60 秒で消える */
+  P.gateLeft = function () { const m = this.mission; return m.exitOpen ? 60 - (this.time - (m.exitAt == null ? this.time : m.exitAt)) : 60; };
   /** 第34版: 先頭の英雄が新しいエリアに入ったら知らせる */
   P.updateArea = function () {
     if (Math.floor(this.time) === this.areaT) return;
@@ -3177,6 +3180,7 @@
     // リーダーが倒れたら、隊が動揺する（一度だけ）
     if (this.leaderId && !this.leaderDown && !this.heroes.some(h => h.alive && h.heroId === this.leaderId) && this.heroes.some(h => h.heroId === this.leaderId)) {
       this.leaderDown = true;
+      this.emit({ type: 'leaderDown' });
       for (const h of this.aliveHeroes()) if (this.rng() < 0.5) this.inflict(h, 'fear');
       if (leader) this.note(`リーダーが倒れ、隊が動揺している。${leader.name}が代わりに隊を率いる`, 'warn', leader);
       if (this.plan !== 'together') this.setPlan('together');
@@ -3452,6 +3456,7 @@
         s.target = t;
         this.emit({ type: 'spawn', ids: [s.id] });
         this.note(`${s.name}が呼び出された`, 'warn');
+        this.emit({ type: 'summoned', id: s.id });
       }
       if (tpl.freeze) { for (const h of this.aliveHeroes()) h.atkT += tpl.freeze / 250; this.note(D.STATUS.cold.msg.replace('{n}', '英雄たち'), 'cold'); this.emit({ type: 'freeze' }); }
     } else {
