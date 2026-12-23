@@ -161,6 +161,7 @@
       res: Object.assign({}, D.START_RES),          // 物資（食料・木材と石材・鉱石・魔石）
       fort: { wall: 1, tower: 0 },                  // 陣地（城壁・見張り塔）
       daily: { day: '', tries: 0 },                 // 曜日のダンジョンに入った回数（その日の分）
+      refund: {},                                   // 第89版: 返ってくる物資（倉庫に空きができると届く）
       regions: {},                                  // 第34版: 区域の大地図の進み具合 { key: { seed, explored(base64), cleared, taken, runs, pct } }
       hungry: false,                                // 食料が尽きている
       sub: { id: null, explore: false, target: 'tower', since: 0, away: 0, report: null },   // 第72版: サブマスター（待機室の管理を任せる英雄）
@@ -273,6 +274,17 @@
     return out;
   }
 
+  /** 第89版: 返ってくる物資を、倉庫に空きがある分だけ入れる。残りは空きができたときに届く */
+  function settleRefund(s) {
+    if (!s.refund) return;
+    const cap = D.RES_CAP[Math.max(1, (s.base.buildings || {}).storage || 1)];
+    for (const k of Object.keys(s.refund)) {
+      const n = Math.min(s.refund[k], Math.max(0, Math.floor(cap - (s.res[k] || 0))));
+      if (n > 0) { s.res[k] = (s.res[k] || 0) + n; s.refund[k] -= n; }
+      if (!(s.refund[k] > 0)) delete s.refund[k];
+    }
+  }
+
   /** 保存データを確かめて整える（前の版のデータもここで引き継ぐ） */
   function sanitize(s) {
     const base = newState();
@@ -286,6 +298,8 @@
     }
     const out = Object.assign(base, s, { v: VERSION });
     if (!out.regions || typeof out.regions !== 'object') out.regions = {};
+    out.refund = out.refund && typeof out.refund === 'object' ? out.refund : {};
+    for (const k of Object.keys(out.refund)) { const n = Math.floor(Number(out.refund[k])); if (!D.RES_KEYS.includes(k) || !(n > 0)) delete out.refund[k]; else out.refund[k] = n; }
     out.heroDefs = defs;
     out.tactics = Object.assign({}, D.DEFAULT_TACTICS, s.tactics || {});
     out.heroes = {};
@@ -405,6 +419,17 @@
     const sf = (s.fort && typeof s.fort === 'object') ? s.fort : {};
     out.fort = { wall: Math.max(1, Math.min(5, int(sf.wall, 1))), tower: Math.max(0, Math.min(5, int(sf.tower, 0))) };
     for (const k of D.RES_KEYS) out.res[k] = Math.min(D.RES_CAP[out.base.buildings.storage || 1], out.res[k]);
+    // 第89版: 大地図の形が変わったので、前の形の探索の記録は最初に戻し、拠点の守りに使った物資を全額返す（out.refund。倉庫に入る分から順に届く）
+    for (const [key, st] of Object.entries(out.regions)) {
+      if (!st || typeof st !== 'object' || !D.REGIONS[key]) { delete out.regions[key]; continue; }
+      if (st.gen === E.REGION_GEN) continue;
+      for (const b of Object.values(st.builds && typeof st.builds === 'object' ? st.builds : {})) for (const [kind, def] of Object.entries(D.REGION_BUILD)) {
+        for (let lv = 1; lv <= Math.min(3, int(b && b[kind], 0)); lv++) for (const [k, n] of Object.entries(def.cost[lv])) out.refund[k] = (out.refund[k] || 0) + n;
+      }
+      out.regions[key] = { gen: E.REGION_GEN, seed: int(st.seed, 1), explored: '', cleared: [], taken: [], runs: 0, pct: 0, renewed: true };
+      out.log.push({ t: Date.now(), text: D.ZONES[D.REGIONS[key].zone].name + 'の大地図が新しくなった。探索は最初から。拠点の守りに使った物資は返ってくる', kind: 'build' });
+    }
+    settleRefund(out);
     for (const k of D.PROD_BUILDINGS) out.base.buildings[k] = Math.min(out.base.buildings[k], out.fort.wall);
     const sd = (s.daily && typeof s.daily === 'object') ? s.daily : {};
     out.daily = { day: typeof sd.day === 'string' ? sd.day : '', tries: Math.max(0, int(sd.tries, 0)) };
@@ -439,7 +464,7 @@
       return this.state;
     },
 
-    save() {
+    save() { settleRefund(this.state);
       try { this.storage && this.storage.setItem(SAVE_KEY, JSON.stringify(this.state)); } catch (e) { /* 容量不足などは無視 */ }
     },
 
@@ -687,7 +712,7 @@
     regionState(key) {
       const s = this.state, R = D.REGIONS[key];
       if (!s.regions) s.regions = {};
-      if (!s.regions[key]) s.regions[key] = { seed: (s.seed * 13 + R.zone * 977) % 99991 + 1, explored: '', cleared: [], taken: [], runs: 0, pct: 0 };
+      if (!s.regions[key]) s.regions[key] = { gen: E.REGION_GEN, seed: (s.seed * 13 + R.zone * 977) % 99991 + 1, explored: '', cleared: [], taken: [], runs: 0, pct: 0 };
       const st = s.regions[key];
       if (!st.builds || typeof st.builds !== 'object') st.builds = {};
       if (st.startAt != null && !st.cleared.includes(st.startAt)) st.startAt = null;

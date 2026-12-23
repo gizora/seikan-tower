@@ -864,6 +864,8 @@
       <p class="muted">かがり火が消えると拠点を奪われる。</p>
       <p class="rewards">探索 ${st.pct}%　拠点 ${st.cleared.length}/12　物資の箱 ${st.taken.length}/${R.caches}　出かけた回数 ${st.runs}</p>
       ${msg ? `<p class="note gold">${esc(msg)}</p>` : ''}
+      ${st.renewed && !st.runs ? '<p class="note">地図が新しくなり、探索は最初からになった。拠点の守りに使った物資は、すべて返ってくる。</p>' : ''}
+      ${Object.keys(S().refund || {}).length ? `<p class="note">倉庫に空きができると届く物資 ${costHTML(S().refund)}</p>` : ''}
       <h3 class="sub">出かける場所</h3>
       <div class="start-row">${startBtn(null, '入口')}${ops.map(op => startBtn(op.id, '' + esc(op.name))).join('')}</div>
       ${ops.length ? `<h3 class="sub">拠点の守り</h3>
@@ -1687,7 +1689,10 @@
         const a = el.querySelector('.ha');
         a.textContent = ACT[act] || '';
         a.className = 'ha a-' + act;
-        el.querySelector('.hs').textContent = [u.fear > 0 && '恐怖', u.bleed > 0 && '出血', u.hungry && '空腹', u.order && '命令中'].filter(Boolean).join('・');
+        const st = [u.fear > 0 && '恐怖', u.bleed > 0 && '出血', u.hungry && '空腹', u.order && '命令中'].filter(Boolean).join('・');
+        el.querySelector('.hs').textContent = st;
+        const cst = this.cmd && this.cmd.uid === u.id && $('#x-cmd .cmd-st');   // 第89版: 命令の欄にも、HP と状態を出す（カードは隠れている）
+        if (cst) { cst.textContent = st; const c = $('#x-cmd .cmd-hp'); c.querySelector('b').style.width = (r * 100) + '%'; c.querySelector('b').className = bar.className; c.lastElementChild.textContent = `${Math.ceil(u.hp)}/${u.maxHp}`; }
         el.classList.toggle('dead', !u.alive);
         el.classList.toggle('slack', u.alive && act === 'slack');
         el.classList.toggle('picked', !!this.cmd && this.cmd.uid === u.id);
@@ -1792,13 +1797,13 @@
       Field.setPicked(u.id);
       if (this.cmd.mode === 'target') box.innerHTML = `<span class="ch">${esc(u.name)}: 狙う敵をタップ</span><button type="button" class="btn btn-small" data-action="x-cancel">やめる</button>`;
       else if (this.cmd.mode === 'move') box.innerHTML = `<span class="ch">${esc(u.name)}: 行き先をタップ</span><button type="button" class="btn btn-small" data-action="x-cancel">やめる</button>`;
-      else box.innerHTML = `<span class="ch">${SP.faceImg(u.heroId)}${esc(u.name)}${u.trust < 45 ? ' <small>♥' + u.trust + '</small>' : ''}</span>
+      else box.innerHTML = `<div class="cmd-top"><span class="ch">${SP.faceImg(u.heroId)}${esc(u.name)}${u.trust < 45 ? ' <small>♥' + u.trust + '</small>' : ''}</span><span class="cmd-hp"><i><b></b></i><span></span></span><span class="cmd-st"></span>
+        <button type="button" class="btn btn-small cmd-x" data-action="x-cancel" aria-label="やめる">✕</button></div><div class="cmd-row">
         <button type="button" class="btn btn-small" data-action="x-order" data-type="target">狙え</button>
         <button type="button" class="btn btn-small" data-action="x-order" data-type="skill" ${u.skillT > 0 || !u.skill ? 'disabled' : ''}>スキル</button>
         <button type="button" class="btn btn-small" data-action="x-order" data-type="guard">守れ</button>
         <button type="button" class="btn btn-small" data-action="x-order" data-type="move">ここへ</button>
-        <button type="button" class="btn btn-small" data-action="x-order" data-type="flee">逃げろ</button>
-        <button type="button" class="btn btn-small" data-action="x-cancel" aria-label="やめる">✕</button>`;
+        <button type="button" class="btn btn-small" data-action="x-order" data-type="flee">逃げろ</button></div>`;
       box.hidden = false;
       this.updateList();
     },

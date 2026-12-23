@@ -251,7 +251,7 @@
       }
       // 床の角は、隣が高いほど少し暗く（壁ぎわのかげり）
       const shadeAt = (cx, cz) => {
-        if (t === T.WALL) return o.wallTop || o.wallK || 1;
+        if (t === T.WALL && !(o.propFloor && o.propFloor(tx, ty))) return o.wallTop || o.wallK || 1;
         let s = o.lvShade ? o.lvShade(tx, ty) : 1;   // 第81版: 暗い区域では、高い段ほど明るい
         for (const [dx, dy] of [[cx, 0], [0, cz], [cx, cz]]) if (heightOf(tx + dx, ty + dy) > h + 0.1) s -= o.footShade || 0.13;
         return Math.max(0.6, s);

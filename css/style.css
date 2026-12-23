@@ -1395,3 +1395,36 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 .tz { flex-wrap: wrap; row-gap: 0; }
 .tz span, .tz b, .tz em { white-space: nowrap; }
 .tz small.tz-ch { order: 9; flex-basis: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 命令の欄（第89版）: 1 段目に英雄、2 段目に命令。縦画面では、開いている間は英雄のカードを隠し、その場所に出す */
+.x-cmd .cmd-top, .x-cmd .cmd-row { flex: 1 0 100%; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.x-cmd .cmd-top .ch { margin-right: 0; white-space: nowrap; }
+.x-cmd .cmd-hp { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 60px; font-family: var(--mono); font-size: 11px; }
+.x-cmd .cmd-hp i { flex: 1; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+.x-cmd .cmd-hp b { display: block; height: 100%; background: #4be08a; }
+.x-cmd .cmd-hp b.low { background: #ffc850; } .x-cmd .cmd-hp b.crit { background: #ff5a70; }
+.x-cmd .cmd-st { font-size: 11px; color: #ffc0c8; white-space: nowrap; }
+.x-cmd .cmd-row .btn { flex: 1 1 0; min-width: 0; min-height: 44px; padding-left: 2px; padding-right: 2px; white-space: nowrap; }
+.x-cmd .cmd-x { min-width: 44px; min-height: 36px; }
+@media (orientation: portrait) {
+  .x-cmd { bottom: calc(112px + var(--safe-b)); }
+  .x-list:has(~ .x-cmd:not([hidden])) { visibility: hidden; }
+}
+/* 塔の中の視点ボタン（第89版）: 低い画面では列を増やし、上のボタン・小さい地図・命令の欄に重ならないようにする */
+@media (orientation: portrait) and (max-height: 819px) {
+  .x-cam { display: grid; direction: rtl; grid-auto-flow: column; grid-template-rows: repeat(4, auto); bottom: calc(218px + var(--safe-b)); }
+}
+@media (orientation: portrait) and (max-height: 635px) {
+  .x-cam { grid-template-rows: repeat(3, auto); }
+  .x-cam button { width: 36px; height: 36px; font-size: 15px; }
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .x-map { right: calc(58px + var(--safe-r)); }
+  .x-prep { right: 174px; }
+}
+@media (orientation: landscape) and (max-height: 355px) {
+  .x-cam { display: grid; direction: rtl; grid-auto-flow: column; grid-template-rows: repeat(4, auto); }
+  .x-map { right: calc(100px + var(--safe-r)); }
+  .x-cmd { right: 104px; }
+  .x-sys { width: calc(100vw - 326px); }
+  .x-prep { right: 216px; }
+}

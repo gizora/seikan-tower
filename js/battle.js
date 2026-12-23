@@ -1463,121 +1463,164 @@
   }
 
   // ---------- 第34版: 区域の大地図（同じ seed なら毎回同じ地図。探索した場所は保存して次も使う） ----------
+  // 第89版: 大地図の形の版。形を変えたら上げる（保存してある探索の記録は、game.js の sanitize が使った物資を返して最初に戻す）
+  const REGION_GEN = 2;
   /**
-   * 3×3 のエリア（区域の地名）を、曲がりくねった通路でつなぐ。左上がスタート、右下がいちばん奥（ボスの部屋の予定地）
-   * 返り値は makeMap と同じ形 + areas（[{ x, y, name }]）・region: true
+   * 第89版: 骨の帝国の「滅びた帝都」。縦 2 本・横 2 本の大通りで 3×3 の街区に分け、奥（右下）へ行くほど段が上がる。
+   * 街区はそれぞれ形がちがい、どれも 2 つ以上の門で大通りとつながる。左上がスタート、右下のいちばん高い段が骨の竜の玉座
+   * 返り値は makeMap と同じ形 + areas（[{ x, y, name }]）・region: true・road（大通り）・marks（遠くから見える目印）
    */
-  function makeRegionMap(seed, zone, size) {
-    const W = size || 112, H = size || 112, K = W / 96;
+  function makeRegionMap(seed, zone) {
+    const W = 112, H = 112, N = W * H;
     const rng = mulberry(seed * 7919 + zone * 104729 + 31);
-    let tiles = new Uint8Array(W * H).fill(T.WALL);
-    const inb = (x, y) => x > 1 && y > 1 && x < W - 2 && y < H - 2;
-    const dig = (x, y, r) => {
-      for (let dy = -Math.ceil(r); dy <= Math.ceil(r); dy++) for (let dx = -Math.ceil(r); dx <= Math.ceil(r); dx++) {
-        const nx = Math.round(x) + dx, ny = Math.round(y) + dy;
-        if (inb(nx, ny) && dx * dx + dy * dy <= r * r + 0.3) tiles[ny * W + nx] = T.FLOOR;
-      }
-    };
-    // エリアの中心（3×3 のマス目に、少しずらして置く）
-    const G = 3, cw = W / G, ch = H / G;
-    const Z = D.ZONES[zone] || D.ZONES[0];
+    const Z = D.ZONES[zone] || D.ZONES[1];
+    const k = bossKit(W, H, rng), { tiles, lv, ramp, prop, I } = k;
+    const road = new Uint8Array(N), marks = [];
+    const ri = (lo, hi) => lo + Math.floor(rng() * (hi - lo + 1));
+    // 街区と大通りの位置（大通りは幅 5。少しずれる）
+    const cut = () => { const p = 35 + ri(-2, 2), q = 72 + ri(-2, 2); return [[3, p - 1], [p, p + 4], [p + 5, q - 1], [q, q + 4], [q + 5, 108]]; };
+    const cs = cut(), rs = cut();
+    const LV = [[0, 0, 1, 1, 2], [0, 0, 1, 1, 1], [0, 0, 1, 1, 1], [1, 1, 1, 1, 2], [1, 1, 2, 2, 2]];
+    tiles.fill(T.WALL);
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) k.rect(cs[c][0], rs[r][0], cs[c][1], rs[r][1], (i) => { tiles[i] = T.FLOOR; lv[i] = LV[r][c]; if (r % 2 || c % 2) road[i] = 1; });
+    // 段のちがう所に石段を置く（低い側の端の列。lo から hi へ上る）。(x0,y0)-(x1,y1) は低い側のマス
+    const step = (x0, y0, x1, y1, dx, dy) => k.rect(x0, y0, x1, y1, (i) => { tiles[i] = T.FLOOR; prop[i] = 0; ramp[i] = 4 + dirIndex(dx, dy); });
+    for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {           // 大通りどうしの境目
+      if (c < 4 && r % 2) { const u = LV[r][c], v = LV[r][c + 1]; if (v > u) step(cs[c][1], rs[r][0], cs[c][1], rs[r][1], 1, 0); else if (v < u) step(cs[c + 1][0], rs[r][0], cs[c + 1][0], rs[r][1], -1, 0); }
+      if (r < 4 && c % 2) { const u = LV[r][c], v = LV[r + 1][c]; if (v > u) step(cs[c][0], rs[r][1], cs[c][1], rs[r][1], 0, 1); else if (v < u) step(cs[c][0], rs[r + 1][0], cs[c][1], rs[r + 1][0], 0, -1); }
+    }
     const areas = [];
-    for (let gy = 0; gy < G; gy++) for (let gx = 0; gx < G; gx++) {
-      areas.push({ gx, gy, x: Math.round(cw * (gx + 0.5) + (rng() - 0.5) * cw * 0.3), y: Math.round(ch * (gy + 0.5) + (rng() - 0.5) * ch * 0.3) });
-    }
-    areas.forEach((a, i) => { a.name = i === areas.length - 1 ? Z.bossRoom : Z.places[i % Z.places.length]; });
-    // 部屋: 中心のまわりに、大きさの違う丸をいくつか重ねる
-    for (const a of areas) {
-      const big = (8.5 + rng() * 3.5) * K;
-      dig(a.x, a.y, big);
-      for (let k = 0; k < 7; k++) {
-        const ang = rng() * Math.PI * 2, d = big * (0.55 + rng() * 0.7);
-        dig(a.x + Math.cos(ang) * d, a.y + Math.sin(ang) * d, (3 + rng() * 3.5) * K);
-      }
-    }
-    // 通路: となりのエリアどうしを、ランダムな木（全部つながる）+ 少しの近道でつなぐ
-    const edges = [];
-    for (let i = 0; i < areas.length; i++) for (let j = i + 1; j < areas.length; j++) {
-      const a = areas[i], b = areas[j];
-      if (Math.abs(a.gx - b.gx) + Math.abs(a.gy - b.gy) === 1) edges.push([i, j]);
-    }
-    for (let i = edges.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [edges[i], edges[j]] = [edges[j], edges[i]]; }
-    const group = areas.map((_, i) => i);
-    const find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
-    const links = [];
-    for (const [i, j] of edges) {
-      if (find(i) !== find(j)) { group[find(i)] = find(j); links.push([i, j]); }
-      else if (rng() < 0.3) links.push([i, j]);
-    }
-    for (const [i, j] of links) {
-      const a = areas[i], b = areas[j];
-      let x = a.x, y = a.y, guard = 0;
-      const wide = rng() < 0.5 ? 2.4 : 1.6;
-      while ((Math.abs(x - b.x) > 1 || Math.abs(y - b.y) > 1) && guard++ < 900) {
-        const dx = b.x - x, dy = b.y - y;
-        if (rng() < 0.72) { if (Math.abs(dx) > Math.abs(dy)) x += Math.sign(dx); else y += Math.sign(dy); }
-        else if (rng() < 0.5) x += rng() < 0.5 ? -1 : 1; else y += rng() < 0.5 ? -1 : 1;
-        x = Math.max(3, Math.min(W - 4, x)); y = Math.max(3, Math.min(H - 4, y));
-        dig(x, y, wide);
-        if (rng() < 0.025) dig(x + (rng() - 0.5) * 6, y + (rng() - 0.5) * 6, 2.5 + rng() * 2.5);   // 通路の脇の小部屋
-      }
-    }
-    // 壁のふちを少し崩して、自然な形に
-    const at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? T.WALL : tiles[y * W + x];
-    for (let it = 0; it < 2; it++) {
-      const next = tiles.slice();
-      for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-        let n = 0;
-        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && at(x + dx, y + dy) === T.WALL) n++;
-        const i = y * W + x;
-        if (tiles[i] === T.WALL && n <= 3 && inb(x, y) && rng() < 0.7) next[i] = T.FLOOR;
-        else if (tiles[i] === T.FLOOR && n >= 6) next[i] = T.WALL;
-      }
-      tiles = next;
-    }
-    // 部屋の中に、ときどき柱のような壁（隠れる場所）
-    for (const a of areas) for (let k = 0; k < 5; k++) {
-      const x = Math.round(a.x + (rng() - 0.5) * 12), y = Math.round(a.y + (rng() - 0.5) * 12);
-      if (inb(x, y) && Math.hypot(x - a.x, y - a.y) > 2.5) tiles[y * W + x] = T.WALL;
-    }
-    for (let x = 0; x < W; x++) { tiles[x] = T.WALL; tiles[(H - 1) * W + x] = T.WALL; }
-    for (let y = 0; y < H; y++) { tiles[y * W] = T.WALL; tiles[y * W + W - 1] = T.WALL; }
-    const map = { w: W, h: H, tiles, zone, areas, region: true };
-    const nearestFloor = (p) => {
-      for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const x = p.x + dx, y = p.y + dy; if (x > 0 && y > 0 && x < W - 1 && y < H - 1 && tiles[y * W + x] === T.FLOOR) return { x, y }; }
-      return { x: p.x, y: p.y };
+    const wall = (x, y) => { const i = I(x, y); if (!ramp[i]) { tiles[i] = T.WALL; prop[i] = 0; } };
+    const flat = (x0, y0, x1, y1, v) => k.rect(x0, y0, x1, y1, (i) => { tiles[i] = T.FLOOR; lv[i] = v; ramp[i] = 0; prop[i] = 0; });
+    const water = (x, y) => { const i = I(x, y); if (tiles[i] === T.FLOOR && !ramp[i]) tiles[i] = T.WATER; };
+    const bush = (x, y) => { const i = I(x, y); if (tiles[i] === T.FLOOR && !ramp[i]) tiles[i] = T.BUSH; };
+    /** 目印: 足もとの (2r+1) 四方…ではなく [x0..x1]×[y0..y1] を通れなくし、その上に大きな物を 1 つ置く */
+    const mark = (kind, x, y, hw, hh, o) => { k.rect(x - hw, y - hh, x + hw, y + hh, (i) => { tiles[i] = T.WALL; prop[i] = 2; ramp[i] = 0; }); marks.push(Object.assign({ kind, x, y, ry: 0, s: 1 }, o)); };
+    /** 地面をふさがない目印（骨のアーチなど）。足もとの 2 マスだけふさぐ */
+    const arch = (kind, x, y, half, along, o) => { for (const s of [-1, 1]) { const i = along ? I(x, y + s * half) : I(x + s * half, y); if (!ramp[i]) { tiles[i] = T.WALL; prop[i] = 2; } } marks.push(Object.assign({ kind, x, y, ry: along ? Math.PI / 2 : 0, s: half / 3 }, o)); };
+    const graves = (x0, y0, x1, y1, p) => { for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) if (rng() < p) k.post(x, y); else if (rng() < 0.3) bush(x, y); };
+    /** 1 段高い台（四角）。石段の位置 stairs: [[辺 'n'|'s'|'w'|'e', まん中, 幅の半分]] */
+    const dais = (x0, y0, x1, y1, base, stairs) => {
+      flat(x0, y0, x1, y1, base + 1);
+      for (const [e, m, hw] of stairs) { if (e === 'n') step(m - hw, y0 - 1, m + hw, y0 - 1, 0, 1); else if (e === 's') step(m - hw, y1 + 1, m + hw, y1 + 1, 0, -1); else if (e === 'w') step(x0 - 1, m - hw, x0 - 1, m + hw, 1, 0); else step(x1 + 1, m - hw, x1 + 1, m + hw, -1, 0); }
     };
-    const start = nearestFloor(areas[0]);
-    const exit = nearestFloor(areas[areas.length - 1]);
-    // スタートから行けない床は壁にする
-    const keepReach = () => { const d = bfs(map, start.x, start.y); for (let i = 0; i < W * H; i++) if (tiles[i] !== T.WALL && d[i] < 0) tiles[i] = T.WALL; return d; };
-    keepReach();
-    // 地形: 高台・草むら・水（エリアの数に合わせて多め）
-    const near = (x, y, p, r) => Math.abs(x - p.x) + Math.abs(y - p.y) <= r;
-    const blob = (type, count, size) => {
-      for (let n = 0; n < count; n++) for (let tries = 0; tries < 30; tries++) {
-        const cx = 2 + Math.floor(rng() * (W - 4)), cy = 2 + Math.floor(rng() * (H - 4));
-        if (tiles[cy * W + cx] !== T.FLOOR || near(cx, cy, start, 6) || near(cx, cy, exit, 4)) continue;
-        const r = size * (0.6 + rng() * 0.6);
-        for (let y = cy - 4; y <= cy + 4; y++) for (let x = cx - 4; x <= cx + 4; x++) {
-          if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) continue;
-          if (tiles[y * W + x] === T.FLOOR && Math.hypot(x - cx, y - cy) <= r && !near(x, y, start, 3)) tiles[y * W + x] = type;
+    const kinds = {
+      // 骨の回廊: 墓地のまん中を、巨大な肋骨のアーチの道が通る
+      corridor(x0, y0, x1, y1, cx, cy) {
+        graves(x0 + 8, y0 + 3, x1 - 3, cy - 5, 0.55); graves(x0 + 3, cy + 5, x1 - 3, y1 - 3, 0.55);
+        for (let x = x0 + 5; x <= x1 - 3; x += 5) arch('ribs', x, cy, 3, true);
+        k.rect(x0 + 1, cy - 2, x1, cy + 2, (i) => { if (tiles[i] !== T.WALL) road[i] = 1; });
+      },
+      // 静寂の墓所: 1 段低い墓の庭を、霊廟が囲む
+      tombs(x0, y0, x1, y1, cx, cy, b) {
+        flat(cx - 7, cy - 6, cx + 7, cy + 6, b - 1);
+        step(cx - 2, cy + 6, cx + 2, cy + 6, 0, 1); step(cx - 2, cy - 6, cx + 2, cy - 6, 0, -1); step(cx - 7, cy - 1, cx - 7, cy + 1, -1, 0); step(cx + 7, cy - 1, cx + 7, cy + 1, 1, 0);
+        graves(cx - 5, cy - 4, cx - 3, cy + 4, 0.9); graves(cx + 3, cy - 4, cx + 5, cy + 4, 0.9);
+        for (const [x, y] of [[x0 + 4, y0 + 4], [x1 - 4, y0 + 4], [x0 + 4, y1 - 4], [x1 - 4, y1 - 4]]) mark('tomb', x, y, 2, 1);
+        graves(cx - 4, y0 + 2, cx + 4, y0 + 4, 0.4); graves(cx - 4, y1 - 4, cx + 4, y1 - 2, 0.4);
+      },
+      // オークの砦: 1 段高い台の上の、厚い壁の砦。門は 2 つ、四隅に塔
+      fort(x0, y0, x1, y1, cx, cy, b) {
+        dais(cx - 9, cy - 8, cx + 9, cy + 8, b, [['w', cy, 2], ['s', cx, 2]]);
+        k.rect(cx - 9, cy - 8, cx + 9, cy + 8, (i, x, y) => { if (x === cx - 9 || x === cx + 9 || y === cy - 8 || y === cy + 8) if (!(x === cx - 9 && Math.abs(y - cy) <= 2) && !(y === cy + 8 && Math.abs(x - cx) <= 2)) wall(x, y); });
+        for (const [x, y] of [[cx - 9, cy - 8], [cx + 9, cy - 8], [cx - 9, cy + 8], [cx + 9, cy + 8]]) mark('watch', x, y, 1, 1);
+        for (const [x, y] of [[cx - 5, cy - 5], [cx + 4, cy - 5], [cx + 4, cy + 3]]) k.rect(x, y, x + 2, y + 1, (i, X, Y) => wall(X, Y));
+        // まわりに丸太の杭の柵、門の前と中庭にかがり火
+        for (let n = 0; n < 7; n++) { const x = ri(x0 + 2, x1 - 5), y = rng() < 0.5 ? ri(y0 + 1, y0 + 2) : ri(y1 - 2, y1 - 1); if (Math.abs(x + 1 - cx) > 4) for (let q = 0; q < 3; q++) if (tiles[I(x + q, y)] === T.FLOOR) mark('stakes', x + q, y, 0, 0); }
+        for (const [x, y] of [[cx - 4, cy + 11], [cx + 4, cy + 11], [cx - 12, cy - 4], [cx - 12, cy + 4], [cx - 3, cy - 2], [cx + 7, cy]]) mark('bonfire', x, y, 0, 0);
+      },
+      // 闇の階段: 黒い水をめぐる、2 段の石の段丘
+      stairs(x0, y0, x1, y1, cx, cy, b) {
+        dais(cx - 11, cy - 11, cx + 11, cy + 11, b, [['e', cy - 5, 2], ['s', cx + 5, 2], ['n', cx, 2]]);
+        dais(cx - 6, cy - 6, cx + 6, cy + 6, b + 1, [['w', cy, 2], ['e', cy, 2]]);
+        for (const [x, y] of [[cx - 10, cy - 10], [cx + 8, cy - 10], [cx - 10, cy + 8], [cx + 8, cy + 8]]) k.rect(x, y, x + 2, y + 2, (i, X, Y) => water(X, Y));
+        for (const [x, y] of [[-5, -5], [5, -5], [-5, 5], [5, 5]]) mark('obelisk', cx + x, cy + y, 0, 0);
+        mark('descent', cx, cy - 4, 2, 1);
+        graves(x0 + 2, y1 - 3, x1 - 2, y1 - 1, 0.35);
+      },
+      // 帝都の廃墟: 家並みと裏道。まん中は枯れた噴水の広場
+      ruins(x0, y0, x1, y1, cx, cy) {
+        for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 3; gx++) {
+          if (gx === 1 && gy === 1) continue;
+          const bx = x0 + 2 + Math.round(gx * (x1 - x0 - 3) / 3), by = y0 + 2 + Math.round(gy * (y1 - y0 - 3) / 3), w = ri(4, 6), h = ri(4, 6);
+          if (rng() < 0.62) { k.house(bx, by, bx + w, by + h - 1); if (rng() < 0.5) k.post(bx + w + 1, by + h); }
+          else k.ruin(bx, by, bx + w + 1, by + h + 1);
         }
-        break;
-      }
+        mark('fountain', cx, cy - 4, 1, 1);
+        for (const [x, y] of [[-5, -4], [5, -4], [-5, 4], [5, 4]]) k.post(cx + x, cy + y);
+      },
+      // 死者の行進路: 石像の並ぶ広い参道。両わきは 1 段高い観覧の台
+      parade(x0, y0, x1, y1, cx, cy, b) {
+        for (const s of [-1, 1]) { const u = s < 0 ? x0 + 2 : cx + 6, v = s < 0 ? cx - 6 : x1 - 2; dais(u, y0 + 4, v, y1 - 4, b, [[s < 0 ? 'e' : 'w', cy - 6, 1], [s < 0 ? 'e' : 'w', cy + 6, 1]]); graves(u + 1, y0 + 6, v - 1, y1 - 6, 0.4); }
+        k.rect(cx - 2, y0, cx + 2, y1, (i) => { if (tiles[i] === T.FLOOR) road[i] = 1; });
+        for (let y = y0 + 3; y <= y1 - 3; y += 6) if (Math.abs(y - cy) > 2) arch('ribs', cx, y, 4, false);
+      },
+      // 錆びた城門: 街区を横切る厚い城壁と、まん中の大きな門
+      gate(x0, y0, x1, y1, cx, cy) {
+        k.rect(x0, cy - 5, x1, cy - 3, (i, x, y) => { if (Math.abs(x - cx) > 2 && !(x > x1 - 6 && x < x1 - 2)) wall(x, y); });
+        for (const s of [-1, 1]) for (let y = cy - 5; y <= cy - 3; y++) { const i = I(cx + s * 3, y); tiles[i] = T.WALL; prop[i] = 2; }
+        marks.push({ kind: 'gatehouse', x: cx, y: cy - 4, ry: 0, s: 1 });
+        k.rect(cx - 2, y0, cx + 2, y1, (i) => { if (tiles[i] === T.FLOOR) road[i] = 1; });
+        k.ruin(x0 + 2, cy + 2, x0 + 9, cy + 9); k.ruin(x1 - 9, cy + 2, x1 - 2, cy + 9);
+        for (let n = 0; n < 14; n++) { const x = ri(x0 + 2, x1 - 2); if (Math.abs(x - cx) > 3) (rng() < 0.6 ? k.post : bush)(x, ri(y0 + 2, cy - 8)); }
+      },
+      // 鐘のない鐘楼: 1 段高い台に立つ大きな塔。まわりは崩れた回廊
+      belfry(x0, y0, x1, y1, cx, cy, b) {
+        dais(cx - 7, cy - 7, cx + 7, cy + 7, b, [['n', cx, 2], ['e', cy + 2, 2], ['w', cy + 2, 2]]);
+        mark('belfry', cx, cy - 4, 2, 1);
+        for (const [x, y] of [[-6, -6], [6, -6], [-6, 6], [6, 6], [0, 6]]) k.post(cx + x, cy + y);
+        for (const s of [-1, 1]) for (let y = y0 + 3; y <= y1 - 3; y += 3) k.post(s < 0 ? x0 + 3 : x1 - 3, y);
+        for (let n = 0; n < 4; n++) { const x = ri(x0 + 5, x1 - 5), y = y1 - 2; bush(x, y); bush(x + 1, y); }
+      },
+      // 骨の竜の玉座: 大階段を 2 つ上った、帝都でいちばん高い台。奥に竜の骨
+      throne(x0, y0, x1, y1, cx, cy, b) {
+        dais(x0 + 4, y0 + 5, x1 - 1, y1 - 1, b, [['n', cx + 1, 7], ['w', cy + 1, 7]]);
+        dais(cx - 5, cy - 5, x1 - 3, y1 - 5, b + 1, [['s', cx + 3, 7], ['w', cy + 2, 4]]);
+        mark('dragon', cx + 4, cy - 3, 5, 1);   // カメラは手前（+x+y）から見るので、奥に置いて正面をこちらへ向ける
+        for (const x of [cx - 4, x1 - 4]) for (const y of [cy + 5, y1 - 6]) k.post(x, y);
+        for (const [x, y] of [[x0 + 5, y0 + 6], [x1 - 2, y0 + 6], [x0 + 5, y1 - 2]]) mark('obelisk', x, y, 0, 0);
+      },
     };
-    blob(T.HIGH, Math.round(14 * K * K), 2.4);
-    blob(T.BUSH, Math.round(22 * K * K), 2.0);
-    blob(T.WATER, Math.round(7 * K * K), 2.0);
-    keepReach();
-    map.start = start;
-    map.exit = exit;
-    map.dist = bfs(map, start.x, start.y);
-    let far = 0;
-    for (let i = 0; i < W * H; i++) if (map.dist[i] > far) far = map.dist[i];
-    map.far = far;
-    map.rng = rng;
-    return map;
+    const order = ['corridor', 'tombs', 'fort', 'stairs', 'ruins', 'parade', 'gate', 'belfry', 'throne'];
+    const gates = [];
+    order.forEach((kind, n) => {
+      const gx = n % 3, gy = (n / 3) | 0, [x0, x1] = cs[gx * 2], [y0, y1] = rs[gy * 2], cx = (x0 + x1) >> 1, cy = (y0 + y1) >> 1, b = LV[gy * 2][gx * 2];
+      areas.push({ gx, gy, x: cx, y: cy, name: n === 8 ? Z.bossRoom : Z.places[n % Z.places.length] });
+      kinds[kind](x0 + 1, y0 + 1, x1 - 1, y1 - 1, cx, cy, b);
+      // 街区のまわりの壁（ところどころ崩れて低い）と、大通りへの門。辺ごとに広い門 1 つと、狭い裏口 1 つ
+      const sides = [[gy > 0, 'n'], [gy < 2, 's'], [gx > 0, 'w'], [gx < 2, 'e']];
+      for (const [open, e] of sides) {
+        const hz = e === 'n' || e === 's', lo = hz ? x0 : y0, hi = hz ? x1 : y1, fx = e === 'w' ? x0 : x1, fy = e === 'n' ? y0 : y1;
+        for (let q = lo; q <= hi; q++) { const x = hz ? q : fx, y = hz ? fy : q; tiles[I(x, y)] = T.WALL; ramp[I(x, y)] = 0; prop[I(x, y)] = open && rng() < 0.16 ? 1 : 0; }
+        if (!open) continue;
+        const mid = hz ? cx : cy, back = rng() < 0.5 ? lo + ri(3, 6) : hi - ri(3, 6), out = LV[gy * 2 + (e === 'n' ? -1 : e === 's' ? 1 : 0)][gx * 2 + (e === 'w' ? -1 : e === 'e' ? 1 : 0)];
+        for (const [m, hw] of [[mid, 2], [back, 1]]) gates.push({ e, hz, m, hw, fx, fy, b, out });
+      }
+    });
+    // 門: 壁のマスを、低いほうの段の石段（同じ段なら床）にする。内と外のとなりは空けておく
+    for (const { e, hz, m, hw, fx, fy, b, out } of gates) for (let q = m - hw; q <= m + hw; q++) {
+      const x = hz ? q : fx, y = hz ? fy : q, ox = e === 'w' ? -1 : e === 'e' ? 1 : 0, oy = e === 'n' ? -1 : e === 's' ? 1 : 0, i = I(x, y);
+      tiles[i] = T.FLOOR; prop[i] = 0; road[i] = hw > 1 ? 1 : 0; lv[i] = Math.min(b, out);
+      if (b !== out) ramp[i] = 4 + (b > out ? dirIndex(-ox, -oy) : dirIndex(ox, oy));
+      for (const d of [1, 2]) { const j = I(x - ox * d, y - oy * d); if (tiles[j] !== T.FLOOR && prop[j] !== 2) { tiles[j] = T.FLOOR; prop[j] = 0; } }
+    }
+    // 大通りのがれき・黒い水たまり・柱（道はいつも 2 マス以上あける）
+    const nearRamp = (x, y) => { for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) if (ramp[I(x + dx, y + dy)]) return true; return false; };
+    for (const c of [1, 3]) for (let p = 8; p < 104; p += ri(6, 10)) {
+      for (const vert of [true, false]) {
+        const [a0, a1] = (vert ? cs : rs)[c], side = rng() < 0.5, at = (u, v) => (vert ? [u, v] : [v, u]), kind = rng();
+        const [tx, ty] = at((a0 + a1) >> 1, p); if (nearRamp(tx, ty)) continue;
+        for (let d = 0; d < 2; d++) for (let l = 0; l < ri(2, 3); l++) { const [x, y] = at(side ? a0 + d : a1 - d, p + l); if (kind < 0.4) { if (d === 0 || rng() < 0.6) wall(x, y); } else if (kind < 0.65) water(x, y); else if (d === 0 && l === 0) k.post(x, y); }
+      }
+    }
+    for (let n = 0; n < 90; n++) { const x = ri(5, 106), y = ri(5, 106); if (!road[I(x, y)]) { bush(x, y); if (rng() < 0.6) bush(x + 1, y); } }
+    const map = { w: W, h: H, tiles, lv, ramp, prop, road, marks, houses: k.houses, house: new Uint8Array(N), zone, areas, region: true, shape: 'necro', brick: true };
+    const start = { x: cs[0][0] + 4, y: areas[0].y }, exit = { x: areas[8].x, y: areas[8].y };
+    for (const p of [start].concat(areas)) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const i = I(p.x + dx, p.y + dy); tiles[i] = T.FLOOR; prop[i] = 0; }
+    finishLevels(map, rng, start, { per: 0, keep: true, stairs: true });
+    for (let i = 0; i < N; i++) if (tiles[i] !== T.WALL) prop[i] = 0;
+    keepHouses(map);
+    return finishMap(map, rng, start, exit);
   }
   /** その場所がどのエリアか（いちばん近いエリアの中心） */
   function areaAt(map, x, y) {
@@ -3630,7 +3673,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE };
+  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

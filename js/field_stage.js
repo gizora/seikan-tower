@@ -526,6 +526,8 @@
       g = groupedGeo([[b(3, 0.24, 1.5, 0, 0.12, 0.1), b(2.3, 0.24, 1.2, 0, 0.36, 0), b(1.3, 0.45, 0.8, 0, 0.7, 0), b(1.5, 2.6, 0.24, 0, 1.75, -0.42), b(0.24, 0.42, 0.8, -0.72, 1.05, 0), b(0.24, 0.42, 0.8, 0.72, 1.05, 0),
         b(0.3, 3.1, 0.34, -0.9, 1.9, -0.42), b(0.3, 3.1, 0.34, 0.9, 1.9, -0.42), sp(0.26, 0.9, -0.9, 3.9, -0.42), sp(0.26, 0.9, 0.9, 3.9, -0.42), sp(0.36, 1.3, 0, 3.7, -0.42), sp(0.2, 0.8, -0.48, 3.4, -0.42), sp(0.2, 0.8, 0.48, 3.4, -0.42)],
         [b(1.05, 0.08, 0.66, 0, 0.95, 0.04), b(0.8, 1.7, 0.04, 0, 1.95, -0.28), b(0.16, 0.16, 0.1, -0.9, 3.0, -0.24), b(0.16, 0.16, 0.1, 0.9, 3.0, -0.24)]]);
+    } else if (MARKS[shape]) {
+      g = MARKS[shape]();
     } else if (shape === 'column') {
       g = merged([tr(new THREE.BoxGeometry(0.5, 0.14, 0.5), 0, 0.07, 0), tr(new THREE.CylinderGeometry(0.17, 0.19, 1.1, 8), 0, 0.69, 0), tr(new THREE.CylinderGeometry(0.2, 0.17, 0.1, 8), 0, 1.27, 0)]);
     } else if (shape === 'rock') {
@@ -533,6 +535,59 @@
     }
     return (geoCache[shape] = g);
   }
+  // 第89版: 大地図の目印。[石や骨の部品, 光る部品]。1 マス = 1、正面は +z
+  const bx = (w, h, d, x, y, z, ry) => { const g = new THREE.BoxGeometry(w, h, d); if (ry) g.rotateY(ry); return tr(g, x, y, z); };
+  const cone = (r, h, x, y, z, n) => { const g = new THREE.ConeGeometry(r, h, n || 4); if (!n) g.rotateY(Math.PI / 4); return tr(g, x, y, z); };
+  /** 曲がった骨: 点の列を、だんだん細くなる短い角柱でつなぐ */
+  const bone = (pts, r0, r1) => pts.slice(1).map((q, i) => {
+    const p = pts[i], a = new THREE.Vector3(...p), b = new THREE.Vector3(...q), v = b.clone().sub(a), L = v.length(), n = pts.length - 1;
+    const g = new THREE.CylinderGeometry(r0 + (r1 - r0) * (i + 1) / n, r0 + (r1 - r0) * i / n, L * 1.12, 6);
+    g.applyMatrix4(new THREE.Matrix4().compose(a.add(b).multiplyScalar(0.5), new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), v.normalize()), new THREE.Vector3(1, 1, 1)));
+    return g;
+  });
+  const MARKS = {
+    // 丸太の杭の柵（1 マス）
+    stakes: () => groupedGeo([[-0.36, -0.12, 0.12, 0.36].flatMap((x, i) => [tr(new THREE.CylinderGeometry(0.09, 0.11, 0.9 + (i % 2) * 0.2, 5), x, 0.45, 0), cone(0.1, 0.25, x, 1.02 + (i % 2) * 0.1, 0, 5)]).concat([bx(1.0, 0.1, 0.08, 0, 0.55, 0.1)]), [bx(0.02, 0.02, 0.02, 0, 0, 0)]]),
+    // 砦のかがり火（1 マス）
+    bonfire: () => groupedGeo([[0, 1.05, 2.1].map(q => { const g = new THREE.CylinderGeometry(0.09, 0.09, 1.1, 5); g.rotateZ(Math.PI / 2 - 0.35); g.rotateY(q); return tr(g, 0, 0.25, 0); }), [cone(0.34, 0.95, 0, 0.75, 0, 5), cone(0.2, 0.6, 0.2, 0.55, 0.12, 5), cone(0.18, 0.5, -0.2, 0.5, 0.1, 5)]]),
+    // 闇の階段の下り口（5×3）: 石の枠の中へ、段が下りていくように見える
+    descent: () => groupedGeo([[...[-1, 1].flatMap(q => [bx(0.8, 2.6, 2.8, q * 2.05, 1.3, 0), bx(1.0, 0.25, 3.0, q * 2.05, 2.7, 0), cone(0.45, 1.1, q * 2.05, 3.35, 1.0)]), bx(4.9, 0.7, 1.2, 0, 2.9, -0.8), bx(3.4, 2.6, 0.2, 0, 1.3, -1.3), ...[0, 1, 2, 3].map(i => bx(3.3, 0.62 - i * 0.16, 0.42, 0, (0.62 - i * 0.16) / 2, 1.2 - i * 0.42))], [bx(3.2, 2.1, 0.05, 0, 1.3, -1.15), bx(3.2, 0.05, 1.0, 0, 0.06, -0.6)]]),
+    // 巨大な肋骨のアーチ（足もとは x = ±3）
+    ribs: () => { const P = []; for (const s of [-1, 1]) P.push(...bone([[s * 3, 0, 0], [s * 3.25, 1.1, 0], [s * 3.0, 2.2, 0.05], [s * 2.3, 3.1, 0.1], [s * 1.3, 3.65, 0.15], [s * 0.45, 3.75, 0.2]], 0.26, 0.08)); return groupedGeo([P, [bx(0.02, 0.02, 0.02, 3, 0, 0)]]); },
+    // 霊廟（5×3）
+    tomb: () => groupedGeo([[bx(5, 0.25, 3, 0, 0.12, 0), bx(4.4, 1.5, 2.3, 0, 0.98, -0.1), bx(4.8, 0.2, 2.8, 0, 1.8, 0), (() => { const g = new THREE.CylinderGeometry(1.35, 1.35, 4.6, 3, 1); g.rotateZ(Math.PI / 2); g.rotateX(-Math.PI / 6); g.scale(1, 0.5, 1); return tr(g, 0, 2.2, 0); })(), ...[-1.9, -0.75, 0.75, 1.9].map(x => bx(0.26, 1.5, 0.26, x, 1.0, 1.2))], [bx(0.8, 1.05, 0.06, 0, 0.78, 1.07)]]),
+    // 砦の塔（3×3）
+    watch: () => groupedGeo([[bx(2.9, 0.4, 2.9, 0, 0.2, 0), bx(2.4, 3.2, 2.4, 0, 1.8, 0), bx(2.8, 0.3, 2.8, 0, 3.4, 0), ...[-1.15, 0, 1.15].flatMap(a => [bx(0.5, 0.5, 0.4, a, 3.75, 1.2), bx(0.5, 0.5, 0.4, a, 3.75, -1.2), bx(0.4, 0.5, 0.5, 1.2, 3.75, a), bx(0.4, 0.5, 0.5, -1.2, 3.75, a)])], [bx(0.26, 0.6, 0.04, 0, 2.2, 1.21), bx(0.04, 0.6, 0.26, 1.21, 2.2, 0)]]),
+    obelisk: () => groupedGeo([[bx(0.9, 0.3, 0.9, 0, 0.15, 0), (() => { const g = new THREE.CylinderGeometry(0.2, 0.42, 2.6, 4); g.rotateY(Math.PI / 4); return tr(g, 0, 1.55, 0); })()], [cone(0.22, 0.4, 0, 3.05, 0), bx(0.1, 0.8, 0.04, 0, 1.5, 0.27)]]),
+    // 枯れた噴水（3×3）
+    fountain: () => groupedGeo([[tr(new THREE.CylinderGeometry(1.5, 1.6, 0.45, 8), 0, 0.22, 0), tr(new THREE.CylinderGeometry(0.28, 0.4, 1.3, 6), 0, 0.95, 0), tr(new THREE.CylinderGeometry(0.8, 0.35, 0.3, 8), 0, 1.6, 0), cone(0.2, 0.8, 0, 2.1, 0)], [tr(new THREE.CylinderGeometry(1.25, 1.25, 0.03, 8), 0, 0.46, 0), tr(new THREE.CylinderGeometry(0.62, 0.62, 0.03, 8), 0, 1.76, 0)]]),
+    // 城門（足もとは x = ±3、奥行き 3）
+    gatehouse: () => groupedGeo([[...[-1, 1].flatMap(s => [bx(1.7, 4.4, 3.2, s * 3.35, 2.2, 0), bx(2.0, 0.3, 3.5, s * 3.35, 4.5, 0), cone(1.3, 1.8, s * 3.35, 5.5, 0), bx(0.5, 0.9, 0.5, s * 2.35, 3.1, 1.0, 0.7)]), bx(5.2, 1.3, 2.2, 0, 3.95, 0), ...[-2, -1, 0, 1, 2].map(x => bx(0.55, 0.5, 2.3, x, 4.8, 0)), ...[-2, -1.2, -0.4, 0.4, 1.2, 2].map((x, i) => bx(0.1, [1.3, 0.8, 1.1, 0.5, 1.2, 0.9][i], 0.1, x, 3.35 - [1.3, 0.8, 1.1, 0.5, 1.2, 0.9][i] / 2, 0.6))], [...[-1, 1].flatMap(s => [bx(0.3, 0.8, 0.04, s * 3.35, 3.2, 1.62), bx(0.3, 0.5, 0.04, s * 3.35, 1.6, 1.62)])]]),
+    // 鐘のない鐘楼（5×3）
+    belfry: () => groupedGeo([[bx(5, 0.5, 3, 0, 0.25, 0), bx(3.0, 4.2, 2.6, 0, 2.5, 0), bx(3.5, 0.3, 3.0, 0, 4.7, 0), ...[-1, 1].flatMap(s => [bx(0.5, 1.9, 0.5, s * 1.3, 5.7, 1.0), bx(0.5, 1.9, 0.5, s * 1.3, 5.7, -1.0), bx(0.9, 2.0, 1.6, s * 1.9, 1.4, 0)]), bx(3.5, 0.3, 3.0, 0, 6.75, 0), cone(2.2, 2.4, 0, 8.05, 0), bx(0.12, 0.9, 0.12, 0, 6.2, 0)], [bx(0.9, 1.5, 0.04, 0, 1.3, 1.32), tr(new THREE.CylinderGeometry(0.55, 0.55, 0.05, 10).rotateX(Math.PI / 2), 0, 3.6, 1.31)]]),
+    // 骨の竜（11×3）: とぐろを巻く背骨・肋骨・頭の骨。前に石の玉座
+    dragon: () => {
+      const P = [], G = [];
+      // 石の玉座（まん中。3 段の台）
+      P.push(bx(5, 0.3, 2.9, 0, 0.15, 0.3), bx(3.8, 0.3, 2.3, 0, 0.45, 0.2), bx(2.6, 0.3, 1.7, 0, 0.75, 0.1), bx(1.8, 0.7, 1.0, 0, 1.2, 0.1), bx(2.0, 3.0, 0.3, 0, 2.5, -0.5), bx(0.35, 0.6, 1.1, -0.95, 1.8, 0.1), bx(0.35, 0.6, 1.1, 0.95, 1.8, 0.1), cone(0.36, 1.2, -0.95, 4.5, -0.5), cone(0.36, 1.2, 0.95, 4.5, -0.5), cone(0.45, 1.6, 0, 4.7, -0.5));
+      G.push(bx(1.1, 1.7, 0.04, 0, 2.6, -0.33));
+      // 背骨: 右の地面から玉座の後ろを上り、左へ首をのばす
+      P.push(...bone([[5.3, 0.3, 0.9], [5.0, 0.9, -0.4], [3.8, 2.2, -1.1], [2.2, 3.9, -1.3], [0.4, 5.2, -1.3], [-1.4, 5.7, -1.0], [-2.8, 5.5, -0.3], [-3.6, 5.0, 0.6]], 0.16, 0.42));
+      for (const [x, y, k] of [[3.9, 2.1, 1.0], [3.0, 3.1, 1.25], [2.0, 4.1, 1.35]]) for (const q of [-1, 1]) P.push(...bone([[x, y, -1.15], [x + 0.2, y - 0.1, -1.15 + q * 0.9 * k], [x + 0.3, y - 1.1 * k, -1.15 + q * 1.15 * k], [x + 0.1, Math.max(0.1, y - 2.0 * k), -1.15 + q * 0.7 * k]], 0.17, 0.06));
+      // 翼の骨: 玉座の後ろから左右へ高く開く
+      for (const q of [-1, 1]) { P.push(...bone([[q * 0.5, 4.6, -1.3], [q * 2.2, 6.9, -1.5], [q * 4.6, 7.9, -1.5]], 0.28, 0.15)); for (const [ex, ey] of [[5.6, 4.6], [4.5, 4.2], [3.3, 4.2]]) P.push(...bone([[q * 4.6, 7.9, -1.5], [q * (ex + 0.25), 6.2, -1.45], [q * ex, ey, -1.4]], 0.13, 0.04)); }
+      // 頭: 後ろが広く先が細いくさび形。上あごと下あごの間を開け、牙をならべる
+      const wedge = (r0, r1, L, h, x, y, z, rx) => { const g = new THREE.CylinderGeometry(r1, r0, L, 4, 1); g.rotateY(Math.PI / 4); g.scale(1, 1, h); g.rotateX(Math.PI / 2 + (rx || 0)); return tr(g, x, y, z); };
+      const hx = -3.7;
+      P.push(wedge(0.95, 0.62, 1.1, 0.75, hx, 4.95, 1.1, 0.12), wedge(0.62, 0.3, 1.5, 0.6, hx, 4.72, 2.3, 0.12), wedge(0.6, 0.24, 2.0, 0.3, hx, 3.95, 1.9, 0.42));
+      for (const q of [-1, 1]) {
+        P.push(...bone([[hx + q * 0.5, 5.4, 0.7], [hx + q * 0.95, 6.1, 0.0], [hx + q * 1.0, 6.9, -0.9]], 0.2, 0.03));
+        for (let i = 0; i < 4; i++) { const g = new THREE.ConeGeometry(0.09, 0.42, 4); g.rotateX(Math.PI); P.push(tr(g, hx + q * (0.42 - i * 0.07), 4.3 - i * 0.05, 1.7 + i * 0.35)); }
+        G.push(bx(0.26, 0.24, 0.3, hx + q * 0.58, 5.05, 1.45));
+      }
+      return groupedGeo([P, G]);
+    },
+  };
   function lampGeo(kind) {     // [台, 光る部分]
     const key = 'lamp_' + kind;
     if (geoCache[key]) return geoCache[key];
@@ -642,6 +697,7 @@
       if (t === T.WALL) return depthAt(tx, ty) <= 1 ? (h2(tx, ty, 1) < 0.55 ? CELL.top2 : CELL.top1) : CELL.top1;
       if (t === T.WATER) return CELL.liquid;
       if (t === T.HIGH) return CELL.slab;
+      if (map.road) return map.road[ty * W + tx] || isRamp(tx, ty) ? CELL.path : CELL.floor;   // 第89版: 大地図は大通りだけ石畳
       if (isPath(tx, ty) || isRamp(tx, ty)) return CELL.path;
       if (isles) return map.boss === 'sanctum' && lvAt(tx, ty) && tx > 13 && tx < 35 ? CELL.slab : CELL.floor;   // 大神殿は白い石の床
       if (stars && map.boss && Math.abs(tx - map.exit.x) < 6 && Math.abs(ty - map.exit.y) < 6 && Math.abs((tx - map.exit.x) * (ty - map.exit.y)) <= 2) return CELL.path;   // ボスの足もとの星の紋章
@@ -659,11 +715,11 @@
       return CELL.cliff;
     };
     const nox = map.shape === 'nox';
-    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvAt(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvAt(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : maze || abyss ? 1.5 : 1) * (tileAt(tx, ty) === T.WATER ? (lava || maze ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : maze || abyss ? 0.22 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
+    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvAt(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvAt(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : maze || abyss ? 1.5 : map.region ? 2.1 : 1) * (tileAt(tx, ty) === T.WATER ? (lava || maze ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : maze || abyss ? 0.22 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
-    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, stairOf, stepH: LVH, lvShade, edgeTrim, wallTrim: maze, wallTop: maze ? 3 : 0, wallK: mine ? 1.9 : 1, footShade: mine ? 0.42 : isles ? 0.22 : 0, stairNose: isles ? 1.35 : stars || abyss || maze ? 1.7 : 0, tint: map.shard ? (tx, ty) => SHARD[shardAt(tx, ty)] : null, hang: sky ? (tx, ty, vx, vy) => lvAt(tx, ty) * LVH - (isFord(tx, ty) || isRamp(tx, ty) ? 0.3 : stars ? 0.6 : 0.55 + lvAt(tx, ty) * 0.35 + h2(vx, vy, 9) * h2(vx, vy, 9) * 1.5) : null, material: terrainMat });
+    const blocks = FN().buildBlocks({ W, Hh, M, TW, TH, T, tileAt, heightOf, depthAt, isPath, map, toWorld, r, topCell, sideCell, cornerH, stairOf, stepH: LVH, lvShade, edgeTrim, propFloor: map.region ? isProp : null, wallTrim: maze || !!map.region, wallTop: maze ? 3 : map.region ? 1.5 : 0, wallK: mine ? 1.9 : map.region ? 2.2 : 1, footShade: mine ? 0.42 : isles ? 0.22 : 0, stairNose: isles ? 1.35 : stars || abyss || maze ? 1.7 : 0, tint: map.shard ? (tx, ty) => SHARD[shardAt(tx, ty)] : null, hang: sky ? (tx, ty, vx, vy) => lvAt(tx, ty) * LVH - (isFord(tx, ty) || isRamp(tx, ty) ? 0.3 : stars ? 0.6 : 0.55 + lvAt(tx, ty) * 0.35 + h2(vx, vy, 9) * h2(vx, vy, 9) * 1.5) : null, material: terrainMat });
     const terrainMesh = blocks.mesh, terrainCols = blocks.cols;
     world.scene.add(terrainMesh);
     const skyPlane = sky ? makeSky(isles, abyss) : null;
@@ -697,11 +753,13 @@
       }
     }
     for (const [x0, y0, x1, y1] of map.houses || []) { const a = toWorld(x0, y0, map), b = toWorld(x1, y1, map), sx = x1 - x0 + 1.24, sz = y1 - y0 + 1.24; put('roof', (x0 + x1) >> 1, (y0 + y1) >> 1, { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, y: heightOf(x0, y0), sx, sz, sy: 0.5 + Math.min(sx, sz) * 0.16 }); }
+    for (const m of map.marks || []) { const p = toWorld(m.x, m.y, map), hy = lvAt(m.x, m.y) * LVH; put(m.kind, m.x, m.y, { x: p.x, z: p.z, y: hy, s: m.s, ry: m.ry }); if (m.kind === 'belfry' || m.kind === 'fountain' || m.kind === 'dragon' || m.kind === 'gatehouse') lights.push({ x: p.x, y: hy + (m.kind === 'fountain' ? 1.2 : 2.4), z: p.z + 1.5, tile: m.y * W + m.x, power: 1.6, kind: 'glow' }); }   // 第89版: 大地図の目印
     const lampCount = () => lights.filter(l => l.kind === 'lamp' && !l.gate).length;
     for (let ty = -M; ty < Hh + M; ty++) for (let tx = -M; tx < W + M; tx++) {
       const t = tileAt(tx, ty), p = toWorld(tx, ty, map);
       const jx = (r() - 0.5) * 0.45, jz = (r() - 0.5) * 0.45;
       if (map.seat && ty === map.seat.y && Math.abs(tx - map.seat.x) <= 1) { if (tx === map.seat.x) put('seat', tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: 1, ry: 0 }); continue; }
+      if (isProp(tx, ty) && map.prop[ty * W + tx] === 2) continue;   // 第89版: 大地図の目印の足もと（形は下でまとめて置く）
       if (isProp(tx, ty)) { const kind = abyss ? 'column' : th.deco[0][0]; put(kind, tx, ty, { x: p.x, z: p.z, y: heightOf(tx, ty), s: (0.95 + r() * 0.3) * (sunken && map.boss && lvAt(tx, ty) >= 2 || abyss ? 1.7 : 1), ry: kind === 'grave' ? Math.PI / 4 + (r() - 0.5) * 0.3 : r() * 6.3 }); continue; }
       if (isHouse(tx, ty)) {   // 第82版: 家の壁に窓（ところどころ灯りがつく）と戸口
         for (const [dx, dy] of SIDE) {
@@ -731,7 +789,7 @@
       const y = heightOf(tx, ty) + (isRamp(tx, ty) ? LVH / 2 : 0);
       if (isRamp(tx, ty)) continue;   // 第80版: 坂の上には何も置かない
       if (t === T.BUSH) { for (let i = 0; i < 3; i++) put('bush', tx, ty, { x: p.x + (r() - 0.5) * 0.7, z: p.z + (r() - 0.5) * 0.7, y, s: 1.0 + r() * 0.4, ry: r() * 6.3, tint: 1.0 + r() * 0.2 }); continue; }
-      if (isPath(tx, ty) || sky && isFord(tx, ty)) continue;
+      if (map.road ? map.road[ty * W + tx] && r() < 0.8 : isPath(tx, ty) || sky && isFord(tx, ty)) continue;
       if (shardAt(tx, ty) && r() < 0.42 && SIDE.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER)) { put(SHARD_DECO[shardAt(tx, ty)], tx, ty, { x: p.x, z: p.z, y, s: 0.8 + r() * 0.4, ry: r() * 6.3 }); continue; }
       const nW = SIDE.filter(([dx, dy]) => { const q = tileAt(tx + dx, ty + dy); return q === T.WALL || sky && q === T.WATER; }).length;
       const nearStart = !startLit && Math.hypot(tx - map.start.x, ty - map.start.y) < 4.5;
@@ -789,6 +847,7 @@
       else if (shape === 'deadtree') m = new THREE.MeshLambertMaterial({ color: c || 0x3a3036, flatShading: true });
       else if (shape === 'bone') m = new THREE.MeshLambertMaterial({ color: c || 0xcfc6ae, flatShading: true });
       else if (shape === 'grave') m = new THREE.MeshLambertMaterial({ color: c || 0x6a6874, flatShading: true });
+      else if (MARKS[shape]) m = [new THREE.MeshLambertMaterial({ color: shape === 'ribs' ? 0x8a8270 : shape === 'dragon' ? 0xa89f88 : shape === 'stakes' || shape === 'bonfire' ? 0x5a4634 : 0x5a5c68, flatShading: true }), new THREE.MeshBasicMaterial({ color: shape === 'bonfire' ? new THREE.Color(0xff7a28) : shape === 'descent' ? new THREE.Color(0x4a2a90) : new THREE.Color(th.glow.color).multiplyScalar(0.42) })];
       else if (shape === 'seat') m = [new THREE.MeshLambertMaterial({ color: 0x6a5c5e, flatShading: true }), new THREE.MeshBasicMaterial({ color: 0xc01c24 })];
       else if (shape === 'column') m = new THREE.MeshLambertMaterial({ color: c || 0x5a5664, flatShading: true });
       else m = new THREE.MeshLambertMaterial({ color: th.rock, flatShading: true });
@@ -825,7 +884,7 @@
         const lm = instanced(lg, new THREE.MeshPhongMaterial({ color: DEEP[map.shape] || 0x030a16, emissive: DEEP_GLOW[map.shape] || 0x000000, transparent: true, opacity: DEEP_GLOW[map.shape] ? 0.72 : 0.82, shininess: 160, specular: sunken ? 0x1c3448 : 0x9fc8d8, depthWrite: false }), list); register(lm, list, ck);
       } else if (kind === 'roof') {   // 第82版: 廃都の家の屋根・窓・戸口
         const rg = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4); rg.rotateY(Math.PI / 4); rg.translate(0, 0.5, 0);
-        const rm = instanced(rg, new THREE.MeshLambertMaterial({ color: 0x2a2640, emissive: 0x0a0814, flatShading: true }), list, (o, it) => o.scale.set(it.sx, it.sy, it.sz)); rm.castShadow = true; rm.receiveShadow = true; register(rm, list, ck);
+        const rm = instanced(rg, new THREE.MeshLambertMaterial({ color: map.region ? 0x24262c : 0x2a2640, emissive: map.region ? 0x05070a : 0x0a0814, flatShading: true }), list, (o, it) => o.scale.set(it.sx, it.sy, it.sz)); rm.castShadow = true; rm.receiveShadow = true; register(rm, list, ck);
       } else if (kind === 'window' || kind === 'windowLit' || kind === 'door') {
         const wg = kind === 'door' ? new THREE.PlaneGeometry(0.42, 0.72) : new THREE.PlaneGeometry(0.26, 0.36);
         register(instanced(wg, new THREE.MeshBasicMaterial({ color: kind === 'windowLit' ? 0xffc070 : kind === 'door' ? 0x0c0814 : 0x181028 }), list), list, ck);
