@@ -538,8 +538,8 @@
         const wa = g.wa != null ? g.wa : -90, r = wa * Math.PI / 180, k = w.type === 'staff' ? Math.max(0, Math.min(26, 40 - g.y)) : 0;
         put(w.type, g.x - Math.cos(r) * k, g.y - Math.sin(r) * k, wa); hand(); break;
       }
-      case 'orb': hand(); put('orb', g.x + 1, g.y - 4, 0); break;
-      case 'tome': hand(); put('tome', g.x + 1, g.y - 3, 0); break;
+      case 'orb': hand(); put('orb', g.x + 7, g.y + 1, 0); break;
+      case 'tome': hand(); put('tome', g.x + 8, g.y + 3, 0); break;
       case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); hand(); break;
       case 'knuckle': hand(); put('knuckle', g.bx, g.by, 0); put('knuckle', g.x, g.y, 0); break;
       default: put(w.type, g.x, g.y, g.a); hand(); break;
@@ -570,12 +570,59 @@
     return c;
   }
   /** 武器の絵を 1 つ、(x, y) を柄の中心にして deg の向きで描く */
+  // 第91版: 魔物の素材で作った装備は、絵の一部を素材の色に染める（刃先・ふちほど濃く、根元と真ん中は元の金属の色のまま）
+  const MAT_TINT = { goblinClaw: '#c98a3a', wolfFang: '#d8623a', cursedCharm: '#8a5ac8', oldBone: '#cfc09a', orcHide: '#8a5230', ghostMist: '#a99ae0', snowPelt: '#ffffff', golemCore: '#5f9440', gargoyleWing: '#3f62a4',
+    cursedBone: '#b7c44a', impHorn: '#e8552a', lavaCore: '#ff4a1c', seaScale: '#128084', harpyFeather: '#3fa8f2', skyCrystal: '#5a7cff', starSand: '#f0cf5a', ruinShard: '#c22a5a', ruinCrystal: '#7a2ab8',
+    kingTusk: '#ff8a2a', dragonBone: '#f4e2a8', witchTear: '#7fe6ff', ogreHide: '#a8281e', shadowGem: '#5a28c8', giantHeart: '#ff5a3c', serpentScale: '#0fb8a0', angelFeather: '#fff3c4', heroBlade: '#ffc93a', eaterEye: '#e03ad0' };
+  // 色が消えるところ（刃先 0 〜 柄の端 1 の割合）。剣は素材ごとにつばの位置が違う
+  const TINT_END = { sword: [.70, .71, .71, .60, .66, .55, .55], greatsword: .68, katana: .68, daggers: [.6, .6, .6, .52, .55, .5, .5], axe: .5, spear: .42, mace: .48, staff: .46, wand: .48, fork: .4 };
+  const smooth = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+  /** c（武器・防具 1 つだけの絵）を素材の色に染める。deg = 刃先の向き・held = 手に持つ絵（塔の光で薄まるので濃くする） */
+  function tintGear(c, type, tier, mat, deg, held) {
+    const C = [1, 3, 5].map(i => parseInt(MAT_TINT[mat].substr(i, 2), 16)), M = D.MATERIALS[mat], W = c.width, H = c.height;
+    const ctx = c.getContext('2d'), d = ctx.getImageData(0, 0, W, H), p = d.data;
+    const ex = Math.cos(deg * Math.PI / 180), ey = Math.sin(deg * Math.PI / 180);
+    let x0 = W, x1 = 0, y0 = H, y1 = 0, a0 = 1e9, a1 = -1e9;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (p[(y * W + x) * 4 + 3] > 128) { const a = x * ex + y * ey; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (a < a0) a0 = a; if (a > a1) a1 = a; }
+    if (x1 < x0) return c;
+    let end = TINT_END[type]; if (Array.isArray(end)) end = end[Math.min(end.length - 1, tier)];
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.max(1, (x1 - x0) / 2), ry = Math.max(1, (y1 - y0) / 2), al = Math.max(1, a1 - a0);
+    const LC = C[0] * .3 + C[1] * .59 + C[2] * .11, amt = held ? .92 : .62 + M.grade * .06, white = LC > 235;
+    const weight = (x, y) => {
+      if (end) return 1 - smooth(end * .42, end * .97, (a1 - x * ex - y * ey) / al);
+      if (type === 'bow') return smooth(.25, .8, Math.abs(x * ex + y * ey - (a0 + a1) / 2) / al * 2);         // 弓は両はし
+      if (type === 'crossbow' || type === 'knuckle') return smooth(.35, .8, (x - x0) / (rx * 2));              // 弩は前・籠手はこぶし
+      const u = (x - cx) / rx, v = (y - cy) / ry;
+      if (type === 'orb') return 1 - smooth(.55, .95, Math.hypot(u, v));                                         // 宝玉は中の石
+      if (type === 'armor_robe') return smooth(.1, .95, v * .5 + .5);                                            // ローブはすそ
+      if (type.slice(0, 5) === 'armor') return Math.max(smooth(.3, .85, Math.abs(u)), smooth(.55, 1, Math.abs(v)) * .8);   // 鎧は肩とふち
+      return smooth(type === 'tome' ? .62 : .38, type === 'tome' ? .98 : .9, Math.max(Math.abs(u), Math.abs(v)));                                                // 盾・本はふち
+    };
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const i = (y * W + x) * 4; if (!p[i + 3]) continue;
+      if (held && p[i] === 23 && p[i + 1] === 20 && p[i + 2] === 31) { if (M.boss) for (let k = 0; k < 3; k++) p[i + k] += (C[k] - p[i + k]) * .9; continue; }   // 手に持つ絵のふち
+      const w = weight(x, y) * amt; if (w <= 0) continue;
+      const L = p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11, l2 = Math.min(255, white ? L * .8 + 90 : L * .8 + (L > 60 ? 38 : L * .4)), g = l2 / Math.max(60, LC), over = Math.max(0, l2 - LC) / 255, e = .42 + L / 255 * .52;
+      for (let k = 0; k < 3; k++) { const v = held ? Math.min(232, C[k] * e) : g <= 1 ? C[k] * g : C[k] + (255 - C[k]) * Math.min(1, over * 1.25); p[i + k] += (v - p[i + k]) * w; }
+    }
+    if (M.boss && !held) for (const a of [217, 90]) {      // ボスの素材: アイコンのふちを淡く光らせる
+      const s = new Uint8ClampedArray(p); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const j = (y * W + x) * 4; if (s[j + 3]) continue; if ((x && s[j - 1]) || (x < W - 1 && s[j + 7]) || (y && s[j - W * 4 + 3]) || (y < H - 1 && s[j + W * 4 + 3])) { p[j] = C[0]; p[j + 1] = C[1]; p[j + 2] = C[2]; p[j + 3] = a; } }
+    }
+    ctx.putImageData(d, 0, 0); return c;
+  }
+  const tierRow = (set, tier) => Math.max(0, Math.min((set.meta.tiers || []).length - 1, tier || 0));
   function putWeapon(ctx, w, type, x, y, deg, set, imgs) {
     const T = set.meta.types[type], CELL = set.meta.cell;
     if (!T || !imgs[type]) return;
     const n = T.angles;
     const ai = n > 1 ? Math.round((((deg % 360) + 360) % 360) / (360 / n)) % n : 0;
-    ctx.drawImage(imgs[type], ai * CELL, Math.min(5, w.tier) * CELL, CELL, CELL, Math.round(x - CELL / 2), Math.round(y - CELL / 2), CELL, CELL);
+    const row = tierRow(set, w.tier), X = Math.round(x - CELL / 2), Y = Math.round(y - CELL / 2);
+    if (w.mat && MAT_TINT[w.mat]) {
+      const k = 'wt:' + type + ':' + row + ':' + w.mat + ':' + ai + ':' + CELL;
+      if (!cache[k]) { const c = document.createElement('canvas'); c.width = c.height = CELL; c.getContext('2d').drawImage(imgs[type], ai * CELL, row * CELL, CELL, CELL, 0, 0, CELL, CELL); cache[k] = tintGear(c, type, row, w.mat, n > 1 ? ai * 360 / n : -90, true); }
+      ctx.drawImage(cache[k], X, Y); return;
+    }
+    ctx.drawImage(imgs[type], ai * CELL, row * CELL, CELL, CELL, X, Y, CELL, CELL);
   }
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
   function drawWeapon(c, g, w, pose, set, imgs) {
@@ -771,7 +818,7 @@
         return cache[k0];
       }
       const w = weaponSource(id);
-      const k = 'h:' + id + ':' + pose + ':' + (w ? w.type + w.tier : '-') + (artReady ? '' : '?');
+      const k = 'h:' + id + ':' + pose + ':' + (w ? w.type + w.tier + (w.mat || '') : '-') + (artReady ? '' : '?');
       if (!cache[k]) {
         const grid = heroGrid(D.heroById[id].look, pose, { noWeapon: true });
         const c = toCanvas(grid);
@@ -784,7 +831,7 @@
     heroCanvasWide(id, pose) {
       pose = pose || 'idle0';
       const w = weaponSource ? weaponSource(id) : null;
-      const k = 'hw:' + id + ':' + pose + ':' + (w ? w.type + w.tier : '-') + (artReady ? '' : '?');
+      const k = 'hw:' + id + ':' + pose + ':' + (w ? w.type + w.tier + (w.mat || '') : '-') + (artReady ? '' : '?');
       const def = D.heroById[id];
       if (def && def.art && HART[def.art]) { if (!cache[k]) cache[k] = artCanvas(def, pose, w); return cache[k]; }
       if (!cache[k]) {
@@ -807,32 +854,31 @@
     /** 第53版: 正面・後ろ・斜め後ろの 8 コマがあるか */
     hasDirAnim(id) { return dirOk(D.heroById[id]); },
     get weaponArtReady() { return artReady; },
-    /** 武器のアイコン（32×32 の data URL）。絵がまだなら null */
-    weaponIconUrl(type, tier, scale) {
+    /** 武器・防具のアイコン（96×96 の data URL）。mat = 魔物の素材（色が変わる）。絵がまだなら null */
+    weaponIconUrl(type, tier, mat) {
       if (!artReady || !iconImg) return null;
       const T = ART.meta.types[type === 'shield' ? 'shieldBody' : type];
       if (!T) return null;
-      const k = 'wi:' + type + ':' + tier + ':' + (scale || 2);
+      const row = tierRow(ART, tier), k = 'wi:' + type + ':' + row + ':' + (mat || '');
       if (!cache[k]) {
-        const I = ART.meta.icon, sc = scale || 2;
+        const I = ART.meta.icon;
         const c = document.createElement('canvas');
-        c.width = c.height = I * sc;
-        const g = c.getContext('2d');
-        g.imageSmoothingEnabled = false;
-        g.drawImage(iconImg, Math.min(5, tier) * I, T.row * I, I, I, 0, 0, I * sc, I * sc);
+        c.width = c.height = I;
+        c.getContext('2d').drawImage(iconImg, row * I, T.row * I, I, I, 0, 0, I, I);
+        if (mat && MAT_TINT[mat]) tintGear(c, type === 'shield' ? 'shieldBody' : type, row, mat, type === 'bow' ? -50 : -45, false);
         cache[k] = c.toDataURL();
       }
       return cache[k];
     },
     /** 第52版: 防具のアイコン（Blender で作った胴の絵。素材で色が変わる）。絵がまだなら絵文字 */
-    armorImg(type, tier, cls) {
-      const u = this.weaponIconUrl('armor_' + (type || 'mail'), Math.max(1, tier || 1), 2);
-      return u ? `<img class="px wicon aimg ${cls || ''}" src="${u}" alt="" width="32" height="32">` : `<span class="wicon" aria-hidden="true">${(D.ARMORS[type] || D.ARMORS.mail).icon}</span>`;
+    armorImg(type, tier, cls, mat) {
+      const u = this.weaponIconUrl('armor_' + (type || 'mail'), Math.max(1, tier || 1), mat);
+      return u ? `<img class="wicon aimg ${cls || ''}" src="${u}" alt="" width="32" height="32">` : `<span class="wicon" aria-hidden="true">${(D.ARMORS[type] || D.ARMORS.mail).icon}</span>`;
     },
     weaponImg(w, cls) {
       if (!w) return '<span class="wicon none" aria-hidden="true"></span>';
-      const u = this.weaponIconUrl(w.type, w.tier, 2);
-      return u ? `<img class="px wicon ${cls || ''}" src="${u}" alt="" width="32" height="32">` : '<span class="wicon" aria-hidden="true"></span>';
+      const u = this.weaponIconUrl(w.type, w.tier, w.mat);
+      return u ? `<img class="wicon ${cls || ''}" src="${u}" alt="" width="32" height="32">` : '<span class="wicon" aria-hidden="true"></span>';
     },
     /** look から直接（人型の敵など） */
     lookCanvas(key, look, pose) {

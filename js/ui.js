@@ -418,7 +418,7 @@
   }
   function forgeResult(r, res, kind) {
     const it = r.item, g = r.g, diff = forgeSel.diff;
-    const icon = kind === 'weapon' ? SP.weaponImg({ type: it.type, tier: Math.min(it.tier, 5) }, 'big') : SP.armorImg(it.type, Math.max(1, it.tier), 'big');
+    const icon = kind === 'weapon' ? SP.weaponImg(it, 'big') : SP.armorImg(it.type, it.tier, 'big', it.mat);
     const eff = kind === 'weapon' ? `攻撃 +${weaponPct(it)}%` : armorEffect(it.tier, it.type || 'mail', g);
     const fxT = fxText(it.fx);
     const up = r.smithUp ? (r.smithUp.learned ? '鍛冶を覚えた' : r.smithUp.evolved ? r.smithUp.name + 'になった' : '鍛冶の腕が上がった') : '';
@@ -484,7 +484,7 @@
     if (!smiths.length) return `<div class="picks">${rows}</div><p class="note">鍛冶のできる英雄がいない。英雄が鍛冶場で働くと、鍛冶を覚えていく</p>${foot}`;
     if (missing.length) {
       return `<div class="picks">${rows}</div>
-      <div class="forge-card pending"><div class="fc-icon">${kind && type ? (kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(sel.tier == null ? 1 : sel.tier, 5) }, 'big') : SP.armorImg(type, Math.max(1, sel.tier || 1), 'big')) : '<span class="fc-q">？</span>'}</div>
+      <div class="forge-card pending"><div class="fc-icon">${kind && type ? (kind === 'weapon' ? SP.weaponImg({ type, tier: sel.tier == null ? 1 : sel.tier, mat: Nt && Nt.mats ? sel.mat : null }, 'big') : SP.armorImg(type, sel.tier, 'big', Nt && Nt.mats ? sel.mat : null)) : '<span class="fc-q">？</span>'}</div>
         <div class="fc-body"><b class="fc-name">${kind && type && sel.tier != null ? esc(Game.equipName(kind, type, sel.tier, Nt && Nt.mats ? sel.mat : null, null)) : '作るものを選ぶ'}</b></div>
         <button type="button" class="btn btn-gold fc-go" data-action="forge-go" disabled>鍛える<small>${esc(missingText(missing))}</small></button></div>${foot}`;
     }
@@ -499,7 +499,7 @@
     const P = Game.forgeGameParams(sel.diff, sel.smith, method);
     return `<div class="picks">${rows}</div>
       <div class="forge-card">
-        <div class="fc-icon">${kind === 'weapon' ? SP.weaponImg({ type, tier: Math.min(sel.tier, 5) }, 'big') : SP.armorImg(type, Math.max(1, sel.tier), 'big')}</div>
+        <div class="fc-icon">${kind === 'weapon' ? SP.weaponImg({ type, tier: sel.tier, mat: Nt.mats ? sel.mat : null }, 'big') : SP.armorImg(type, sel.tier, 'big', Nt.mats ? sel.mat : null)}</div>
         <div class="fc-body"><b class="fc-name">${esc(preview)}</b>
           <p class="fc-grade">等級 ${gradeTag(Math.max(0, g0 - 2))}〜${gradeTag(gMax)} <small class="muted">もとは ${D.GRADES[g0]}</small></p>
           <p class="fc-eff">${esc(effect)}${bonus ? `<em>＋${esc(bonus)}</em>` : ''}</p>
@@ -662,7 +662,7 @@
       const picking = !holder && invPick === it.uid;
       const who = holder ? `<span class="inv-who">${SP.faceImg(holder)}${esc(nameOf(holder))}が装備中</span>` : '<span class="inv-who store">倉庫</span>';
       const heroes = picking ? `<div class="inv-heroes">${heroIds.map(id => `<button type="button" class="chip" data-action="inv-give" data-id="${id}" data-uid="${it.uid}">${SP.faceImg(id)}${esc(nameOf(id))}${w ? (Game.weaponFits(id, it) ? '<small class="wt ok">合う</small>' : '<small class="wt bad">合わない</small>') : (D.ARMORS[it.type || 'mail'].fits.includes(D.heroById[id].cls) ? '<small class="wt ok">向いている</small>' : '')}</button>`).join('')}</div>` : '';
-      return `<li class="inv-item ${holder ? 'held' : ''}"><div class="inv-icon">${w ? SP.weaponImg(it, 'big') : SP.armorImg(it.type || 'mail', it.tier, 'big')}</div>
+      return `<li class="inv-item ${holder ? 'held' : ''}"><div class="inv-icon">${w ? SP.weaponImg(it, 'big') : SP.armorImg(it.type || 'mail', it.tier, 'big', it.mat)}</div>
         <div class="inv-body"><b class="inv-name">${rankTag(it)}${esc(name)}</b><p class="inv-eff">${esc(eff)}${note ? `<em>${esc(note)}</em>` : ''}</p>
           <p class="inv-meta">${who}${it.smith ? `<span class="muted">${esc(it.smith)}作</span>` : ''}</p>${heroes}</div>
         ${holder ? '' : `<button type="button" class="btn btn-small" data-action="inv-pick" data-uid="${it.uid}" aria-expanded="${picking}">${picking ? 'やめる' : '持たせる'}</button>`}</li>`;
@@ -1083,7 +1083,7 @@
     const rows = D.WEAPON_ORDER.map(t => {
       const W = D.WEAPONS[t];
       return `<li class="wl-item">
-        <div class="wl-icon">${SP.weaponImg({ type: t, tier: Math.max(1, Math.min(5, lv || 2)) }, 'big')}</div>
+        <div class="wl-icon">${SP.weaponImg({ type: t, tier: 3 }, 'big')}</div>
         <div class="wl-body"><b class="wl-name">${esc(W.name)}</b><span class="wl-art">${esc(D.ARTS[D.WEAPON_ART[t]].name)}</span>${own[t] ? `<span class="wl-own">所持 ${own[t]}</span>` : ''}
           <p class="wl-note">${esc(D.WEAPON_NOTES[t] || '')}</p>
           <p class="wl-meta"><span>合う職業 ${W.classes.map(c => esc(D.CLASSES[c].name)).join('・')}</span><span>${esc(weaponModText(t))}</span></p></div></li>`;
@@ -1186,7 +1186,7 @@
     const tal = Game.talents(id);
     const others = Game.ownedList().filter(x => x !== id).map(x => ({ x, r: Game.rel(id, x) })).sort((a, b) => b.r - a.r);
     const best = others[0], worst = others[others.length - 1];
-    const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${o.equip[kind] ? SP.armorImg(o.equip.armorType, o.equip[kind], 'sm') + ' ' + esc(Game.armorName(Game.armorOf(id))) : D.EQUIP_KINDS[kind].icon + ' —'}</button>`;
+    const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${o.equip[kind] ? SP.armorImg(o.equip.armorType, o.equip[kind], 'sm', o.equip.armorMat) + ' ' + esc(Game.armorName(Game.armorOf(id))) : D.EQUIP_KINDS[kind].icon + ' —'}</button>`;
     openModal(`
       <div class="detail-head" data-hero-detail="${id}">
         <div class="detail-face r${o.star}">${SP.cardUrl(id) ? `<img class="art-thumb${SP.isIllust(id) ? ' illust' : ''}" src="${SP.cardUrl(id)}" alt="">` : SP.heroImg(id)}</div>
@@ -1247,7 +1247,7 @@
       <p class="effect">いま: <b>${cur ? esc(Game.armorName(Game.armorOf(id))) : 'なし'}</b>${cur ? ` <small class="muted">${esc(armorEffect(cur, o.equip.armorType || 'mail', D.itemGrade(Game.armorOf(id), 'armor')))}${itemNote(Game.armorOf(id)) ? '・' + esc(itemNote(Game.armorOf(id))) : ''}</small>` : ''}</p>
       <p class="muted">${esc(D.CLASSES[D.heroById[id].cls].name)}に向いている防具: ${D.ARMOR_ORDER.filter(k => D.ARMORS[k].fits.includes(D.heroById[id].cls)).map(k => esc(D.ARMORS[k].name)).join('・')}</p>
       <h3>倉庫の防具 <span class="muted">${items.length}個</span></h3>
-      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm')}${rankTag(it)}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail', gradeOf(it)))}${itemNote(it) ? '・' + esc(itemNote(it)) : ''}</small></button>`).join('') : '<span class="muted">倉庫にない（鍛冶場で鍛冶の英雄が作る）</span>'}</div></div>
+      <div class="forge"><div class="frow">${items.length ? items.map(it => `<button type="button" class="btn btn-small" data-action="equip-set" data-id="${id}" data-uid="${it.uid}">${SP.armorImg(it.type, it.tier, 'sm', it.mat)}${rankTag(it)}${esc(Game.armorName(it))}<small>${esc(armorEffect(it.tier, it.type || 'mail', gradeOf(it)))}${itemNote(it) ? '・' + esc(itemNote(it)) : ''}</small></button>`).join('') : '<span class="muted">倉庫にない（鍛冶場で鍛冶の英雄が作る）</span>'}</div></div>
       ${Game.buildingLv('armory') ? `<div class="modal-actions"><button type="button" class="btn" data-action="forge-for" data-kind="armor" data-type="${sel}">鍛冶場で作る</button></div>` : '<p class="muted">鍛冶場を建てると作れる</p>'}
       ${cur ? `<div class="modal-actions"><button type="button" class="btn" data-action="unequip" data-id="${id}" data-kind="${kind}">外す</button></div>` : ''}`, { back: () => heroDetail(id) });
   }
