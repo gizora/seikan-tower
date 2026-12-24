@@ -353,7 +353,6 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .rewards.loot img { vertical-align: middle; }
 .x-log .n-loot { color: #ffe27a; font-weight: 800; }
 .eq { min-height: 38px; border-radius: 8px; border: 1px dashed var(--edge-2); background: rgba(255, 255, 255, .03); font-size: 13px; font-weight: 700; }
-.rels { margin: 4px 0; }
 .mem { background: rgba(255, 255, 255, .04); border: 1px solid var(--edge); border-radius: 8px; padding: 6px 10px; font-size: 13px; }
 .mem summary { cursor: pointer; color: var(--muted); font-weight: 700; }
 .mem ol { margin: 6px 0 2px; padding-left: 1.4em; display: grid; gap: 4px; }
@@ -448,7 +447,6 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .num.heal { color: #6af0a4; }
 .num.bleed { color: #ff6a6a; font-size: 12px; }
 .num.betray { color: #ff3a5a; font-size: 20px; }
-.num.skillname { font-size: 12px; color: #e8fbff; background: rgba(4, 10, 24, .7); border: 1px solid var(--edge-2); padding: 1px 8px; border-radius: 6px; font-family: inherit; }
 
 .toast { position: fixed; left: 50%; bottom: calc(24px + var(--safe-b)); transform: translate(-50%, 20px); z-index: 60; background: rgba(230, 248, 255, .88); color: #06101e; font-weight: 800; font-size: 13px; padding: 8px 18px; border-radius: 10px; border: 1px solid #fff; box-shadow: 0 0 20px rgba(111, 227, 255, .4); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
@@ -1105,6 +1103,15 @@ details.story-box:not([open]) { padding: 6px 10px; }
 .bm-zzz .z3 { font-size: 18px; animation-delay: .8s; }
 @keyframes bm-zzz { 0%, 100% { opacity: .25; transform: translateY(4px); } 50% { opacity: 1; transform: translateY(-4px); } }
 
+/* 第93版: スキルの絵（img/skills.webp。横 6 × 縦 5） */
+i.si { display: inline-block; width: 1.7em; height: 1.7em; vertical-align: -0.5em; background: url(../img/skills.webp) no-repeat; background-size: 600% 500%; flex: none; }
+.skill-list .sk[data-action] { grid-template-columns: auto auto 1fr auto; } .skill-list .sk.art[data-action] { grid-template-columns: auto 1fr auto; }
+.skill-list i.si { width: 46px; height: 46px; grid-row: span 2; }
+.skill-list .sk[data-action] .sk-bar { grid-column: 2 / -1; } .skill-list .sk[data-action] .sk-desc, .skill-list .sk[data-action] .sk-note { grid-column: 1 / -1; }
+.sk-tile { display: grid; justify-items: center; width: 64px; text-align: center; line-height: 1.25; }
+.sk-tile i.si { width: 44px; height: 44px; } .sk-tile b { font-size: 11px; font-weight: 700; } .sk-tile small { font-size: 11px; color: var(--muted); }
+.skills-row .lbl { flex: 1 0 calc(100% - 92px); } .skills-row .btn { order: 1; } .skills-row .sk-tile { order: 2; }
+.wl-art i.si { width: 22px; height: 22px; vertical-align: -6px; margin-right: 3px; }
 /* 第58版: 物資・お金・素材・ポーションの絵（img/items.webp。横 8 × 縦 6 の格子。位置は ui.js の ic() が style で渡す） */
 i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height: 1.3em; margin: 0; vertical-align: -0.32em; border-radius: 0; overflow: visible;
   background: url(../img/items.webp) no-repeat; background-size: 800% 700%; font-style: normal; flex: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, .45)); }
@@ -1368,22 +1375,26 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 @media (hover: hover) { .pick-row:not(:disabled):hover { background: rgba(255, 255, 255, .05); } }
 
 /* ---------- 第86版: 赤い WARNING！の小窓（タップは下に通す） ---------- */
-.x-warn { position: absolute; left: 50%; width: min(100%, 440px); transform: translateX(-50%); top: 24%; height: 34%; z-index: 10; pointer-events: none; overflow: visible; }
-.x-warn-win { position: absolute; display: grid; place-items: center; width: calc(172px * var(--k)); height: calc(62px * var(--k)); margin: calc(-31px * var(--k)) 0 0 calc(-86px * var(--k)); border-radius: 3px;
+.x-warn { position: absolute; left: 50%; width: min(100%, 440px); transform: translateX(-50%); top: 19%; height: 45%; z-index: 10; pointer-events: none; overflow: visible; }
+.x-warn-win { position: absolute; display: grid; place-items: center; left: 50%; top: 82%; gap: 6px; padding: calc(13px * var(--k, 1)) calc(18px * var(--k, 1)); translate: -50% -50%; border-radius: 3px;
   border: 1px solid rgba(255, 120, 130, .75); text-align: center;
   background: repeating-linear-gradient(0deg, rgba(255, 90, 100, .07) 0 1px, transparent 1px 4px), radial-gradient(120% 100% at 50% 0%, rgba(255, 70, 84, .5), transparent 70%), linear-gradient(180deg, rgba(122, 10, 24, .93), rgba(52, 3, 12, .95));
   box-shadow: 0 0 0 1px rgba(20, 0, 4, .7), 0 0 0 3px rgba(60, 4, 14, .6), 0 0 0 4px rgba(255, 110, 120, .28), 0 0 26px rgba(255, 40, 60, .5), inset 0 0 22px rgba(255, 50, 70, .35);
   animation: warn-in .26s cubic-bezier(.2, .8, .2, 1) backwards; }
-.x-warn-win span { font: 800 calc(20px * var(--k))/1 var(--sw-serif); letter-spacing: .1em; margin-right: -.4em; color: #fff0f0; text-shadow: 0 0 10px rgba(255, 90, 100, .95), 0 1px 2px #2a0006; animation: warn-blink .5s ease-in-out 3 .25s; }
+.x-warn-win.main { z-index: 2; min-width: 200px; padding: 12px 22px 13px; }
+.x-warn-win b { font: 800 calc(17px * var(--k))/1 var(--sw-serif); letter-spacing: .1em; margin-right: -.4em; color: #fff0f0; text-shadow: 0 0 10px rgba(255, 90, 100, .95), 0 1px 2px #2a0006; white-space: nowrap; animation: warn-blink .5s ease-in-out 3 .25s; }
+.x-warn-win small { font: 700 11px/1 var(--sw-serif); letter-spacing: .2em; margin-right: -.2em; color: #ffb8bf; animation: warn-blink .5s ease-in-out 2 .25s; }
+.x-warn-win span { display: flex; align-items: baseline; gap: 10px; font: 800 20px/1.1 var(--sw-serif); color: #fff0f0; text-shadow: 0 0 10px rgba(255, 90, 100, .95), 0 1px 2px #2a0006; white-space: nowrap; }
+.x-warn-win i:not(.sw-c) { font-style: normal; font-size: 15px; color: #ffd9a8; }
 .x-warn-win .sw-c { width: 22px; height: 22px; filter: sepia(1) saturate(7) hue-rotate(-52deg); }
 .x-warn-win .sw-c.tl { left: -4px; top: -4px; } .x-warn-win .sw-c.tr { right: -4px; top: -4px; } .x-warn-win .sw-c.bl { left: -4px; bottom: -4px; } .x-warn-win .sw-c.br { right: -4px; bottom: -4px; }
 .x-warn-win .sw-frame::before, .x-warn-win .sw-frame::after { display: none; }
 .x-warn-win.out { opacity: 0; transform: scaleY(.06); transition: transform .2s ease-in, opacity .24s ease-in; }
+@media (orientation: landscape) and (max-height: 500px) { .x-warn { top: 14%; height: 62%; } }
 @keyframes warn-in { from { opacity: 0; transform: scale(1.12, .06); filter: brightness(2.2); } }
 @keyframes warn-blink { 50% { opacity: .45; } }
 
 /* 第87版: 絵文字をやめて言葉にしたところ */
-.dock button { font-size: 14px; height: 44px; }
 .tf .tb { font-size: 10px; font-weight: 800; color: #ffb0a0; }
 .leadbtn { font-size: 11px; font-weight: 800; white-space: nowrap; }
 .hrow .hs { font-size: 10px; font-weight: 700; color: #ffb8a8; }
@@ -1432,9 +1443,8 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 /* 第91版: 武器・防具の絵が暗い枠に沈まないよう、枠の中を明るい青灰色に */
 .inv-icon, .wl-icon, .forge-card .fc-icon, .forge-result .fc-icon { background: radial-gradient(circle at 50% 42%, #55627c, #2a3346 78%); }
 
-/* 第92版: 防いだときの数字・大技の名前・「よけろ」 */
+/* 第92版: 防いだときの数字・「よけろ」 */
 .num.guarded { color: #a9b8cc; font-size: 12px; }
-.num.heavy { color: #ffb4a4; font-size: 13px; font-family: inherit; background: rgba(48, 6, 6, .78); border: 1px solid #e0523c; padding: 1px 8px; border-radius: 6px; }
 .x-dodge { position: absolute; left: 50%; bottom: calc(124px + var(--list-h, 120px) + var(--safe-b)); z-index: 13; width: 148px; height: 56px; margin-left: -74px; border: 2px solid #ff7a5c; border-radius: 10px; background: linear-gradient(#a8261c, #6d120e); color: #fff; font-family: inherit; font-weight: 900; font-size: 22px; line-height: 1; letter-spacing: .12em; text-indent: .12em; box-shadow: 0 0 22px rgba(255, 80, 50, .55); animation: dodge-pulse .5s ease-in-out infinite alternate; }
 .x-dodge[hidden] { display: none; }
 .x-dodge:active { transform: scale(.96); }
@@ -1446,3 +1456,5 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 }
 .hrow.danger { border-color: #ff6a4a; box-shadow: 0 0 12px rgba(255, 90, 60, .7); }
 @media (orientation: portrait) and (max-height: 700px) { .x-dodge { left: 8px; margin-left: 0; height: 48px; } }
+
+/* 第93版: 受けの得意・不得意（英雄の画面） */

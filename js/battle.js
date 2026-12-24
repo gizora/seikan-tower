@@ -65,6 +65,13 @@
     for (const fx of [owned.weapon && owned.weapon.fx, eq.armorFx]) if (fx) for (const k of Object.keys(out)) out[k] += Number(fx[k]) || 0;
     return out;
   }
+  /** 第93版: 受けのうまさ（防ぐ = 体力と筋力 / はじく = 筋力と敏捷 / よける = 敏捷）。能力値が上がるほど伸び、術のレベルも少し効く。
+   *  { guard, parry, dodge }: 得意・不得意を掛けた値、base: 掛ける前、apt: 0〜2 */
+  function reactStats(def, A, artLv) {
+    const q = (v) => 0.36 + 0.62 * v / (v + 45) + 0.14 * Math.min(1, (artLv || 0) / 50), a = D.reactApt(def);
+    const base = { guard: q(0.6 * A.vit + 0.4 * A.str), parry: q((A.str + A.agi) / 2), dodge: q(A.agi) };
+    return { guard: base.guard * D.REACT_APT[a[0]], parry: base.parry * D.REACT_APT[a[1]], dodge: base.dodge * D.REACT_APT[a[2]], base, apt: { guard: a[0], parry: a[1], dodge: a[2] } };
+  }
   function heroStats(def, owned) {
     const c = D.CLASSES[def.cls];
     const base = D.CLASS_ATTR[def.cls], mod = def.attrMod || {};
@@ -105,7 +112,7 @@
       evade: Math.min(0.25 + (ap.evade || 0), Math.max(0, (nA('agi') - 8) * 0.004 + (owned.lv || 1) * 0.0005) + (ap.evade || 0)) + (am0.evade || 0),
       cdMul: 1 / (1 + Math.max(0, nA('int') - 8) * 0.025) * (1 - (ap.cd || 0)) * (am0.cd || 1) * (1 - Math.min(0.3, ef.cd)),
       healMul: (fit ? (wm.heal || 1) : 1) * (am0.heal || 1), reach: fit ? (wm.reach || 0) : 0,   // 第52版: 聖典・ローブは回復が強く、槍は少し遠くまで届く
-      armed: !!wp, fit, attrs: A, art, artRank: rank, artLv: artL ? artL.lv : 0, artTop: artL ? artL.top : true, awakened: !!owned.awakened,
+      react: reactStats(def, A, artL ? artL.lv : 0), armed: !!wp, fit, attrs: A, art, artRank: rank, artLv: artL ? artL.lv : 0, artTop: artL ? artL.top : true, awakened: !!owned.awakened,
     };
   }
   /** その英雄が、いまの武器で使える技 */
@@ -1893,7 +1900,7 @@
       return this.unit({
         id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
         skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, art: st.art,
-        evade: st.evade, cdMul: st.cdMul,
+        evade: st.evade, react: st.react, cdMul: st.cdMul,
         // 第16版: 滅びの生命体への通りやすさ（覚醒と S ランクの武器で上がる）
         abyssPow: (st.awakened ? D.ABYSS.awakenPierce : 1) * (p.owned.weapon && p.owned.weapon.tier >= 6 ? D.ABYSS.sPierce : 1),
         armed: st.armed, weapon: p.owned.weapon ? p.owned.weapon.type : null, healer: !!c.healer, crit: c.crit + traitVal(tr, 'keen') + st.critAdd, range: RANGE[p.def.cls] + (st.reach || 0),
@@ -2295,8 +2302,10 @@
     bow: { guard: .04, parry: 0, dodge: .42 }, crossbow: { guard: .08, parry: 0, dodge: .36 }, staff: { guard: .2, parry: 0, dodge: .26 }, wand: { guard: .1, parry: 0, dodge: .34 }, orb: { guard: .22, parry: 0, dodge: .24 }, tome: { guard: .24, parry: 0, dodge: .22 },
   };
   const BARE = { guard: .14, parry: .04, dodge: .3 };
-  const HIT = { light: 1.55, heavy: 1.6, guard: .42, shield: .28, brace: .45, open: 1.25 };   // 受けられなかったときの重さ・防いだときに通る割合・隙への追い打ち
-  const skillOf = (u) => 0.55 + 0.45 * Math.min(1, (u.artLv || 0) / 50);          // 腕（術のレベル）。未熟でも半分くらいは体が動く
+  const HIT = { light: 1.72, heavy: 1.78, guard: .42, shield: .28, brace: .45, open: 1.25 };   // 受けられなかったときの重さ・防いだときに通る割合・隙への追い打ち
+  const PLAIN = { guard: 0.6, parry: 0.6, dodge: 0.6, base: { guard: 0.6, parry: 0.6, dodge: 0.6 }, apt: { guard: 1, parry: 1, dodge: 1 } };
+  const reactOf = (u) => u.react || PLAIN;                                         // 第93版: 能力値と得意・不得意（heroStats の react）
+  const guardLean = (u) => Math.min(0.9, (u.weapon === 'shield' ? 0.65 : 0.12) * D.REACT_APT[reactOf(u).apt.guard] / D.REACT_APT[reactOf(u).apt.dodge]);   // 大技を、よけずに耐えて受ける割合
   const blockMul = (u) => (u.weapon === 'shield' ? HIT.shield : HIT.guard);
   P.inShape = function (s, x, y, m) {
     m = m || 0;
@@ -2339,8 +2348,9 @@
     if (!h.alive || h.slackT > 0 || h.dash) return;
     if (h.guardT > 0) { w.react = 'guard'; return; }
     if ((h.reactCd || 0) > 0) return;
-    const G = (h.armed === false ? null : STYLE[h.weapon]) || BARE, k = skillOf(h) * (h.fear > 0 ? 0.5 : 1);
-    const dodge = G.dodge * k * (h.pers === 'careful' ? 1.25 : h.pers === 'brave' ? 0.8 : 1) + (h.evade || 0), parry = G.parry * k * (h.pers === 'brave' ? 1.4 : 1) * (e.range > 2 ? 0 : 1), guard = G.guard * k;
+    const G = (h.armed === false ? null : STYLE[h.weapon]) || BARE, k = h.fear > 0 ? 0.5 : 1, R = reactOf(h), more = (n) => (R.apt[n] === 2 ? 0.05 : 0);   // 得意な動きは、合わない武器でも少し出る
+    let dodge = (G.dodge + more('dodge')) * R.dodge * k * (h.pers === 'careful' ? 1.25 : h.pers === 'brave' ? 0.8 : 1) + (h.evade || 0) * Math.min(1, D.REACT_APT[R.apt.dodge]), parry = (G.parry + more('parry')) * R.parry * k * (h.pers === 'brave' ? 1.4 : 1) * (e.range > 2 ? 0 : 1), guard = (G.guard + more('guard')) * R.guard * k;
+    const sum = dodge + parry + guard; if (sum > 0.92) { const c = 0.92 / sum; dodge *= c; parry *= c; guard *= c; }   // どんな達人でも、たまには受けそこねる
     let r = this.rng();
     if ((r -= dodge) < 0) { w.react = 'dodge'; h.reactCd = 1.6; }
     else if ((r -= parry) < 0) { w.react = 'parry'; h.reactCd = 2.2; }
@@ -2367,7 +2377,7 @@
   };
   P.strikeOne = function (u, t, react) {
     if (react === 'guard') { t.face = u.x < t.x ? -1 : 1; this.summary.guarded++; this.damage(u, t, HIT.light * blockMul(t), false, false, 'attack', 'guard'); this.emit({ type: 'guard', id: t.id, from: u.id }); }
-    else this.damage(u, t, HIT.light * (D.ENEMIES[u.key].freeze ? 1.4 : 1), false, false, 'attack', 'open');   // 凍らせるボスは、受けそこねると重い
+    else this.damage(u, t, HIT.light * (D.ENEMIES[u.key].freeze ? 1.65 : 1), false, false, 'attack', 'open');   // 凍らせるボスは、受けそこねると重い
   };
   P.strikeLight = function (u, w) {
     const t = w.target, tpl = D.ENEMIES[u.key];
@@ -2376,7 +2386,7 @@
     if (w.react === 'dodge') { this.summary.dodged++; this.emit({ type: 'dodge', id: t.id, from: u.id }); u.recT = 0.55; }
     else if (w.react === 'parry') {
       this.summary.parried++;
-      t.face = u.x < t.x ? -1 : 1; t.atkT = Math.min(t.atkT, 0.18);           // はじいたら、すぐ反撃
+      t.face = u.x < t.x ? -1 : 1; t.atkT = Math.min(t.atkT, 0.35);           // はじいたら、すぐ反撃（はじいた姿が見えるだけの間をおく）
       u.recT = 0; u.stunT = u.boss ? 0.6 : 1.1; u.atkT += 0.4;
       this.emit({ type: 'parry', id: t.id, from: u.id });
     } else this.strikeOne(u, t, w.react);
@@ -2384,7 +2394,7 @@
   };
   P.strikeHeavy = function (u, w) {
     const tpl = D.ENEMIES[u.key], sk = u.skill, s = w.shape, cx = s.kind === 'circle' ? s.x : s.x + s.dx * 1.6, cy = s.kind === 'circle' ? s.y : s.y + s.dy * 1.6;
-    const hv = HIT.heavy * (tpl.freeze ? 1.7 : 1);                                   // 凍らせるボスは、前は全員の手が止まった。範囲の中だけになったぶん、重くする
+    const hv = HIT.heavy * (tpl.freeze ? 2.1 : 1);                                   // 凍らせるボスは、前は全員の手が止まった。範囲の中だけになったぶん、重くする
     u.recT = u.boss ? 0.9 : 1.1;
     this.emit({ type: 'skill', from: u.id, to: w.target.id, name: sk.name, skill: sk.type, x: cx, y: cy, enemy: true });
     let n = 0;
@@ -2424,8 +2434,9 @@
       let sn = w.seen[u.id];
       if (!sn) {
         if (!this.inShape(w.shape, u.x, u.y, 0.15)) continue;
-        const p = (0.42 + 0.42 * skillOf(u) + (u.evade || 0) + (u.pers === 'careful' ? 0.12 : u.pers === 'brave' ? -0.1 : 0)) * (u.slackT > 0 || u.fear > 0 ? 0.4 : 1);
-        const act = this.rng() < p ? (u.weapon === 'shield' && this.rng() < 0.65 ? 'guard' : 'dodge') : 'none';
+        const R = reactOf(u), top = Math.max(R.apt.guard, R.apt.dodge);
+        const p = ((0.36 + 0.48 * Math.max(R.base.guard, R.base.dodge)) * [0.68, 1, 1.12][top] + (u.evade || 0) + (u.pers === 'careful' ? 0.12 : u.pers === 'brave' ? -0.1 : 0)) * (u.slackT > 0 || u.fear > 0 ? 0.4 : 1);
+        const act = this.rng() < p ? (this.rng() < guardLean(u) ? 'guard' : 'dodge') : 'none';
         sn = w.seen[u.id] = { act, at: this.time + 0.18 + this.rng() * 0.3 };
       }
       if (sn.act === 'none' || this.time < sn.at) continue;
@@ -2550,6 +2561,7 @@
     if (t.side === 'hero') {
       this.summary.deaths++;
       this.note(`${t.name}が倒れた`, 'down', t);
+      this.emit({ type: 'status', id: t.id, status: 'down' });
       this.fearOnDeath(t);
     } else if (t.camp && t.camp.units.every(u => !u.alive) && !t.camp.cleared) {
       t.camp.cleared = true;
@@ -2667,7 +2679,7 @@
       e.sensed = true;
       if (this.rng() >= h.sense) continue;
       this.proposed.sense = true;
-      this.proposal = { kind: 'sense', unit: h.id, heroId: h.heroId, enemy: e.name, expires: this.time + 15 };
+      this.proposal = { kind: 'sense', unit: h.id, heroId: h.heroId, enemy: e.name, enemyId: e.id, expires: this.time + 15 };
       this.note(`${h.name}が「${e.name}」の強い気配に気づいた。撤退を勧めている`, 'sense', h);
       this.emit({ type: 'proposal', proposal: this.proposal });
       return;
@@ -3147,7 +3159,7 @@
         u.hp = Math.max(0, u.hp - amt);
         u.stats.taken += amt;
         this.emit({ type: 'hit', from: u.id, to: u.id, amount: amt, bleed: true, kind: 'bleed' });
-        if (u.hp === 0) { this.note(`${u.name}が出血で倒れた`, 'bleed', u); this.kill(u, null); }
+        if (u.hp === 0) { this.kill(u, null); }
       }
     }
   };
@@ -3636,6 +3648,7 @@
     if (u.stunT > 0) { u.stunT -= dt; u.wind = null; u.action = 'stun'; return; }      // 第92版: はじかれてひるむ・技のあとの隙・構え
     if (u.recT > 0) { u.recT -= dt; if (u.recT < 0.3) u.action = 'recover'; return; }
     if (u.wind) { this.windStep(u, dt); return; }
+    if (u.rushW > 0) { u.rushW -= dt; u.action = 'rushup'; return; }
     let t = u.target && u.target.alive ? u.target : null;
     const taunter = this.aliveHeroes().find(h => h.tauntT > 0 && this.dist(h, u) < 6);
     if (taunter) t = taunter;
@@ -3756,13 +3769,13 @@
     const d = this.dist(u, t);
     // 第40版: 突進（重い魔物が体当たり。当たると英雄を吹き飛ばし、ひるませる）
     if (tpl.rush && !u.rushing && (u.chargeCd || 0) <= 0 && d > 2.5 && d < 6.5 && lineOfSight(this.map, u.x, u.y, t.x, t.y)) {
-      u.rushing = true; u.chargeCd = 9;
+      u.rushing = true; u.chargeCd = 9; u.rushW = 0.55;                                // 第93版: 地面をかいて身がまえてから走り出す
       this.emit({ type: 'rush', id: u.id, to: t.id });
     }
     if (u.rushing && d <= u.range + 0.1) {
       u.rushing = false;
       // 第92版: 突進は、見切ればよけられる（よけられた魔物は大きな隙をさらす）
-      if (!t.dash && this.rng() < (0.25 + 0.3 * skillOf(t) + (t.evade || 0)) * (t.fear > 0 || t.slackT > 0 ? 0.4 : 1)) {
+      if (!t.dash && this.rng() < (0.7 * reactOf(t).dodge + (t.evade || 0)) * (t.fear > 0 || t.slackT > 0 ? 0.4 : 1)) {
         const w = { react: 'dodge' }; this.sidestep(t, u, w);
         if (w.react === 'dodge') { u.recT = 1.2; u.atkT = 0.5; this.summary.dodged++; this.emit({ type: 'dodge', id: t.id, from: u.id, heavy: true }); this.emit({ type: 'whiff', id: u.id, heavy: true }); return; }
       }
@@ -3772,7 +3785,9 @@
       t.atkT = Math.max(t.atkT, 0) + 0.7;
       this.emit({ type: 'knock', id: t.id, from: u.id });
       u.atkT = 1.7 * CD * 100 / u.spd; u.action = 'attack'; u.recT = 0.4;
-      this.damage(u, t, 1.4 * (t.guardT > 0 ? HIT.guard : 1.15), false, false, 'attack', t.guardT > 0 ? 'guard' : 'open');
+      const held = t.guardT > 0 || this.rng() < ((t.armed === false ? null : STYLE[t.weapon]) || BARE).guard * reactOf(t).guard;
+      this.damage(u, t, 1.4 * (held ? blockMul(t) : 1.2), false, false, 'attack', held ? 'guard' : 'open');
+      if (held) { this.summary.guarded++; this.emit({ type: 'guard', id: t.id, from: u.id, heavy: true }); }
       return;
     }
     if (d > u.range) {
@@ -3855,7 +3870,7 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
+  const api = { Expedition, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

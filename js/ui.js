@@ -16,8 +16,6 @@
   // 第49版: 倒れて定義が消えた英雄でも、名前が読めずに画面が止まらないように
   const nameOf = (id) => { const d = D.heroById[id] || (Game.state && Game.state.heroDefs && Game.state.heroDefs[id]) || (window.__deadNames && window.__deadNames[id]); if (!d) { (window.__badNames = window.__badNames || []).push(String(id)); return '？？？'; } return typeof d === 'string' ? d : d.name; };
   const pct = (v) => Math.round(v * 1000) / 10;
-  const traitText = (t) => { const d = D.TRAITS[t.id], v = d.vals[t.lv - 1]; return d.desc.replace('{p}', Math.round(v * 100)).replace('{v}', v); };
-  const traitChip = (t) => `<span class="trait" title="${esc(traitText(t))}">${esc(D.TRAITS[t.id].name)}<b>${['Ⅰ', 'Ⅱ', 'Ⅲ'][t.lv - 1]}</b></span>`;
   const ACT_NAME = { train: '訓練中', social: '広場で過ごしている', rest: '休んでいる', wander: '歩き回っている', work: '働いている' };
   const actName = (o) => o.activity === 'work' && o.work && D.BUILDINGS[o.work] ? `${D.BUILDINGS[o.work].name}で働いている` : (ACT_NAME[o.activity] || '');
   const LACK = { gold: '金貨', shards: '星のかけら', armory: '鍛冶場のレベル', smith: '鍛冶の腕', matcount: '魔物の素材', storage: '倉庫のレベル', alchemy: '錬金場のレベル' };   // 第54版・第74版
@@ -80,11 +78,10 @@
     if (!w) return '<small class="wt bad">素手・スキルなし</small>';
     return Game.weaponFits(id, w) ? '<small class="wt ok">合う</small>' : '<small class="wt bad">合わない・スキルなし</small>';
   }
-  const SYS_LOG = new Set(['n-mission', 'n-clue', 'n-story', 'n-down', 'n-fear', 'n-bleed', 'n-cold', 'n-hunger', 'n-sense']);   // 第52版: 塔の中のログに出す種類
-  const SYS_ALERT = new Set(['n-down', 'n-sense']);
-  // 第86版: 赤い WARNING！の小窓。1 枚だけ出す出来事と、何枚も出すときの場所（左から %・上から %・大きさ）
-  const WARN_ONE = new Set(['ambush', 'howl', 'raidWarn', 'wallBreak', 'leaderDown', 'summoned']);
-  const WARN_MANY = [[50, 46, 1.35], [27, 20, 0.95], [74, 28, 1.05], [24, 66, 1.05], [76, 74, 0.95], [52, 92, 0.85], [58, 4, 0.8]];
+  const SYS_LOG = new Set(['n-task', 'n-down', 'n-fear', 'n-bleed', 'n-cold', 'n-hunger']);   // 第93版: 塔の中のシステムウインドウに出すのは、任務と英雄の状態だけ（起きた出来事の説明は出さない）
+  const SYS_ALERT = new Set(['n-down']);
+  // 第93版: 名前の小窓のまわりに重ねる WARNING！の場所（左から %・上から %・大きさ）。真ん中の敵にはかぶせない
+  const WARN_AT = [[24, 6, 1], [77, 0, .85], [16, 32, .75], [83, 37, .78], [21, 62, .9], [79, 67, .95], [50, 104, .8]];
   /** 第52版: 防具の効き目（素材 tier・種類 type）の短い文 */
   function armorEffect(tier, type, g) {   // 第74版: g = 等級（なければ素材のもとの等級）
     const A = D.ARMORS[type] || D.ARMORS.mail, m = A.mod, G = D.gradeArmor(g == null ? (D.GRADE_BASE_A[tier] || 0) : g);
@@ -1084,7 +1081,7 @@
       const W = D.WEAPONS[t];
       return `<li class="wl-item">
         <div class="wl-icon">${SP.weaponImg({ type: t, tier: 3 }, 'big')}</div>
-        <div class="wl-body"><b class="wl-name">${esc(W.name)}</b><span class="wl-art">${esc(D.ARTS[D.WEAPON_ART[t]].name)}</span>${own[t] ? `<span class="wl-own">所持 ${own[t]}</span>` : ''}
+        <div class="wl-body"><b class="wl-name">${esc(W.name)}</b><span class="wl-art">${D.skillIcon(D.WEAPON_ART[t])}${esc(D.ARTS[D.WEAPON_ART[t]].name)}</span>${own[t] ? `<span class="wl-own">所持 ${own[t]}</span>` : ''}
           <p class="wl-note">${esc(D.WEAPON_NOTES[t] || '')}</p>
           <p class="wl-meta"><span>合う職業 ${W.classes.map(c => esc(D.CLASSES[c].name)).join('・')}</span><span>${esc(weaponModText(t))}</span></p></div></li>`;
     }).join('');
@@ -1140,9 +1137,9 @@
     const bar = (p, cls) => `<i class="sk-bar ${cls || ''}"><b style="width:${Math.round(p * 100)}%"></b></i>`;
     const gift = (art) => Game.skillGifted(id, art) ? '<em class="sk-gift" title="この術に使う能力の才能が S。スキルが速く伸びる">才能 S</em>' : '';   // 第52版
     const arts = Game.arts(id).map(a => a.rank < 0
-      ? `<li class="sk art learning" ${TAP}><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
-      : `<li class="sk art" ${TAP}><span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
-    const techs = Game.techs(id).map(t => `<li class="sk tech" ${TAP}><span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc)}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
+      ? `<li class="sk art learning" ${TAP}>${D.skillIcon(a.art)}<span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
+      : `<li class="sk art" ${TAP}>${D.skillIcon(a.art)}<span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
+    const techs = Game.techs(id).map(t => `<li class="sk tech" ${TAP}>${D.skillIcon(t.id)}<span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc)}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
     return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない</li>'}</ul>`;
   }
   /** 第39版: 英雄をタップしたときの画面（イラスト・レベル・能力値・保有スキルだけ。ほかは「くわしく」） */
@@ -1167,7 +1164,7 @@
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b></span>`).join('')}</div>
       <h3 class="sub">保有スキル</h3>
       ${skillListHTML(id)}
-      <div class="modal-actions"><button type="button" class="btn" data-action="hero-more" data-id="${id}">くわしく<small>武器・特性・昇級など</small></button></div>
+      <div class="modal-actions"><button type="button" class="btn" data-action="hero-more" data-id="${id}">くわしく<small>武器・昇級など</small></button></div>
       ${close}`, { focus: '[data-action="close"]', onClose: () => Room.clearSelection() });
   }
   function heroDetail(id, note) {
@@ -1184,8 +1181,6 @@
     const tier = D.TRUST_TIERS[Game.trustTier(id)];
     const prop = S().proposals.find(p => p.heroId === id);
     const tal = Game.talents(id);
-    const others = Game.ownedList().filter(x => x !== id).map(x => ({ x, r: Game.rel(id, x) })).sort((a, b) => b.r - a.r);
-    const best = others[0], worst = others[others.length - 1];
     const eqBtn = (kind) => `<button type="button" class="eq" data-action="equip" data-id="${id}" data-kind="${kind}">${o.equip[kind] ? SP.armorImg(o.equip.armorType, o.equip[kind], 'sm', o.equip.armorMat) + ' ' + esc(Game.armorName(Game.armorOf(id))) : D.EQUIP_KINDS[kind].icon + ' —'}</button>`;
     openModal(`
       <div class="detail-head" data-hero-detail="${id}">
@@ -1203,10 +1198,9 @@
         <span><button type="button" class="btn btn-small btn-gold" data-action="prop-yes" data-pid="${prop.id}" ${Game.lack({ mana: prop.data.mana || 0, food: prop.data.food || 0 }) ? 'disabled' : ''}>受ける</button>
         <button type="button" class="btn btn-small" data-action="prop-no" data-pid="${prop.id}">断る</button></span></div>` : ''}
       <div class="stat-row">${D.STAT_KEYS.map(k => `<span>${D.STAT_NAMES[k]}<b>${Math.round(st.attrs[k])}</b><em class="tal t${tal[k]}">才能 ${D.TALENT_NAMES[tal[k]]}${o.bonus[k] ? ` +${pct(o.bonus[k])}%` : ''}</em></span>`).join('')}</div>
-      <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).filter(a => a.rank >= 0).map(a => `<span class="chip-s art">${esc(a.name)} Lv${a.lv}</span>`).join('')}${Game.techs(id).map(t => `<span class="chip-s tech" title="${esc(t.desc)}">${esc(t.name)} ${t.rank}${t.lv}</span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
+      <div class="chips skills-row"><span class="lbl">保有スキル</span>${Game.arts(id).filter(a => a.rank >= 0).map(a => `<span class="sk-tile">${D.skillIcon(a.art)}<b>${esc(a.name)}</b><small>Lv${a.lv}</small></span>`).join('')}${Game.techs(id).map(t => `<span class="sk-tile" title="${esc(t.desc)}">${D.skillIcon(t.id)}<b>${esc(t.name)}</b><small>${t.rank}${t.lv}</small></span>`).join('')}<button type="button" class="btn btn-small" data-action="card" data-id="${id}">カード</button></div>
       <div class="eq-row"><button type="button" class="eq weq ${o.weapon ? '' : 'unarmed'}" data-action="weapon" data-id="${id}">${SP.weaponImg(o.weapon)}<span>${rankTag(o.weapon)}${esc(o.weapon ? Game.weaponName(o.weapon) : '素手')}${Game.canClaimStarter(id) ? '<em>はじめの武器をもらえる</em>' : ''}</span>${fitTag(id, o.weapon)}</button>${eqBtn('armor')}</div>
-      <div class="chips">${o.traits.map(traitChip).join('')}<span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
-      ${best ? `<p class="muted rels">仲良し ${esc(nameOf(best.x))}（${best.r}）${worst && worst !== best && worst.r < 0 ? `・不仲 <span class="rel-bad">${esc(nameOf(worst.x))}（${worst.r}）</span>` : ''}</p>` : ''}
+      <div class="chips"><span class="trait pers" title="${esc(D.PERSONALITIES[h.pers].desc)}">${esc(D.PERSONALITIES[h.pers].name)}</span></div>
       <details class="mem"><summary>記憶 ${Game.memoryCount(id)}/4・故郷 ${landHTML(id)}</summary>
         <ol>${h.memories.map((m, i) => i < Game.memoryCount(id) ? `<li>${esc(m)}</li>` : `<li class="locked">★${i + 2}</li>`).join('')}</ol></details>
       <div class="modal-actions">
@@ -1472,7 +1466,7 @@
       $('#x-retreat').textContent = this.ex.region ? '帰還' : '撤退';    // 第42版
       $('#x-log').innerHTML = ''; $('#x-sys').hidden = true; $('#x-dodge').hidden = true; this.dodgeSlow = this.dodgeRest = 0;
       { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
-      $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.warnAt = this.warnManyAt = 0;
+      $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.menace = []; this.menaceAt = 0;
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
       Field.load(this.ex);
@@ -1481,8 +1475,9 @@
       this.updateTop();
       this.updateSpeed();
       this.updateOrderMode();
+      this.logTask();
       Field.start();
-      this.last = performance.now(); this.acc = 0;
+      this.last = performance.now(); this.acc = 0; this.focusUntil = 0; Field.hold(false);
       cancelAnimationFrame(this.raf);
       this.raf = requestAnimationFrame(t => this.loop(t));
       $('#x-retreat').focus({ preventScroll: true });
@@ -1506,9 +1501,9 @@
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       if (this.ex && !this.paused && !this.ending) {
-        this.acc += dt * S().speed * (this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
+        this.acc += dt * S().speed * (this.focusUntil > now ? 0 : this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
         let n = 0;
-        while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running') { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
+        while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running' && !(this.focusUntil > performance.now())) { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
         this.updateDodge(now);
         if (Math.floor(now / 250) !== this.loop.k) { this.loop.k = Math.floor(now / 250); this.updateList(); this.updateTop(); }
         if (this.ex && !this.ending && this.ex.state !== 'running' && this.ex.result) this.onEnd(Object.assign({ type: 'end' }, this.ex.result));   // 第49版: 終わりの知らせを取りこぼしても結果へ
@@ -1539,13 +1534,13 @@
       // 第49版: 画面の演出でエラーが出ても、戦いの終わり（結果の画面）までは必ず進める
       try { Field.events(events); } catch (err) { console.warn('Field.events', err); }
       for (const e of events) {
-        if (e.type === 'note') this.log(e.text, 'n-' + e.kind);
-        else if (e.type === 'proposal') { this.showProposal(e.proposal); if (e.proposal.kind === 'sense') this.warning(true); }
+        if (e.type === 'note') { if (e.kind !== 'down') this.log(e.text, 'n-' + e.kind); }
+        else if (e.type === 'status' && e.status === 'down') { const u = this.ex && this.ex.unitById(e.id); if (u) this.log(u.name + 'が戦闘不能', 'n-down'); }
+        else if (e.type === 'proposal') { this.showProposal(e.proposal); if (e.proposal.kind === 'sense' && !this.menaced.has(e.proposal.enemyId)) { this.menaced.add(e.proposal.enemyId); this.menace.push(e.proposal.enemyId); } }
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
-        else if (e.type === 'mission' || e.type === 'exit') this.updateTop();
+        else if (e.type === 'mission' || e.type === 'exit') { this.updateTop(); if (e.type === 'mission') this.logTask(); }
         else if (e.type === 'area') this.banner('' + e.name);
         else if (e.type === 'skillAwaken') this.banner(e.name + ' 覚醒');
-        else if (WARN_ONE.has(e.type)) this.warning(false);
         else if (e.type === 'raid') this.banner('防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : this.ex && this.ex.region ? '拠点を奪われた' : '守りきれなかった', !e.ok);
         else if (e.type === 'outpost') this.banner('拠点');
@@ -1554,36 +1549,30 @@
       this.watchMenace();
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
     },
-    /** 第86版: ボスと群れの隊長が、はじめて画面に見えたときに警告を出す（見え方の決まりは field.js と同じ） */
+    /** 第93版: 任務の行。わからないうちは「不明」 */
+    logTask() { const m = this.ex.mission; if (!this.ex.region) this.log(m.revealed ? `任務: ${D.MISSIONS[m.kind].name}（${D.missionDesc(m.kind, m.names)}）` : '任務: 不明', 'n-task'); },
+    /** 第86版: ボスと群れの隊長が、はじめて画面に見えたときに知らせる（見え方の決まりは field.js と同じ）。第93版: 1体につき1回だけ、カメラを寄せて名前とレベルを見せる */
     watchMenace() {
       const x = this.ex;
       if (!x || x.state !== 'running') return;
       for (const u of x.enemies) {
         if (!(u.boss || u.captain) || !u.alive || u.hidden || this.menaced.has(u.id)) continue;
         if (x.explored[Math.round(u.y) * x.map.w + Math.round(u.x)] !== 1) continue;
-        this.menaced.add(u.id);
-        this.warning(true);
+        this.menaced.add(u.id); this.menace.push(u.id);
       }
-    },
-    /** 第86版: 赤い WARNING！の小窓。many = ボスや正体不明の敵（重ねて何枚も）、それ以外は 1 枚。理由は書かない。少したつと消える */
-    warning(many) {
       const now = performance.now();
-      if (now < (many ? this.warnManyAt : this.warnAt)) return;      // 続けて起きても出しすぎない
-      this.warnAt = now + 7000; if (many) this.warnManyAt = now + 4000;
-      const box = $('#x-warn');
-      if (many) box.innerHTML = '';
-      const list = (many ? WARN_MANY : [[50, 50, 1.1]]).map(([x, y, k], i) => {
-        const el = document.createElement('div');
-        el.className = 'x-warn-win';
-        el.style.cssText = `left:${x}%;top:${y}%;--k:${k};animation-delay:${i * 90}ms`;
-        el.innerHTML = '<div class="sw-frame mini"><i class="sw-c tl"></i><i class="sw-c tr"></i><i class="sw-c bl"></i><i class="sw-c br"></i></div><span>WARNING！</span>';
-        box.appendChild(el);
-        return el;
-      });
-      list.forEach((el, i) => {
-        setTimeout(() => el.classList.add('out'), 2100 + i * 70);
-        setTimeout(() => el.remove(), 2450 + i * 70);
-      });
+      while (this.menace.length && now >= this.menaceAt) { const u = x.unitById(this.menace.shift()); if (u && u.alive) { this.menaceAt = now + 3200; this.warning(u); } }
+    },
+    /** 第93版: 強い敵にカメラを寄せ、赤い小窓を重ねてレベルと名前を見せ、すぐ元の画角に戻す。小窓が消えるまで、塔の中の時間は止まる */
+    warning(u) {
+      const box = $('#x-warn'), x = this.ex, ms = 1700, frame = '<div class="sw-frame mini"><i class="sw-c tl"></i><i class="sw-c tr"></i><i class="sw-c bl"></i><i class="sw-c br"></i></div>';
+      Field.spotlight(u.id, ms);
+      this.focusUntil = performance.now() + ms + 420; Field.hold(true);
+      box.innerHTML = `<div class="x-warn-win main">${frame}<small>WARNING！</small><span><i>Lv${u.lv}</i>${esc(u.name)}</span></div>`
+        + WARN_AT.map(([l, top, k], i) => `<div class="x-warn-win" style="left:${l}%;top:${top}%;--k:${k};animation-delay:${120 + i * 80}ms">${frame}<b>WARNING！</b></div>`).join('');
+      const list = [...box.children];
+      list.forEach((el, i) => setTimeout(() => el.classList.add('out'), ms + i * 25));
+      setTimeout(() => { list.forEach(el => el.remove()); if (this.ex === x) Field.hold(false); }, ms + 420);
       if (window.Sound) window.Sound.play('warning');
     },
     /** 第49版: 戦いが終わった。結果の画面でエラーが出ても、簡単な結果の画面で待機室へ戻れるようにする */
@@ -1887,7 +1876,7 @@
         ${Object.keys(reward.effort || {}).length ? `<p class="rewards center sup">努力 ${Object.entries(reward.effort).map(([hid, n]) => `${esc(nameOf(hid))} +${n}`).join('・')}</p>` : ''}
         ${reward.promoted ? `<p class="note gold">${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった。「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
         ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
-        ${(reward.learned || []).length ? `<p class="note gold">閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
+        ${(reward.learned || []).length ? `<p class="note gold">閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技${D.skillIcon(l.tech)}「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
         ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
         ${Object.keys(reward.drops || {}).length ? `<div class="loot-grid" aria-label="手に入れた素材"><p class="lg-title">手に入れた素材</p>${Object.entries(reward.drops).map(([k, n]) => `<span class="lg-it">${ic(k)}<b>${esc(D.MATERIALS[k].name)}</b><em>×${n}</em></span>`).join('')}</div>` : ''}

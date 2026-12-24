@@ -468,7 +468,8 @@
   const NO_WEAPON_POSES = new Set(['sit', 'eat0', 'eat1', 'sleep', 'wave0', 'wave1', 'cheer', 'talk0', 'talk1', 'fallen']);
   // 第51版: なめらかな動き（待機・歩き・攻撃 8 コマずつ。Blender作業用/06_星喚の塔の英雄/scripts/export_anim.py）。
   //   剣をこぶしで握り、剣の上に手（指）を重ねる。剣は背中のさやに収める（歩くときは剣ごと、構えているときは空のさや）
-  const ANIM_POSE = /^(idle|walk|atk|run)_[0-9]$/;     // 第75版: run = 小走り（8 コマ）
+  const ANIM_POSE = /^(idle|walk|atk|run|guard|parry|dodge|charge)_[0-9]$/;     // 第75版: run = 小走り（8 コマ）。第93版: 受けの動きと突撃（4 コマずつ）
+  const OLD_POSE = { guard: 'atk_1', parry: 'atk_4', dodge: 'run_2', charge: 'run_' };   // 第93版の絵がないとき
   const DIR_POSE = /^(f|b|bd)(idle|walk|run)_[0-9]$/;      // 第53版: 正面・後ろ・斜め後ろの 8 コマ
   // 第53版: 武器の種類 → 動きの組（素手は dual）
   const WEAPON_SET = { sword: 'blade', katana: 'blade', greatsword: 'blade', axe: 'blade', mace: 'blade', shield: 'shield', spear: 'polearm', fork: 'polearm',
@@ -506,12 +507,16 @@
     const M = animData(A, set), J = I && I.sets && I.sets[set];
     const c = document.createElement('canvas');
     c.width = c.height = M ? M.frame : 96;
+    const wideReact = /^(guard|parry|dodge|charge)_/.test(pose) && set !== 'dir';
     if (!M || !J || !J.sheet || !artReady) return c;
+    { const m = /^(guard|parry|dodge|charge)_([0-9])$/.exec(pose); if (m && M.poses.indexOf(pose) < 0) pose = m[1] === 'charge' ? 'run_' + m[2] * 2 : OLD_POSE[m[1]]; }
     if (/run_/.test(pose) && M.poses.indexOf(pose) < 0) pose = pose.replace('run_', 'walk_');   // 第75版: 小走りの絵がない組は歩きの絵
     const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
     if (k < 0 || !g) return c;
+    if (wideReact) { c.width = c.height = F + 32; c.fit = (F + 32) / F; }        // 第93版: 掲げた武器の先が切れないよう、受けの動きは枠を広くする（足もとの位置は同じ。field.js が fit 倍の板に貼る）
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
+    if (wideReact) ctx.translate(16, 32);
     const big = ART && ART.big, has = w && big;
     const body = () => ctx.drawImage(J.sheet, k * F, 0, F, F, 0, 0, F, F);
     const hand = () => { if (J.hand) ctx.drawImage(J.hand, k * F, 0, F, F, 0, 0, F, F); };
@@ -551,6 +556,7 @@
     const A = HART[def.art], I = heroImg[def.art];
     if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
     if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');
+    { const m = /^(guard|parry|dodge|charge)_([0-9])$/.exec(pose); if (m) pose = m[1] === 'charge' ? 'run_' + m[2] : OLD_POSE[m[1]]; }
     if (/run_/.test(pose)) pose = pose.replace('run_', 'walk_');
     if (DIR_POSE.test(pose)) pose = pose.replace(/_([0-9])$/, (m, n) => /walk/.test(pose) ? String(+n % 4) : '');   // 向きの 8 コマがない英雄
     if (ANIM_POSE.test(pose)) pose = pose[0] === 'w' ? 'walk' + (+pose.slice(-1) % 4) : pose[0] === 'a' ? (+pose.slice(-1) >= 4 ? 'atk1' : 'atk0') : 'idle' + (+pose.slice(-1) % 2);   // なめらかな動きがない英雄・武器

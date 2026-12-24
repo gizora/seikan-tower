@@ -880,7 +880,9 @@
   };
   for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
   // 第58版: 物資・お金・素材・ポーションの絵（ユーザーが Gemini で描いた絵を tests/cut_icons.py で img/items.webp にまとめた。1 つ 96 ドット、横 8 つ）
-  const ITEM_ICONS = { cols: 8, rows: 7, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye", "tower", "rift", "party", "summon"] };
+  // 第93版: スキルの絵（ユーザーが Gemini で描いた絵を正六角形に切り抜いたもの。img/skills.webp。作り直しは tests/cut_skills.py）
+  const SKILL_ICONS = {"cols":6, "rows":5, "keys":["sword", "axe", "shield", "dagger", "bow", "magic", "holy", "fist", "spear", "smith", "alchemy", "kagenui", "shippu", "kaiten", "daichi", "teppeki", "hyouka", "kaijin", "kaen", "raigeki", "akabane", "nerai", "ame", "midare", "iyashi", "seiken", "sutemi", "renda", "tsuranuki", "senpu"]};
+  const ITEM_ICONS = { cols: 8, rows: 7, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye", "tower", "rift", "party", "summon", "herb", "moonGrass", "sunPetal", "dragonBlossom"] };
   // 魔物 → 落とす素材
   const ENEMY_DROPS = {
     goblin: 'goblinClaw', wolf: 'wolfFang', shaman: 'cursedCharm', skeleton: 'oldBone', orc: 'orcHide', ghost: 'ghostMist', iceWolf: 'snowPelt',
@@ -916,6 +918,24 @@
   //   筋力 = 武器の攻撃 / 知能 = 魔法・回復の強さ、技を使える間隔 / 体力 = HP・防御 / 敏捷 = 速さ・よける・会心
   const STAT_KEYS = ['str', 'int', 'vit', 'agi'];
   const STAT_NAMES = { str: '筋力', int: '知能', vit: '体力', agi: '敏捷' };
+  // 第93版: 受けの得意・不得意（0 = 苦手 / 1 = ふつう / 2 = 得意）。[防ぐ, はじく, よける]
+  const REACT_NAMES = { guard: '防ぐ', parry: 'はじく', dodge: 'よける' }, REACT_APT = [0.4, 1, 1.55];
+  const REACT = {
+    shiel: [0, 2, 2], iris: [2, 1, 0], valen: [0, 0, 0], karina: [0, 1, 2],        // 影の剣士は受け流す / 盾の騎士は動かない / 公子は受けが苦手 / 弓使いは身軽
+    seres: [2, 2, 2], verna: [0, 0, 1], gard: [2, 2, 0], riina: [0, 0, 2], mireille: [2, 0, 1],
+    baruk: [2, 1, 0], kai: [0, 2, 2], nono: [0, 0, 0], jin: [1, 1, 2], ema: [0, 0, 2], roran: [2, 2, 1],
+    tom: [1, 1, 1], dolf: [2, 0, 0], yuna: [1, 0, 1], pico: [0, 0, 1], nez: [0, 1, 2], maro: [0, 1, 0],
+  };
+  const REACT_CLASS = { warrior: [2, 1, 0], swordsman: [1, 2, 1], thief: [0, 1, 2], archer: [0, 1, 2], mage: [0, 0, 1], priest: [1, 0, 1] };
+  /** その英雄の受けの得意・不得意。決めていない英雄は、職業の形から id で少し変える */
+  function reactApt(def) {
+    if (REACT[def.id]) return REACT[def.id];
+    const b = (REACT_CLASS[def.cls] || [1, 1, 1]).slice(); let h = 0;
+    for (const c of String(def.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    const i = h % 3, d = (h >>> 4) % 3 - 1;
+    b[i] = Math.max(0, Math.min(2, b[i] + d));
+    return b;
+  }
   const CLASS_ATTR = {
     warrior:   { str: 13, int: 7,  vit: 14, agi: 8 },
     swordsman: { str: 12, int: 8,  vit: 11, agi: 12 },
@@ -1124,7 +1144,7 @@
     WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
     FORGE_NEED, ARMOR_NEED, GRADES, GRADE_MAX, GRADE_BASE_W, GRADE_BASE_A, Q_OFF, GRADE_EXTRA, CRAFT_DIFF, CRAFT_PHASES, FORGE_METHODS, FORGE_METHOD_ORDER, POTION_ORDER, POTION_HERB, POTION_BASE_G, POTION_G_STEP, ALCH_EXP, HERB_FARM, HERB_FIND, FORGE_SKILL, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
-    CLASS_ATTR, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
+    CLASS_ATTR, REACT_NAMES, REACT_APT, reactApt, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
     REL_COMPAT, QUARREL, SUB, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
@@ -1141,6 +1161,7 @@
     potionHeal: (key, g) => { const P = POTIONS[key] || POTIONS.lesser; return P.heal * (1 + POTION_G_STEP * ((g == null ? POTION_BASE_G[key] : g) - POTION_BASE_G[key])); },
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
     /** 第58版: 物資・素材・ポーションの絵の HTML（img/items.webp の 1 マス。css の i.ii）。絵がないキーは '' */
+    skillIcon: (k) => { const i = SKILL_ICONS.keys.indexOf(k), c = SKILL_ICONS.cols, r = SKILL_ICONS.rows; return i < 0 ? '' : `<i class="si" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
     itemIcon: (k) => { const i = ITEM_ICONS.keys.indexOf(k); if (i < 0) return ''; const c = ITEM_ICONS.cols, r = ITEM_ICONS.rows; return `<i class="ii" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
     MISSION_NAMES, missionDesc, STORY: STORY_API.STORY, floorStory: STORY_API.floorStory, clueNeedAt: STORY_API.clueNeedAt,
     heroById: Object.fromEntries(HEROES.concat(ROSTER).map(h => [h.id, h])),

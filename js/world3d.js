@@ -540,7 +540,7 @@
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
       if (world.onFrame) world.onFrame(dt);
-      fx.step(dt);
+      fx.step(world.hold ? 0 : dt);
       world.render();
       raf = requestAnimationFrame(loop);
     }
