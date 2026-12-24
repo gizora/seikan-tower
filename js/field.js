@@ -85,7 +85,7 @@
     for (const f of fxList) { world.scene.remove(f.mesh); f.dispose(); }
     fxList = [];
     for (const sh of shots) disposeShot(sh);
-    shots = []; volley = {}; timers = []; for (const w of warns) w.dispose(); warns = []; for (const g of ghosts) dropGhost(g); ghosts = [];
+    shots = []; volley = {}; timers = []; for (const w of warns) w.dispose(); warns = []; bouts = 0; stirT = 0; for (const g of ghosts) dropGhost(g); ghosts = [];
     if (root.TechFX) TechFX.clear();
     for (const n of numbers) n.el.remove();
     numbers = [];
@@ -1249,16 +1249,17 @@
   }
   /** よけた英雄の、もといた場所に薄い残像を残す */
   let ghosts = [];
-  function addGhost(u, rec, az, red) {
-    if (ghosts.length > 20) return;
+  function addGhost(u, rec, az, red, life) {
+    if (ghosts.length >= ghostMax() || !rec.mesh.visible) return;
     const [w, h] = unitSize(u), m = W3.makeBillboard(unitCanvas(u, rec.pose || 'idle0'), w, h);
     W3.setBillboardCanvas(m, unitCanvas(u, rec.pose || 'idle0'), !!rec.flipNow); { const k = unitCanvas(u, rec.pose || 'idle0').fit || 1; m.scale.set(k, k, 1); }
     m.material.transparent = true; m.material.alphaTest = 0.02; m.material.depthWrite = false; if (red) m.material.color.setRGB(1.3, 0.55, 0.4); else m.material.color.setRGB(0.55, 0.8, 1.2); m.castShadow = false;
-    m.position.copy(rec.mesh.position); m.rotation.set(0, az, 0); world.scene.add(m);
-    ghosts.push({ m, t: 0 });
+    m.position.copy(rec.mesh.position); m.position.x -= Math.sin(az) * 0.12; m.position.z -= Math.cos(az) * 0.12; m.rotation.set(0, az, 0); world.scene.add(m);
+    if (life) { const mine = ghosts.filter(g => g.by === rec); if (mine.length >= 2) { dropGhost(mine[0]); ghosts.splice(ghosts.indexOf(mine[0]), 1); } }
+    ghosts.push(life ? { m, t: 0, life, op: 0.42, by: rec } : { m, t: 0 });
   }
   /** 走る向きの後ろ側に土ぼこり */
-  function dustBehind(rec, d, far) { const p = rec.mesh.position; if (rec.mesh.visible) addFx('spawn/poof', p.x - d.x * far, p.y - (rec.hop || 0) + 0.05, p.z - d.y * far, 1 / 58); }
+  function dustBehind(rec, d, far, size) { const p = rec.mesh.position, f = rec.mesh.visible && addFx('spawn/poof', p.x - d.x * far, p.y - (rec.hop || 0) + 0.05, p.z - d.y * far, size || 1 / 58); if (f && size && f.mesh.material.color) { f.mesh.material.color.setRGB(0.34, 0.29, 0.23); f.mesh.scale.set(1.7, 0.7, 1); } }
   /** 第93版: 受けた側に、細い弧を一瞬だけ出す（盾の光の板は、武器と体を隠していた） */
   function guardArc(r, q, heavy) {
     if (ghosts.length > 20 || !r.mesh.visible) return;
@@ -1271,14 +1272,14 @@
   /** はじいた所（2人の武器がぶつかった点）に、火花と広がる輪 */
   function clash(r, q) {
     if (!r.mesh.visible) return;
-    const p = r.mesh.position, o = q ? q.mesh.position : p, k = 0.45, x = p.x + (o.x - p.x) * k, y = p.y + 1.1, z = p.z + (o.z - p.z) * k, az = world.cam.az;
-    addFx('impacts/crit-hit', x, y, z + 0.1, 1 / 62); flash(x, y, z, 0xfff0d0, 3, 0.25);
+    const p = r.mesh.position, o = q ? q.mesh.position : p, k = 0.55, x = p.x + (o.x - p.x) * k, y = p.y + (q ? 0.95 : 1.1), z = p.z + (o.z - p.z) * k, az = world.cam.az;
+    addFx('impacts/hit-spark', x, y, z + 0.1, 1 / 58); flash(x, y, z, 0xfff0d0, 1.4, 0.18);
     const m = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.25, 24), new THREE.MeshBasicMaterial({ color: 0xfff4d8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     m.layers.set(W3.CRISP); m.position.set(x, y, z + 0.1); m.rotation.set(0, az, 0); world.scene.add(m); ghosts.push({ m, t: 0, life: 0.3, grow: 2.6 });
   }
   function dropGhost(g) { if (world) world.scene.remove(g.m); g.m.geometry.dispose(); g.m.material.dispose(); }
   function updateGhosts(dt) {
-    for (const g of ghosts.slice()) { const L = g.life || 0.8; g.t += dt; g.m.material.opacity = Math.max(0, (g.life ? 1 : 0.7) * (1 - g.t / L)); if (g.grow) { const s = 1 + g.grow * (g.t / L); g.m.scale.set(s, s, 1); } if (g.t >= L) { dropGhost(g); ghosts.splice(ghosts.indexOf(g), 1); } }
+    for (const g of ghosts.slice()) { const L = g.life || 0.8; g.t += dt; g.m.material.opacity = Math.max(0, (g.op || (g.life ? 1 : 0.7)) * (1 - g.t / L)); if (g.grow) { const s = 1 + g.grow * (g.t / L); g.m.scale.set(s, s, 1); } if (g.t >= L) { dropGhost(g); ghosts.splice(ghosts.indexOf(g), 1); } }
   }
   /** 第92版: 遠くから撃つ魔物の攻撃が外れたとき。弾はよける前の場所へ飛んでいく */
   function missShot(from, to) {
@@ -1307,6 +1308,131 @@
     const m = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.3, 0.1), new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
     m.layers.set(W3.CRISP); m.position.set((p.x + o.x) / 2, p.y + 0.75, (p.z + o.z) / 2); m.rotation.y = -Math.atan2(p.z - o.z, p.x - o.x); world.scene.add(m);
     ghosts.push({ m, t: 0, life: 0.32 });
+  }
+  // ---------- 第96版: 高速の攻防（見た目だけ。戦いの位置と勝ち負けは変えない） ----------
+  //   攻撃が当たる直前の約 0.4 秒に、数回の打ち合いを描く。最後の一撃がちょうど本当の当たりに重なり、数字は 1 つだけ出る
+  //   段 1: 今までどおり / 2: 横から 1 回 / 3: 回り込んで 2 回 / 4: 3 回・移動中は姿を消す。強い者がボスとぶつかるときは、いったん離れて再び激突する
+  const BOUT = {
+    2: { mv: 0.24, at: [[0, 1.0], [0.52, 0]] },
+    3: { mv: 0.15, at: [[0, 1.2], [0.33, -1.5], [0.68, 0]] },
+    4: { mv: 0.12, at: [[0, 1.5], [0.24, -2.1], [0.48, 2.8], [0.76, 0]] },
+    part: { mv: 0.14, at: [[0, 1.3], [0.24, -1.6], [0.46, 'away'], [0.8, 0]] },
+  };
+  const calmed = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  let bouts = 0, slowMs = 0.02, stirT = 0;                   // いま打ち合っている組・1 コマの長さ（ならした値）・火花の間
+  const strained = () => slowMs > 0.045;                    // 22 コマ/秒を切ったら、組と残像を減らす
+  const ghostMax = () => (strained() ? 5 : quality === 'low' ? 12 : 20);
+  const tempo = (u) => Math.min(root.BattleEngine.tempoOf(u), calmed || Field.rate >= 4 ? 2 : 4);
+  /** 通り道に、先細りの光の筋を 1 本（出発側は消え、着いた側が太い）。その人の前の筋は消す */
+  function speedLine(rec, x0, y0, x1, y1, w) {
+    const o = rec.line; if (o) { const k = ghosts.indexOf(o); if (k >= 0) { dropGhost(o); ghosts.splice(k, 1); } rec.line = null; }
+    const a = toWorld(x0, y0, ex.map), b = toWorld(x1, y1, ex.map), L = Math.hypot(b.x - a.x, b.z - a.z); if (L < 0.3 || ghosts.length >= ghostMax() || !rec.mesh.visible) return;
+    const c = new THREE.Color(rec.u.side === 'enemy' ? 0xff9a78 : 0xffe2a8), g = new THREE.BufferGeometry(), az = world.cam.az, y = heightAt(rec.u.x, rec.u.y) + 0.75, bx = -Math.sin(az) * 0.35, bz = -Math.cos(az) * 0.35;      // 人より少し奥に描く
+    g.setAttribute('position', new THREE.Float32BufferAttribute([a.x + bx, y, a.z + bz, b.x + bx, y - w / 2, b.z + bz, b.x + bx, y + w / 2, b.z + bz], 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute([0, 0, 0, c.r, c.g, c.b, c.r, c.g, c.b], 3));
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.layers.set(W3.CRISP); m.frustumCulled = false; world.scene.add(m); rec.line = { m, t: 0, life: 0.18 }; ghosts.push(rec.line);
+  }
+  /** 途中の斬り: 相手の胴に、細い弧と小さな火花（続けて光りすぎないよう間をあける） */
+  function boutSpark(rec, q) {
+    if (t - stirT < 0.07) return; stirT = t;
+    const p = q.mesh.position, az = world.cam.az, y = p.y + Math.min(1.1, q.h * 0.5), left = leftOf(rec, q), fx = Math.sin(az) * 0.12, fz = Math.cos(az) * 0.12;
+    if (ghosts.length < ghostMax()) {
+      const m = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.52, 18, 1, (left ? -0.9 : Math.PI - 1.1) , 2), new THREE.MeshBasicMaterial({ color: rec.u.side === 'enemy' ? 0xffb090 : 0xfff0cc, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.layers.set(W3.CRISP); m.position.set(p.x + fx, y, p.z + fz); m.rotation.set(0, az, 0); world.scene.add(m); ghosts.push({ m, t: 0, life: 0.12, grow: 0.3 });
+    }
+    addFx('impacts/hit-spark', p.x + fx, y, p.z + fz, 1 / 100);
+    if (root.Sound) root.Sound.play('clink', null, 150);
+  }
+  /** 打ち合いを始めるか。英雄は次の攻撃の直前、魔物は構えのあいだ */
+  function boutBegin(u, rec) {
+    if (rec.bout || !u.alive || u.dash || u.healer || (u.range > 2 && u.side !== 'hero') || u.rushing || u.stunT > 0 || !rec.mesh.visible) return;
+    let q = null, dur = 0;
+    if (u.side === 'hero') { if (u.action !== 'attack' || !(u.atkT > 0.12 && u.atkT <= 0.42) || u.charging) return; q = u.target; dur = u.atkT; }
+    else { if (!u.wind || u.wind.heavy || u.wind.t < 0.2) return; q = u.wind.target; dur = u.wind.t; }
+    const qr = q && units[q.id]; if (!qr || !q.alive || q.hidden || q.dash || Math.hypot(q.x - u.x, q.y - u.y) > u.range + 0.6) return;
+    const T = tempo(u), far = u.range > 2; if (T < (far ? 3 : 2) || (!far && qr.boutBy) || bouts >= (strained() ? 1 : quality === 'low' ? 3 : 4)) return;
+    if (far) {                                                 // 弓と魔法: 左右へ消えては現れ、元の場所から撃つ
+      const L = Math.hypot(q.x - u.x, q.y - u.y) || 1, nx = -(q.y - u.y) / L, ny = (q.x - u.x) / L, sg = (rec.boutS = -(rec.boutS || 1)), pts = [];
+      for (const [k, d] of T >= 4 ? [[0, 1], [0.34, -1]] : [[0, 0.9]]) { const x = nx * d * sg, y = ny * d * sg; if (ex.flatLine(u, u.x + x, u.y + y)) pts.push({ k, x, y, away: true }); }
+      if (!pts.length) return;
+      pts.push({ k: 0.68, x: 0, y: 0, home: true });
+      rec.bout = { q: qr, T, t: 0, dur, mv: 0.16, pts, i: -1, x: 0, y: 0, x0: 0, y0: 0, far }; bouts++; return;
+    }
+    if (qr.bout) return;                                       // 相手が動き回っている最中は、待つ
+    const S0 = BOUT[T >= 3 && (q.boss || u.boss || q.elite) && (rec.boutN = (rec.boutN || 0) + 1) % 2 === 0 ? 'part' : T];
+    const a0 = Math.atan2(u.y - q.y, u.x - q.x), r = Math.max(0.85, Math.min(1.25, Math.hypot(u.x - q.x, u.y - q.y))), sg = (rec.boutS = -(rec.boutS || 1)), pts = [];
+    for (const [k, d] of S0.at) {
+      if (d === 0) { pts.push({ k, x: 0, y: 0, home: true }); continue; }
+      const away = d === 'away', a = a0 + (away ? 0 : d * sg), rr = away ? r + 1.5 : r, x = q.x + Math.cos(a) * rr, y = q.y + Math.sin(a) * rr;
+      if (ex.flatLine(q, x, y)) pts.push({ k, x: x - u.x, y: y - u.y, away });
+    }
+    if (pts.length < 2) return;
+    rec.bout = { q: qr, T, t: 0, dur, mv: S0.mv, pts, i: -1, x: 0, y: 0, x0: 0, y0: 0 }; qr.boutBy = rec; bouts++;
+  }
+  function boutEnd(rec) { const b = rec.bout; if (!b) return; if (b.q.boutBy === rec) { b.q.boutBy = null; b.q.boutPose = null; } rec.bout = null; bouts = Math.max(0, bouts - 1); }
+  /** 打ち合いを進め、本当の場所からのずれ（マス）を返す */
+  function boutStep(u, rec, az, dt) {
+    const b = rec.bout; if (!b) return null;
+    b.t += dt * Field.rate;
+    const q = b.q.u, on = u.alive && q.alive && !u.dash && !(u.stunT > 0) && !(rec.hitT > 0.2 && u.side === 'enemy') && (u.side === 'hero' ? u.action === 'attack' : !!u.wind);
+    if (!on || b.t > b.dur + 0.12) { boutEnd(rec); return null; }
+    const k = Math.min(1, b.t / b.dur), p = b.pts[b.i + 1];
+    if (p && k >= p.k) {                                       // 次の場所へ踏み切る
+      b.i++; b.x0 = b.x; b.y0 = b.y; b.hitDone = b.lined = false;
+      if (b.T >= 3 && !strained()) addGhost(u, rec, az, u.side === 'enemy', 0.2);
+      if (b.i === 0 || (p.away && !b.far)) dustBehind(rec, { x: p.x - b.x, y: p.y - b.y }, 0, 1 / 170);
+    }
+    const c = b.pts[b.i]; if (!c) return b;
+    const m = Math.min(1, (k - c.k) / b.mv), e = 1 - (1 - m) * (1 - m);
+    b.x = b.x0 + (c.x - b.x0) * e; b.y = b.y0 + (c.y - b.y0) * e; b.go = m < 1; b.away = !!c.away;
+    if (!b.lined) { b.lined = true; speedLine(rec, u.x + b.x0, u.y + b.y0, u.x + c.x, u.y + c.y, b.T >= 4 ? 0.12 : 0.08); }
+    if (m >= 1 && !b.hitDone) {                                // 着いた瞬間: 斬る → 受ける
+      b.hitDone = true;
+      if (!c.home && !c.away) { boutSpark(rec, b.q); b.q.boutPose = 0.12; b.cut = 0.1; shove(b.q, rec, 0.16, 0.16); }
+    }
+    b.cut = (b.cut || 0) - dt * Field.rate;
+    return b;
+  }
+  /** 打ち合いのあいだの姿 */
+  function boutPose(u, rec, sv, az, dt) {
+    const anim = u.side === 'hero' && S.hasAnim && S.hasAnim(u.heroId), b = rec.bout;
+    if (b) {
+      const dx = b.q.u.x - (u.x + b.x), dy = b.q.u.y - (u.y + b.y), left = dx * Math.cos(az) - dy * Math.sin(az) < 0;
+      sv.flip = left;
+      if (b.go) sv.pose = anim ? 'charge_' + (Math.floor(t / 0.05) % 4) : hasPose(u, 'walk_0') ? 'walk_' + (Math.floor(t * 14) % 4) : 'walk' + (Math.floor(t * 14) % 4);
+      else if (b.cut > 0) sv.pose = anim ? 'atk_4' : hasPose(u, 'atk_2') ? 'atk_2' : 'atk1';
+      else if (b.i < b.pts.length - 1 || b.away) sv.pose = anim ? (b.far ? 'atk_2' : 'atk_5') : hasPose(u, 'atk_1') ? 'atk_1' : 'atk0';
+      rec.lean = (left ? -1 : 1) * (b.go ? 0.2 : 0.06); rec.hop = 0;
+    } else if (rec.blinkHold && anim && !(rec.hitT > 0.1) && !(rec.boutPose > 0)) sv.pose = 'charge_0';                 // 踏み込む前のひと呼吸は、低く構えて待つ
+    else if (rec.boutPose > 0) {                             // 打ちこまれた側は、相手のほうを向いて受ける
+      rec.boutPose -= dt * Field.rate;
+      const o = rec.boutBy; if (o && u.alive && !(u.stunT > 0) && !u.dash && !(rec.hitT > 0.1) && !(u.wind && u.wind.heavy)) {
+        sv.flip = leftOf(o, rec); if (anim) sv.pose = 'guard_2'; else if (!isArtEnemy(u)) sv.pose = 'atk0'; else if (hasPose(u, 'atk_1')) sv.pose = 'atk_1';
+      }
+    }
+  }
+  /** 強い者が敵へ迫るとき: 少しためて、2〜3 コマで一気に踏み込む */
+  function blinkMove(u, rec, az, dt) {
+    rec.blinkHold = false;
+    const T = u.alive && ((u.dash && u.dash.foot) || (u.moving && u.target && u.target.alive && (u.running || u.rushing || u.charging)) || (u.side === 'enemy' && u.moving && u.target)) ? tempo(u) : 1;
+    if (T < 3 || rec.vx == null || strained()) { if (rec.blink) { rec.blink = null; rec.glide = 0.2; } else if (rec.blinkW > 0) { rec.blinkW = 0; rec.glide = 0.2; } return null; }
+    const d = Math.hypot(u.x - rec.vx, u.y - rec.vy); if (d > 2.5) { rec.blink = null; return null; }
+    rec.blinkW = (rec.blinkW || 0) + dt * Field.rate;
+    if (!rec.blink) {
+      if (d < (T >= 4 ? 0.7 : 0.5) && !(rec.blinkW > 0.2 && d > 0.2)) { rec.blinkHold = true; return { x: rec.vx, y: rec.vy }; }
+      rec.blink = { x: rec.vx, y: rec.vy, t: 0 }; addGhost(u, rec, az, u.side === 'enemy', 0.35);
+      if (rec.mesh.visible) dustBehind(rec, { x: (u.x - rec.vx) / d, y: (u.y - rec.vy) / d }, 0.2, 1 / 150);
+    }
+    const b = rec.blink; b.t += dt * Field.rate; const k = Math.min(1, b.t / 0.08), x = b.x + (u.x - b.x) * k, y = b.y + (u.y - b.y) * k;
+    if (!b.lined) { b.lined = true; speedLine(rec, b.x, b.y, u.x, u.y, 0.09); }
+    if (k >= 1) { rec.blink = null; rec.blinkW = 0; }
+    return { x, y };
+  }
+  /** 決め手とはじいた瞬間だけ、その 2 人を一瞬止める */
+  function hitStop(a, b, sec) {
+    if (calmed || Field.rate >= 4) return;
+    for (const r of [a, b]) if (r && !(t - (r.stopAt || -9) < 0.6)) { r.stop = sec; r.stopAt = t; r.mesh.visible = true; }
   }
   function stance(u, rec, pose, flip, az, dt) {
     const fw = flip ? -1 : 1, anim = u.side === 'hero' && S.hasAnim && S.hasAnim(u.heroId), P3 = (n, i, old) => (anim ? n + '_' + i : old);
@@ -1578,14 +1704,18 @@
         if (tgt && !e.guard) tgt.hitT = 0.25;
         const from = units[e.from];
         impactOnHit(e, tgt, from);
-        if (from && e.from !== e.to && !landed) { from.atkT = 0.4; from.swing = 0; }
-        number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : e.guard ? 'guarded' : '');
+        if (tgt && from && from !== tgt && from.u.range <= 2 && (e.crit || !tgt.u.alive)) hitStop(from, tgt, tgt.u.alive ? 0.08 : 0.12);
+        const last = !!(from && tgt && from.bout && !from.bout.far && from.bout.q === tgt && !e.guard);
+        if (from && e.from !== e.to && !landed) { from.atkT = 0.4; from.swing = last ? 0.05 : 0; }
+        if (last) { for (const g of ghosts) if (g.life && g.life <= 0.26) g.t = Math.max(g.t, g.life * 0.7); hitStop(from, tgt, 0.06); shove(tgt, from, 0.4, 0.3); addFx('impacts/crit-hit', tgt.mesh.position.x, tgt.mesh.position.y + Math.min(1.1, tgt.h * 0.5), tgt.mesh.position.z + 0.12, 1 / 130); }
+        number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : e.guard ? 'guarded' : last ? 'last' : '');
         if (e.guard) return;                                                     // 第92版: 防いだときは火花でなく、盾の光（'guard' の出来事）
         if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
         if (e.kind === 'attack' || e.kind === 'counter') {
           const blade = from && from.u.side === 'hero' && BLADES[from.u.weapon];
-          if (e.crit) slashFx('slash_crit', e.to, 'impacts/crit-hit', 1 / 30, e.from);
-          else if (blade) slashFx('slash_normal', e.to, 'impacts/hit-spark', 1 / 30, e.from);
+          const f = e.crit ? slashFx('slash_crit', e.to, 'impacts/crit-hit', 1 / 30, e.from) : blade ? slashFx('slash_normal', e.to, 'impacts/hit-spark', 1 / 30, e.from) : null;
+          if (f && last) f.update(0.07);
+          if (f || e.crit || blade) { /* 描いた */ }
           else fxAtUnit('impacts/hit-spark', e.to, null, 1 / 30);
         }
         else if (noSpark) { /* 技の演出が描いた */ }
@@ -1672,7 +1802,7 @@
       // 第92版: 構え・防ぐ・はじく・空振り
       case 'windup': { if (units[e.to]) units[e.to].threat = units[e.id] && units[e.id].u; if (e.heavy && units[e.id] && units[e.id].mesh.visible) { addWarn(e); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 40); } break; }
       case 'guard': { const r = units[e.id]; if (!r) break; r.guardFx = 0.45; const q = units[e.from]; r.guardL = !!q && world.toScreen(q.mesh.position).x < world.toScreen(r.mesh.position).x; guardArc(r, q, e.heavy); shove(r, q, e.heavy ? 0.45 : 0.28, 0.34); break; }
-      case 'parry': { const r = units[e.id], q = units[e.from]; if (!r) break; r.parryFx = 0.42; if (q) { q.atkT = 0; q.knock = 0.4; shove(q, r, 0.7, 0.6); } clash(r, q); break; }
+      case 'parry': { const r = units[e.id], q = units[e.from]; if (!r) break; r.parryFx = 0.42; if (q) { q.atkT = 0; q.knock = 0.4; shove(q, r, 0.7, 0.6); } clash(r, q); hitStop(r, q, 0.12); break; }
       case 'whiff': { const r = units[e.id]; if (r) r.atkT = 0.4; break; }
       case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); break;
       case 'charge': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 34); break;
@@ -1876,16 +2006,20 @@
     if (SC.WIND) SC.WIND.value = t;                 // 第38版: 草・花・木の葉が風で揺れる
     for (const a of ambient) a.update(dt, t, az, world);
     updateFlashes(dt);
+    if (dt > 0) slowMs += (dt - slowMs) * 0.05;
     const all = ex.heroes.concat(ex.enemies);
     for (const u of all) {
       let rec = units[u.id];
       if (!rec) rec = makeUnit(u);
+      if (rec.stop > 0) { rec.stop -= dt; continue; }        // 第96版: 決め手の一瞬
       const map = ex.map;
       // 第92版: 戦闘は 0.1 秒ごとに進むので、よける間（と直後）は、なめらかに追いかけて描く
       if (u.dash) rec.glide = 0.5; else rec.glide = (rec.glide || 0) - dt;
       let vx = u.x, vy = u.y;
       if (rec.glide > 0 && rec.vx != null && Math.hypot(u.x - rec.vx, u.y - rec.vy) < 2.5) { const k = 1 - Math.exp(-16 * dt); vx = rec.vx + (u.x - rec.vx) * k; vy = rec.vy + (u.y - rec.vy) * k; }
+      const bl = blinkMove(u, rec, az, dt); if (bl) { vx = bl.x; vy = bl.y; }
       rec.vx = vx; rec.vy = vy;
+      boutBegin(u, rec); const bt = boutStep(u, rec, az, dt); const p0 = toWorld(vx, vy, map); if (bt) { vx += bt.x; vy += bt.y; }
       const p = toWorld(vx, vy, map);
       const y = heightAt(vx, vy);
       const visible = u.side === 'hero' || (!u.hidden && ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1);   // 第40版: 待ち伏せ中は見えない
@@ -1912,8 +2046,9 @@
       if (isArtEnemy(u)) pose = enemyFrames(u, rec, pose);
       // 第51版: なめらかな動きのある英雄は、待機・歩き・攻撃を 8 コマで（第53版: 武器の種類ごと・向きの絵も）
       if (u.side === 'hero' && u.alive && S.hasAnim && (S.hasAnim(u.heroId) || (S.hasDirAnim && S.hasDirAnim(u.heroId))) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
-      const sv = stance(u, rec, pose, flip, az, dt); pose = sv.pose; flip = sv.flip;     // 第92版
-      rec.pose = pose; rec.flipNow = flip;
+      const sv = stance(u, rec, pose, flip, az, dt); boutPose(u, rec, sv, az, dt); pose = sv.pose; flip = sv.flip;     // 第92版
+      if (rec.bout && rec.bout.T >= 4 && rec.bout.go && !strained()) rec.mesh.visible = false;          // 第96版: いちばん速い段は、移動中の姿が見えない
+      rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
       const uc = unitCanvas(u, pose); W3.setBillboardCanvas(rec.mesh, uc, u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (uc.fit) { rec.mesh.scale.x *= uc.fit; rec.mesh.scale.y *= uc.fit; }
       if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
@@ -1961,7 +2096,7 @@
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;
         const off = new THREE.Vector3(Math.cos(az), 0, -Math.sin(az)).multiplyScalar(-bw / 2);
-        rec.barBg.position.set(p.x + off.x, hy, p.z + off.z); rec.barBg.scale.set(bw, 0.1, 1);
+        rec.barBg.position.set(p0.x + off.x, hy, p0.z + off.z); rec.barBg.scale.set(bw, 0.1, 1);
         const r = Math.max(0, u.hp / u.maxHp);
         rec.bar.position.copy(rec.barBg.position); rec.bar.scale.set(bw * r, 0.07, 1);
         rec.bar.material.color.set(u.side === 'hero' ? (r < 0.25 ? 0xf0575a : r < 0.5 ? 0xf0b13c : 0x4cd486) : (u.shield > 0 ? 0xb08aff : u.elite || u.thief ? 0xffb020 : 0xe0603a));
@@ -1970,7 +2105,7 @@
       const lead = ex.leader();
       const ik = !u.alive ? '' : u.side !== 'hero' ? '' : u.action === 'slack' ? 'slack' : u.action === 'flee' ? 'flee' : u.fear > 0 ? 'fear' : u.bleed > 0 ? 'bleed' : u.order ? 'order' : (lead && lead.id === u.id && ex.heroes.length > 1) ? 'lead' : '';
       setIcon(rec, ik);
-      if (rec.icon) rec.icon.position.set(p.x, y + rec.h + 0.65, p.z);
+      if (rec.icon) rec.icon.position.set(p0.x, y + rec.h + 0.65, p0.z);
       // 選んで狙う敵を光らせる
       if (targeting && u.side === 'enemy' && u.alive) rec.mesh.material.color.setRGB(1, 0.9 + Math.sin(t * 8) * 0.1, 0.4);
     }
@@ -2057,7 +2192,7 @@
       n.t += dt;
       const rec = units[n.id];
       if (!rec || n.t > 1) { n.el.remove(); numbers.splice(numbers.indexOf(n), 1); continue; }
-      const p = rec.mesh.position.clone(); p.y += rec.h * (n.up || 0.85) + n.t * 0.6;
+      const p = rec.mesh.position.clone(); if (rec.still) { p.x = rec.still.x; p.z = rec.still.z; } p.y += rec.h * (n.up || 0.85) + n.t * 0.6;
       const s = world.toScreen(p);
       const r = container.getBoundingClientRect();
       n.el.style.transform = `translate(${s.x - r.left + n.dx}px, ${s.y - r.top}px) translate(-50%, -50%)`;
@@ -2069,7 +2204,7 @@
       b.t += dt;
       const rec = units[b.id];
       if (!rec || b.t > b.life) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); continue; }
-      const p = rec.mesh.position.clone(); p.y += rec.h + 0.55;
+      const p = rec.mesh.position.clone(); if (rec.still) { p.x = rec.still.x; p.z = rec.still.z; } p.y += rec.h + 0.55;
       const sp = world.toScreen(p);
       b.el.style.transform = `translate(${sp.x - crect.left}px, ${sp.y - crect.top}px) translate(-50%, -100%)`;
       b.el.style.opacity = String(Math.min(1, b.t * 4, (b.life - b.t) * 2));
@@ -2136,6 +2271,8 @@
   }
 
   const Field = {
+    recOf(id) { return units[id]; },      // テスト用
+    rate: 1,                 // 第96版: 戦いの進む速さ（打ち合いの長さを合わせる）
     placing: null,           // 第62版: 柵・罠を置く場所を選んでいるとき（置ける場所を濃く出す）
     mount(el, options) {
       opts = options || {};

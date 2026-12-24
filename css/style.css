@@ -444,6 +444,7 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .num-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .num { position: absolute; left: 0; top: 0; font-weight: 900; font-size: 15px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 4px #000; white-space: nowrap; font-family: var(--mono); }
 .num.crit { color: #ffd14a; font-size: 19px; }
+.num.last { font-size: 20px; }
 .num.heal { color: #6af0a4; }
 .num.bleed { color: #ff6a6a; font-size: 12px; }
 .num.betray { color: #ff3a5a; font-size: 20px; }

@@ -1901,7 +1901,7 @@
       const tr = p.owned.traits || [];
       const pos = this.freeNear(map.start.x + (i % 2), map.start.y + Math.floor(i / 2));
       return this.unit({
-        id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
+        id: 'h' + i, side: 'hero', heroId: p.def.id, lv: p.owned.lv || 1, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
         skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, fuseTry: p.owned.fuseTry || 0, art: st.art,
         evade: st.evade, react: st.react, cdMul: st.cdMul,
         // 第16版: 滅びの生命体への通りやすさ（覚醒と S ランクの武器で上がる）
@@ -4070,7 +4070,10 @@
     return this.result;
   };
 
-  const api = { Expedition, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
+  /** 第96版: 動きの速さの段（1 = 今までどおり 〜 4 = 姿がほとんど見えない）。素早さと Lv で決まる。見た目だけに使い、勝ち負けには関わらない */
+  const TEMPO = [135, 165, 195];
+  const tempoOf = (u) => { const v = (u.spd || 90) + (u.lv || 1) * 0.7 + (u.boss ? 25 : 0); return 1 + TEMPO.filter(n => v >= n).length; };
+  const api = { Expedition, tempoOf, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
