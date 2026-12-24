@@ -1299,6 +1299,15 @@
     if (rec.trailT > 0 || !rec.mesh.visible) return;
     rec.trailT = 0.1; addGhost(u, rec, az, red); fxAtUnit('spawn/poof', u.id, 0.05, 1 / (red ? 60 : 95));
   }
+  /** 第95版: 飛びこむ英雄の通り道に、細い光の筋を残す */
+  function streak(rec) {
+    const p = rec.mesh.position, o = rec.streakAt; rec.streakAt = { x: p.x, z: p.z, n: frameNo };
+    if (!o || frameNo - o.n > 3 || ghosts.length > 20 || !rec.mesh.visible) return;
+    const L = Math.hypot(p.x - o.x, p.z - o.z); if (L < 0.18) { rec.streakAt = Object.assign(o, { n: frameNo }); return; }
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(L * 1.3, 0.1), new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    m.layers.set(W3.CRISP); m.position.set((p.x + o.x) / 2, p.y + 0.75, (p.z + o.z) / 2); m.rotation.y = -Math.atan2(p.z - o.z, p.x - o.x); world.scene.add(m);
+    ghosts.push({ m, t: 0, life: 0.32 });
+  }
   function stance(u, rec, pose, flip, az, dt) {
     const fw = flip ? -1 : 1, anim = u.side === 'hero' && S.hasAnim && S.hasAnim(u.heroId), P3 = (n, i, old) => (anim ? n + '_' + i : old);
     let lean = 0, hop = 0, sx = 1, sy = 1, ox = 0, oz = 0;
@@ -1306,13 +1315,28 @@
     if (u.alive && u.side === 'hero') {
       // 第93版: 専用の絵（防ぐ・はじく・よける・突撃）。敵の構えを見て、当たる前から受ける形に入る
       const w = rec.threat && rec.threat.alive && rec.threat.wind, mine = w && !w.heavy && w.target === u ? w : null;
-      if (u.dash) {
+      if (u.dash && u.dash.foot) {
+        // 第95版: 足を使う一歩は、敵を見たまま小走りで回る。連携で飛びこむときは、低い姿勢で残像と光の筋を引く
+        const k = u.dash.kind, q = u.target && u.target.alive && units[u.target.id];
+        rec.dashOn = false;
+        if (k === 'flank' || k === 'follow' || k === 'switch') {
+          if (!rec.rushStep) { rec.rushStep = true; rec.trailT = 0; }
+          const dx = u.dash.x - u.x, dy = u.dash.y - u.y; if (Math.hypot(dx, dy) > 0.1) flip = dx * Math.cos(az) - dy * Math.sin(az) < 0;
+          pose = P3('charge', Math.floor(t / 0.06) % 4, 'walk' + (Math.floor(t * 14) % 4)); lean = (flip ? -1 : 1) * 0.16;
+          rec.trailT = (rec.trailT || 0) - dt; if (rec.trailT <= 0 && rec.mesh.visible) { rec.trailT = 0.055; addGhost(u, rec, az); }
+          streak(rec);
+        } else {
+          if (q) flip = leftOf(q, rec);
+          pose = P3('run', Math.floor(t / 0.06) % 8, 'walk' + (Math.floor(t * 12) % 4)); lean = (flip ? 1 : -1) * (k === 'away' ? 0.14 : 0.05); hop = k === 'away' ? 0.08 : 0;
+          if (k === 'away' && (rec.trailT = (rec.trailT || 0) - dt) <= 0 && rec.mesh.visible) { rec.trailT = 0.1; addGhost(u, rec, az); }
+        }
+      } else if (u.dash) {
         if (!rec.dashOn) { rec.dashOn = true; if (rec.mesh.visible) addGhost(u, rec, az); rec.dashT = 0; const dx = u.dash.x - u.x, dy = u.dash.y - u.y; rec.dashS = Math.sign(dx * Math.cos(az) - dy * Math.sin(az)) || 1; rec.dashHop = u.dash.t < 0.5; }
         rec.dashT += dt; rec.landT = 0.26;
         if (rec.dashHop) { pose = P3('dodge', rec.dashT < 0.04 ? 0 : 1, 'walk1'); hop = Math.sin(Math.min(1, rec.dashT / 0.24) * Math.PI) * 0.28; lean = rec.dashS * 0.12; }
         else { pose = P3('run', Math.floor(t / 0.05) % 8, 'walk' + (Math.floor(t * 12) % 4)); flip = rec.dashS < 0; lean = rec.dashS * 0.22; trail(u, rec, az, dt); }
       } else {
-        rec.dashOn = false;
+        rec.dashOn = false; rec.rushStep = false;
         if (rec.parryFx > 0) { pose = P3('parry', rec.parryFx > 0.14 ? 2 : 3, 'atk1'); if (!anim) lean = fw * 0.14; }
         else if (rec.guardFx > 0) { flip = !!rec.guardL; pose = P3('guard', rec.guardFx > 0.16 ? 2 : 3, 'atk0'); if (!anim) lean = (flip ? 1 : -1) * 0.26; }
         else if (u.bracing > 0 && u.action === 'guard') { pose = P3('guard', 1, 'atk0'); if (!anim) lean = -fw * 0.16; }
@@ -1652,6 +1676,8 @@
       case 'whiff': { const r = units[e.id]; if (r) r.atkT = 0.4; break; }
       case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); break;
       case 'charge': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 34); break;
+      case 'flank': case 'follow': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 110); break;
+      case 'switch': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 110); break;
       case 'rush': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 30); { const r = units[e.id], q = units[e.to]; if (r) r.rushT = 1.8; if (r && q) { const dx = q.u.x - r.u.x, dy = q.u.y - r.u.y, L = Math.hypot(dx, dy) || 1; r.rushDir = { x: dx / L, y: dy / L }; if (r.mesh.visible) addWarn({ id: e.id, rush: true, shape: { kind: 'line', x: r.u.x, y: r.u.y, dx: dx / L, dy: dy / L, len: L + 0.5, w: 0.5 } }); } } break;
       case 'knock': fxAtUnit('impacts/blunt-hit', e.id, null, 1 / 26); if (units[e.id]) units[e.id].hitT = 0.5; break;
       case 'rally': fxAtUnit('holy/blessing', e.id, null, 1 / 24); number(e.id, '鼓舞', 'heal'); break;
