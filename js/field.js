@@ -441,6 +441,7 @@
     } else {
       const mesh = W3.makeBillboard(S.lookCanvas('npc', NPC_LOOK, 'idle0'), 1, 2);
       mesh.position.copy(np);
+      root.Transfer.patch(mesh);
       npcObj = { obj: mesh, billboard: true };
     }
     npcObj.icon = W3.iconSprite('?', '#8ad8ff', 0.7);
@@ -509,11 +510,12 @@
       spotObjs.push({ sp, group: g2, rune, mesh, icon, fade: 1 });
     }
     // 出口
-    // 第86版: 星の門（field_gate.js）。高い段の上でも埋まらないよう、床の高さに置く
-    exitObj = root.FieldGate.make(W3);
-    exitObj.group.position.copy(toWorld(map.exit.x, map.exit.y, map));
-    exitObj.group.position.y = heightAt(map.exit.x, map.exit.y);
-    world.scene.add(exitObj.group);
+    // 第99版: 門はなく、その場から転送される。護衛と探索だけ、目的地の床に淡い光を置く
+    if (!ex.region && (ex.mission.kind === 'escort' || ex.mission.kind === 'explore')) {
+      exitObj = root.Transfer.marker();
+      exitObj.mesh.position.copy(toWorld(map.exit.x, map.exit.y, map)); exitObj.mesh.position.y = heightAt(map.exit.x, map.exit.y) + 0.05;
+      world.scene.add(exitObj.mesh);
+    }
     for (const o of ex.outposts || []) addOutpostObj(o);
     if (ex.fort) buildFort();
     // 魔物の巣（旗）
@@ -1117,6 +1119,7 @@
       mesh.add(halo); mesh.userData.halo = halo;
     }
     if (selfLit) { mesh.material.emissive.set(0xffffff); mesh.material.emissiveIntensity = selfLit; mesh.material.emissiveMap = mesh.material.map; }   // 第45版: 暗いステージでも姿が見えるよう、少し自分で光る
+    if (u.side === 'hero') root.Transfer.patch(mesh);          // 第99版
     const shadow = W3.blobShadow((u.side === 'hero' ? 1 : w) * 0.42);
     const barBg = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x120a10, depthTest: false }));
     const bar = new THREE.Sprite(new THREE.SpriteMaterial({ color: u.side === 'hero' ? 0x4cd486 : 0xe0603a, depthTest: false }));
@@ -2011,6 +2014,39 @@
     focus.band += (wantB - focus.band) * (1 - Math.exp((wantB > focus.band ? -12 : -1.0) * dt));
     world.setFocus(focus.r, focus.band);
   }
+  // ---------- 第99版: 転送（js/transfer.js）。ひとりずつ少しずらして、消える・現れる ----------
+  const TR_GAP = 0.13;
+  let trUntil = 0;
+  function transferStep(rec, tr, canvas, az, dt) {
+    if (tr.done) { if (tr.out) hideUnit(rec); else rec.bar.visible = rec.barBg.visible = false; return; }
+    if (!tr.fx) tr.fx = root.Transfer.make({ out: tr.out, scene: world.scene, mesh: rec.mesh, canvas, w: rec.w, h: rec.h, flip: rec.flipNow, crisp: W3.CRISP, low: quality === 'low', calm: calmed });
+    tr.t += Math.min(dt, 0.05);
+    const T = Math.max(0, tr.t), left = tr.fx.update(T, az, rec.mesh);
+    if (tr.t >= 0 && !tr.lit) { tr.lit = true; const p = rec.mesh.position; if (tr.first) flash(p.x, p.y + 1.2, p.z, 0x5aaaff, 0.9, 1.4, 6); }
+    rec.mesh.castShadow = left > 0.5;
+    if (rec.shadow) { const m = rec.shadow.material; if (tr.sh == null) tr.sh = m.opacity; m.opacity = tr.sh * left; }
+    if (rec.bar && (!tr.out || T > 0)) rec.bar.visible = rec.barBg.visible = false;
+    if (rec.icon) rec.icon.visible = !(rec.bar && !rec.bar.visible);
+    if (tr.t >= tr.fx.total) { tr.fx.dispose(); tr.done = true; if (tr.out) hideUnit(rec); else tr.landed = true; }
+    if (tr.landed && list0().every(q => !q.tr || q.tr.out || q.tr.landed)) for (const q of list0()) if (q.tr && !q.tr.out) q.tr = null;       // 体力の棒は、全員がそろってから
+  }
+  const list0 = () => ex.heroes.map(h => units[h.id]).filter(Boolean);
+  function hideUnit(rec) { rec.mesh.visible = false; for (const o of [rec.shadow, rec.bar, rec.barBg, rec.icon]) if (o) o.visible = false; }
+  function transfer(out) {
+    if (!ex || !world) return 0;
+    const list = ex.aliveHeroes().map(h => units[h.id]).filter(Boolean);
+    if (out && npcObj && npcObj.billboard && ex.npc.met && ex.npc.following && !ex.npc.hidden) list.push(npcObj);
+    list.forEach((rec, i) => {
+      if (rec.tr && rec.tr.fx) rec.tr.fx.dispose();
+      rec.tr = { out, t: -i * TR_GAP, first: !i };
+      rec.hitT = rec.atkT = rec.castT = 0; rec.gesture = rec.bout = rec.blink = rec.shove = null; rec.stop = 0;
+      if (!out) rec.mesh.userData.tr.uCut.value = 2;
+    });
+    const sec = list.length ? (out ? root.Transfer.TOTAL : root.Transfer.IN) + (list.length - 1) * TR_GAP : 0;
+    if (out) for (const b of bubbles) b.t = Math.max(b.t, b.life - 0.4);          // 消える人の吹き出しも閉じる
+    if (!out) trUntil = performance.now() + sec * 1000 + 2500;          // 描画が止まっていても、戦いは必ず始まる
+    return sec;
+  }
   function update(dt) {
     if (!ex) return;
     t += dt;
@@ -2076,6 +2112,7 @@
       }
       if (u.fadeT > 0) rec.mesh.visible = false;                         // 消えている
       if (rec.bout && rec.bout.T >= 4 && rec.bout.go && !strained()) rec.mesh.visible = false;          // 第96版: いちばん速い段は、移動中の姿が見えない
+      if (rec.tr) { if (!rec.tr.fx) { rec.tr.pose = pose; rec.tr.flip = flip; } pose = rec.tr.pose; flip = rec.tr.flip; rec.mesh.scale.set(1, 1, 1); rec.lean = rec.hop = rec.ox = rec.oz = 0; }     // 第99版: 転送のあいだは姿を止める
       rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
       const uc = unitCanvas(u, pose); W3.setBillboardCanvas(rec.mesh, uc, u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (uc.fit) { rec.mesh.scale.x *= uc.fit; rec.mesh.scale.y *= uc.fit; }
@@ -2135,6 +2172,7 @@
       const ik = !u.alive ? '' : u.side !== 'hero' ? '' : u.action === 'slack' ? 'slack' : u.action === 'flee' ? 'flee' : u.fear > 0 ? 'fear' : u.bleed > 0 ? 'bleed' : u.order ? 'order' : (lead && lead.id === u.id && ex.heroes.length > 1) ? 'lead' : '';
       setIcon(rec, ik);
       if (rec.icon) rec.icon.position.set(p0.x, y + rec.h + 0.65, p0.z);
+      if (rec.tr) transferStep(rec, rec.tr, uc, az, dt);
       // 選んで狙う敵を光らせる
       if (targeting && u.side === 'enemy' && u.alive) rec.mesh.material.color.setRGB(1, 0.9 + Math.sin(t * 8) * 0.1, 0.4);
     }
@@ -2142,12 +2180,13 @@
     if (npcObj) {
       const n = ex.npc;
       const p = toWorld(n.x, n.y, ex.map);
-      npcObj.obj.position.set(p.x, 0, p.z);
+      npcObj.obj.position.set(p.x, heightAt(n.x, n.y), p.z);
       if (npcObj.billboard) { npcObj.obj.rotation.y = az; W3.setBillboardCanvas(npcObj.obj, S.lookCanvas('npc', NPC_LOOK, n.following && ex.aliveHeroes()[0] && Math.hypot(n.x - ex.aliveHeroes()[0].x, n.y - ex.aliveHeroes()[0].y) > 1.5 ? 'walk' + (Math.floor(t * 8) % 4) : 'idle0'), false); }
       const seen = ex.explored[Math.round(n.y) * ex.map.w + Math.round(n.x)] === 1;
       npcObj.obj.visible = seen && !n.hidden;
       npcObj.icon.visible = seen && !n.met && !n.hidden;
       npcObj.icon.position.set(p.x, 2.5 + Math.sin(t * 3) * 0.08, p.z);
+      if (npcObj.tr) { npcObj.mesh = npcObj.obj; npcObj.w = 1; npcObj.h = 2; npcObj.flipNow = false; transferStep(npcObj, npcObj.tr, npcObj.obj.material.map.image, az, dt); }
     }
     for (const r of relicObjs) {
       r.mesh.visible = !r.r.taken && ex.explored[Math.round(r.r.y) * ex.map.w + Math.round(r.r.x)] === 1;
@@ -2183,22 +2222,7 @@
     }
     if (exitObj) {
       const m = ex.mission;
-      const seen = ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1;
-      exitObj.group.visible = !ex.region && seen && m.exitOpen;   // 第88版: 任務を果たすまで門は出ない
-      if (!exitObj.placed) {                      // 第87版: カメラではなく、英雄たちが来る道のほうへまっすぐ向ける。少し奥へ下げる（ボスや英雄が門に埋まらない）
-        exitObj.placed = true;
-        const g = exitObj.group, ga = root.FieldGate.facing(ex.map); g.rotation.y = ga; g.position.x -= Math.sin(ga) * 0.7; g.position.z -= Math.cos(ga) * 0.7;
-      }
-      let behind = false;                         // 門の向こうにいる英雄・見えている敵
-      if (exitObj.group.visible) {
-        const g = exitObj.group.position, sx = Math.sin(az), cz = Math.cos(az);
-        for (const list of [ex.heroes, ex.enemies]) for (const u of list) {
-          if (!u.alive || !units[u.id] || !units[u.id].mesh.visible) continue;
-          const dx = u.x - ex.map.w / 2 - g.x, dz = u.y - ex.map.h / 2 - g.z, back = -(dx * sx + dz * cz);
-          if (back > 0 && back < 4 && Math.abs(dx * cz - dz * sx) < 2) { behind = true; break; }
-        }
-      }
-      exitObj.update(dt, t, m.exitOpen, behind, ex.gateLeft());
+      exitObj.update(t, m.revealed && !m.exitOpen && ex.explored[ex.map.exit.y * ex.map.w + ex.map.exit.x] === 1);
     }
     if (fortObj) updateFort(dt, az);
     for (const p of outpostObjs) p.update(dt, t, az, ex.explored[p.o.y * ex.map.w + p.o.x] === 1, !!(ex.raid && ex.raid.o === p.o) || !!(ex.defense && ex.defense.started && !ex.defense.done && ex.defense.o === p.o));
@@ -2345,7 +2369,7 @@
       world.setDist(homeDist()); world.cam.home.dist = homeDist();
       world.cam.bounds = Math.max(30, Math.max(ex.map.w, ex.map.h) * 0.72);
       onEvent.saidEnemy = false;
-      setTimeout(() => { if (ex && ex.leader()) say(ex.leader().id, 'start', true); }, 1200);
+      setTimeout(() => { if (ex && ex.leader()) say(ex.leader().id, 'start', true); }, 2300);
       world.resize();
     },
     /** 戦いの出来事を演出に変える */
@@ -2368,6 +2392,10 @@
       if (!uid) { world.cam.follow = () => center(); world.cam.distGoal = world.cam.home.dist; return; }
       world.cam.follow = () => { const u = ex.unitById(uid); return u ? toWorld(u.x, u.y, ex.map) : center(); };
     },
+    /** 第99版: 転送で来る・去る。返り値はかかる秒数 */
+    transferIn() { return transfer(false); },
+    transferOut() { if (!followAll) Field.follow(null); if (world) world.hold = false; return transfer(true); },
+    transferring() { return performance.now() < trUntil && Object.values(units).some(r => r.tr && !r.tr.out); },
     /** 第93版: 塔の中の時間を止める・動かす（カメラは動く） */
     hold(on) { if (world) world.hold = !!on; },
     /** 第93版: その敵に短く寄って、元の画角へ戻る。途中で指で動かしたら、そのまま任せる */
@@ -2436,7 +2464,7 @@
       if (ex.defense && !ex.defense.o.lost && seen(ex.defense.o.x, ex.defense.o.y)) dot(ex.defense.o.x, ex.defense.o.y, '#3ab8a8', 6);
       for (const sp of ex.spots || []) if (!sp.done && seen(sp.x, sp.y)) dot(sp.x, sp.y, sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 5);
       if (!ex.region) for (const r of ex.relics) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffe27a', 4);
-      if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.exitOpen || ex.mission.kind === 'escort' && ex.mission.revealed)) dot(map.exit.x, map.exit.y, ex.mission.exitOpen ? '#e0c8ff' : '#7a5ac8', 5);
+      if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.kind === 'escort' || ex.mission.kind === 'explore') && ex.mission.revealed && !ex.mission.exitOpen) dot(map.exit.x, map.exit.y, '#ffd36a', 5);
       for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, u.elite || u.thief ? '#ffb020' : '#ff7a5a', u.elite || u.thief ? 5 : 3);
       for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
     },

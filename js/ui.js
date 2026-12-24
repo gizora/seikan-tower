@@ -1469,7 +1469,7 @@
       $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.menace = []; this.menaceAt = 0;
       $('#x-proposal').hidden = true;
       Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
-      Field.load(this.ex);
+      Field.load(this.ex); Field.transferIn();
       syncFieldViewBtn();
       this.renderList();
       this.updateTop();
@@ -1503,7 +1503,7 @@
       this.last = now;
       if (this.ex && !this.paused && !this.ending) {
         Field.rate = S().speed * (this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
-        this.acc += dt * S().speed * (this.focusUntil > now ? 0 : this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
+        this.acc += dt * S().speed * (this.focusUntil > now || Field.transferring() ? 0 : this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
         let n = 0;
         while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running' && !(this.focusUntil > performance.now())) { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
         this.updateDodge(now);
@@ -1611,8 +1611,11 @@
     onEnd(e) {
       if (this.ending) return;
       this.ending = true; this.endAt = Date.now(); $('#x-dodge').hidden = true;
-      try { this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : e.reason === 'lost' ? '防衛失敗' : '全滅', !e.win); this.updateList(); } catch (err) { console.warn('end', err); }
       const x = this.ex;
+      // 第99版: 生きている英雄は、粒になって転送される。文字は消えてから
+      let wait = 0; try { if (x.aliveHeroes().length) wait = Field.transferOut() * 1000; } catch (err) { console.warn('transfer', err); }
+      setTimeout(() => { if (this.ex === x) this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : e.reason === 'lost' ? '防衛失敗' : '全滅', !e.win); }, Math.max(0, wait - 350));
+      try { this.closeCmd(); $('#x-proposal').hidden = true; this.updateList(); } catch (err) { console.warn('end', err); }
       setTimeout(() => {
         if (this.ex !== x) return;
         try { this.showResult(e); }
@@ -1622,14 +1625,14 @@
             <p class="muted center">結果の表示に失敗しました（報酬は受け取り済みのことがあります）</p>
             <div class="modal-actions"><button type="button" class="btn btn-gold" data-action="result-home">待機室へ</button></div>`, { locked: true, onClose: () => { if (this.ex === x) this.stop(); } });
         }
-      }, 1100);
+      }, wait + 800);
     },
     /** 第49版: 終わったのに結果の画面が出ていないとき、待機室へ戻す（撤退ボタンからの安全装置） */
     rescueExit() {
       const x = this.ex;
       if (!x) return false;
       if (!this.ending && x.state !== 'running' && x.result) { this.onEnd(Object.assign({ type: 'end' }, x.result)); return true; }
-      if (this.ending && $('#modal').hidden && Date.now() - (this.endAt || 0) > 2500) { this.stop(); return true; }
+      if (this.ending && $('#modal').hidden && Date.now() - (this.endAt || 0) > 5000) { this.stop(); return true; }
       return false;
     },
     /** 第52版: 塔の中のログはシステムウインドウ。任務と英雄の異常（倒れた・裏切り・恐怖・出血・凍え・空腹・気配）だけを出す */
@@ -1668,7 +1671,7 @@
       if (m.revealed && m.kind === 'relic') text += `（${m.progress}/3）`;
       if (m.revealed && m.kind === 'survive' && m.surviveStarted && !m.done) text += `（あと${Math.ceil(m.surviveLeft)}秒）`;
       if (x.caches.length && !m.exitOpen) text += `・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
-      if (m.exitOpen) text = `出口へ向かっている（門は あと${Math.max(0, Math.ceil(x.gateLeft()))}秒で消える）`;
+      if (m.exitOpen) text = '任務達成';
       if (x.region) text = `${x.areaName || ''}・魔物の巣 ${x.camps.filter(c => c.cleared).length}/${x.camps.length}・物資の箱 ${x.caches.filter(c => c.taken).length}/${x.caches.length}`;
       if (x.region && x.raid) { const o = x.raid.o; text = x.raid.started ? '防衛中「' + o.name + '」かがり火 ' + Math.ceil(o.hp) + '/' + o.maxHp : '「' + o.name + '」に襲撃まで ' + Math.max(0, Math.ceil(x.raid.at - x.time)) + '秒'; }
       $('#x-mission').textContent = text;

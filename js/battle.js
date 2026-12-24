@@ -3012,7 +3012,7 @@
     m.progress = m.kind === 'hunt' ? this.camps.filter(c => c.cleared).length : m.kind === 'relic' ? this.relics.filter(r => r.taken).length : (m.kind === 'rescue' || m.kind === 'purify') ? this.spots.filter(sp => sp.done).length : m.progress;
     if (done) {
       m.done = true; m.exitOpen = true; m.exitFound = true; m.exitAt = this.time;
-      this.note(m.revealed ? '任務を果たした。出口が開いた' : '出口が開いた（気づかないうちに任務を果たしていた）', 'mission');
+      this.note(m.revealed ? '任務を果たした。転送が始まる' : '転送が始まる（気づかないうちに任務を果たしていた）', 'mission');
       this.emit({ type: 'exit' });
     }
   };
@@ -3348,10 +3348,7 @@
     // 終わりの判定
     const alive = this.aliveHeroes();
     if (!alive.length) this.finish(false, 'wipe');
-    else if (this.mission.exitOpen && alive.some(h => this.dist(h, this.map.exit) < 1.6)) {
-      if (!this.exitTouch) this.exitTouch = this.time;
-      if (alive.every(h => this.dist(h, this.map.exit) < 4) || this.time - this.exitTouch > 6) this.finish(true);
-    } else if (this.mission.exitOpen && this.gateLeft() <= 0) { this.note('星の門が消えた。英雄たちは別の道を見つけ、外へ出た', 'mission'); this.finish(true); }   // 第49版: 出口にたどり着けないときの安全装置
+    else if (this.mission.exitOpen && this.transferReady()) this.finish(true);       // 第99版: 任務を果たしたら、その場から転送される
     else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
     else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'mission'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
     else this.autoRetreat();
@@ -3359,8 +3356,10 @@
     return ev;
   };
 
-  /** 第86版: 出口の門（星の門）が消えるまでの秒数。開いてから 60 秒で消える */
-  P.gateLeft = function () { const m = this.mission; return m.exitOpen ? 60 - (this.time - (m.exitAt == null ? this.time : m.exitAt)) : 60; };
+  /** 第99版: 任務のあと、転送してよいか。近くの敵を倒してから。敵が残っていても TRANSFER_WAIT 秒で転送する */
+  const TRANSFER_WAIT = 10;
+  P.foesNear = function () { const hs = this.aliveHeroes(); return this.aliveEnemies().some(e => !e.hidden && (e.target || hs.some(h => h.target === e)) && hs.some(h => this.dist(e, h) < 7)); };
+  P.transferReady = function () { const T = this.time - this.mission.exitAt; return T >= TRANSFER_WAIT || (T >= 0.8 && !this.foesNear()); };
   /** 第34版: 先頭の英雄が新しいエリアに入ったら知らせる */
   P.updateArea = function () {
     if (Math.floor(this.time) === this.areaT) return;
@@ -3839,8 +3838,8 @@
     const seenClue = (c) => { if (c.found) return false; if (!c.seen && known(c) && this.dist(c, u) < SIGHT + 1 && lineOfSight(this.map, u.x, u.y, c.x, c.y)) c.seen = true; return c.seen; };
     const nearest = (list) => list.sort((a, b) => this.dist(a, u) - this.dist(b, u))[0] || null;
     let goal = null;
-    if (m.exitOpen) goal = this.map.exit;
-    else if (!m.revealed) goal = nearest(this.clues.filter(seenClue));
+    if (m.exitOpen) { u.action = 'wait'; return; }                 // 第99版: その場で転送を待つ
+    if (!m.revealed) goal = nearest(this.clues.filter(seenClue));
     else if (m.kind === 'hunt' || m.kind === 'boss') goal = nearest(this.camps.filter(cc => !cc.cleared && (m.kind === 'hunt' || cc.boss) && known(cc)));
     else if (m.kind === 'relic') goal = nearest(this.relics.filter(rr => !rr.taken && known(rr)));
     else if (m.kind === 'escort') goal = this.npc.met ? this.map.exit : (known(this.npc) ? this.npc : null);
