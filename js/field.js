@@ -1269,6 +1269,12 @@
     ghosts.push({ m, t: 0, life: 0.34, grow: heavy ? 0.7 : 0.4 });
     addFx('impacts/hit-spark', m.position.x + Math.cos(c) * 0.66 * Math.cos(az), m.position.y + Math.sin(c) * 0.66, m.position.z - Math.cos(c) * 0.66 * Math.sin(az), 1 / 70);
   }
+  /** 第97版: 消える・現れるときの、足もとの影の輪（現れるときは広がり、消えるときは縮む） */
+  function shadeRing(r, out) {
+    if (!r.mesh.visible || ghosts.length > 20) return;
+    const m = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 24), new THREE.MeshBasicMaterial({ color: 0x5a3ad0, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    m.rotation.x = -Math.PI / 2; m.position.copy(r.mesh.position); m.position.y += 0.06; world.scene.add(m); ghosts.push({ m, t: 0, life: 0.4, op: 0.8, grow: out ? 0.8 : -0.8 });
+  }
   /** はじいた所（2人の武器がぶつかった点）に、火花と広がる輪 */
   function clash(r, q) {
     if (!r.mesh.visible) return;
@@ -1349,8 +1355,8 @@
     if (rec.bout || !u.alive || u.dash || u.healer || (u.range > 2 && u.side !== 'hero') || u.rushing || u.stunT > 0 || !rec.mesh.visible) return;
     let q = null, dur = 0;
     if (u.side === 'hero') { if (u.action !== 'attack' || !(u.atkT > 0.12 && u.atkT <= 0.42) || u.charging) return; q = u.target; dur = u.atkT; }
-    else { if (!u.wind || u.wind.heavy || u.wind.t < 0.2) return; q = u.wind.target; dur = u.wind.t; }
-    const qr = q && units[q.id]; if (!qr || !q.alive || q.hidden || q.dash || Math.hypot(q.x - u.x, q.y - u.y) > u.range + 0.6) return;
+    else { if (!u.wind || u.wind.heavy || u.wind.slow || u.wind.t < 0.2) return; q = u.wind.target; dur = u.wind.t; }
+    const qr = q && units[q.id]; if (!qr || !q.alive || q.hidden || q.fadeT > 0 || q.dash || Math.hypot(q.x - u.x, q.y - u.y) > u.range + 0.6) return;
     const T = tempo(u), far = u.range > 2; if (T < (far ? 3 : 2) || (!far && qr.boutBy) || bouts >= (strained() ? 1 : quality === 'low' ? 3 : 4)) return;
     if (far) {                                                 // 弓と魔法: 左右へ消えては現れ、元の場所から撃つ
       const L = Math.hypot(q.x - u.x, q.y - u.y) || 1, nx = -(q.y - u.y) / L, ny = (q.x - u.x) / L, sg = (rec.boutS = -(rec.boutS || 1)), pts = [];
@@ -1483,12 +1489,20 @@
         else if (s.r < 3) { hop = 0.3 * Math.min(1, k * 2); sy = 1 + 0.1 * k; ox = shake; }
         else if (k < 0.6) { const c = Math.min(1, k / 0.35); sy = 1 - 0.2 * c; sx = 1 + 0.12 * c; ox = shake * c; }
         else { const c = (k - 0.6) / 0.4; hop = Math.sin(Math.min(1, c / 0.94) * Math.PI) * (u.boss ? 2 : 1.5); sy = 1.06; sx = 0.97; }
-      } else if (w) { lean = -fw * 0.13 * Math.min(1, (1 - w.t / w.dur) * 2.2); }
+      } else if (w && w.slow) {                                    // 第97版: 重い一撃。ゆっくり伸び上がって溜め、最後に一気に落とす
+        const k = 1 - Math.max(0, w.t) / w.dur, c = Math.min(1, k / 0.7);
+        if (k < 0.86) { lean = -fw * 0.3 * c; sy = 1 + 0.13 * c; sx = 1 - 0.05 * c; hop = 0.14 * c; ox = Math.sin(t * 40) * 0.02 * c; } else { lean = fw * 0.3; sy = 0.9; sx = 1.08; }
+      } else if (u.dash && u.dash.kind === 'dive') { rec.diveT = (rec.diveT || 0) + dt; hop = Math.max(0, 0.95 - rec.diveT * 3.4); lean = fw * 0.42; }   // 急降下
+      else if (u.dash && u.dash.kind === 'away') { rec.awayT = (rec.awayT || 0) + dt; hop = Math.sin(Math.min(1, rec.awayT / 0.32) * Math.PI) * 0.4 + (u.airT > 0.36 ? Math.min(0.7, rec.awayT * 2.4) : 0); lean = -fw * 0.2; }
+      else if (u.airT > 0 && !u.wind && !(u.stunT > 0) && D.ENEMIES[u.key].way === 'swoop') hop = 0.7 + Math.sin(t * 5) * 0.08;                               // 宙で、すきをうかがう
+      else if (u.wardT > 0 && !w) { lean = -fw * 0.1; sy = 0.93; sx = 1.05; }                    // 盾を構えて腰を落とす
+      else if (w) { lean = -fw * 0.13 * Math.min(1, (1 - w.t / w.dur) * 2.2); }
       else if (u.rushW > 0) { const d = rec.rushDir || { x: fw, y: 0 }, b = 0.5 * Math.min(1, (0.55 - u.rushW) * 4); lean = -fw * 0.24; sy = 0.84; sx = 1.08; ox = -d.x * b + Math.sin(t * 40) * 0.05; oz = -d.y * b; if (Math.floor(t / 0.13) !== rec.pawT) { rec.pawT = Math.floor(t / 0.13); dustBehind(rec, d, 0.9); } }
       else if (u.rushing && u.moving) { lean = fw * 0.34; trail(u, rec, az, dt, true); if (rec.rushDir && Math.floor(t / 0.09) !== rec.pawT) { rec.pawT = Math.floor(t / 0.09); dustBehind(rec, rec.rushDir, 0.5); } }
       else if (rec.knock > 0) { rec.knock -= dt; const c = Math.min(1, rec.knock / 0.25); lean = -fw * (0.25 + 0.4 * c); hop = 0.16 * Math.sin((1 - rec.knock / 0.4) * Math.PI); }     // はじかれて、のけぞる
       else if (u.stunT > 0) lean = -fw * (0.2 + Math.sin(t * 9) * 0.06);
       else if (u.recT > 0.25) lean = fw * 0.16;
+      if (!u.dash) rec.diveT = rec.awayT = 0;
       rec.slam = (rec.slam || 0) - dt; if (rec.slam > 0) { sy = 0.8; sx = 1.14; }                 // 叩きつけたあと、つぶれる
     }
     rec.lean = (rec.lean || 0) + (lean - (rec.lean || 0)) * (1 - Math.exp(-18 * dt));
@@ -1803,13 +1817,21 @@
       case 'windup': { if (units[e.to]) units[e.to].threat = units[e.id] && units[e.id].u; if (e.heavy && units[e.id] && units[e.id].mesh.visible) { addWarn(e); fxAtUnit('spawn/poof', e.id, 0.05, 1 / 40); } break; }
       case 'guard': { const r = units[e.id]; if (!r) break; r.guardFx = 0.45; const q = units[e.from]; r.guardL = !!q && world.toScreen(q.mesh.position).x < world.toScreen(r.mesh.position).x; guardArc(r, q, e.heavy); shove(r, q, e.heavy ? 0.45 : 0.28, 0.34); break; }
       case 'parry': { const r = units[e.id], q = units[e.from]; if (!r) break; r.parryFx = 0.42; if (q) { q.atkT = 0; q.knock = 0.4; shove(q, r, 0.7, 0.6); } clash(r, q); hitStop(r, q, 0.12); break; }
+      case 'vanish': case 'appear': {                                  // 第97版: 影になって消える・背後に現れる
+        const r = units[e.id]; if (!r) break; if (e.type === 'appear') { r.vx = r.u.x; r.vy = r.u.y; r.blink = null; const p = toWorld(r.u.x, r.u.y, ex.map); r.mesh.position.x = p.x; r.mesh.position.z = p.z; }
+        r.mesh.visible = ex.explored[Math.round(r.u.y) * ex.map.w + Math.round(r.u.x)] === 1; addGhost(r.u, r, world.cam.az, false, e.type === 'vanish' ? 0.45 : 0.25); shadeRing(r, e.type === 'appear'); break;
+      }
+      case 'dive': { const r = units[e.id]; if (r) r.diveT = 0; break; }
+      case 'slam': { const r = units[e.id], q = units[e.to]; if (!r || !q) break; r.slam = 0.24; const p = q.mesh.position; for (const d of [-0.5, 0.5]) dustBehind(q, { x: d, y: -d }, 1, 1 / 70); world.kick(0.016, 0.03); flash(p.x, p.y + 0.4, p.z, 0xffd9a0, 1.2, 0.2); break; }
+      case 'ward': { const r = units[e.id], q = r && r.u.target && units[r.u.target.id]; if (q) { r.guardL = leftOf(q, r); guardArc(r, q); } break; }
+      case 'warded': { const r = units[e.id], q = units[e.from]; if (r && q && !(t - (r.wardAt || -9) < 0.15)) { r.wardAt = t; r.guardL = leftOf(q, r); guardArc(r, q, true); } break; }
       case 'whiff': { const r = units[e.id]; if (r) r.atkT = 0.4; break; }
       case 'cover': fxAtUnit('impacts/shield-block', e.id, null, 1 / 28); break;
       case 'charge': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 34); break;
       case 'flank': case 'follow': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 110); break;
       case 'switch': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 110); break;
       case 'rush': fxAtUnit('spawn/poof', e.id, 0.05, 1 / 30); { const r = units[e.id], q = units[e.to]; if (r) r.rushT = 1.8; if (r && q) { const dx = q.u.x - r.u.x, dy = q.u.y - r.u.y, L = Math.hypot(dx, dy) || 1; r.rushDir = { x: dx / L, y: dy / L }; if (r.mesh.visible) addWarn({ id: e.id, rush: true, shape: { kind: 'line', x: r.u.x, y: r.u.y, dx: dx / L, dy: dy / L, len: L + 0.5, w: 0.5 } }); } } break;
-      case 'knock': fxAtUnit('impacts/blunt-hit', e.id, null, 1 / 26); if (units[e.id]) units[e.id].hitT = 0.5; break;
+      case 'knock': fxAtUnit('impacts/blunt-hit', e.id, null, 1 / 48); if (units[e.id]) units[e.id].hitT = 0.5; break;
       case 'rally': fxAtUnit('holy/blessing', e.id, null, 1 / 24); number(e.id, '鼓舞', 'heal'); break;
       case 'howl': fxAtUnit('status/rage', e.id, null, 1 / 30); enemyGesture(e.id, 'howl', 1.3); break;
       case 'enemyFlee': number(e.id, '逃走', 'miss'); break;
@@ -2047,6 +2069,12 @@
       // 第51版: なめらかな動きのある英雄は、待機・歩き・攻撃を 8 コマで（第53版: 武器の種類ごと・向きの絵も）
       if (u.side === 'hero' && u.alive && S.hasAnim && (S.hasAnim(u.heroId) || (S.hasDirAnim && S.hasDirAnim(u.heroId))) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
       const sv = stance(u, rec, pose, flip, az, dt); boutPose(u, rec, sv, az, dt); pose = sv.pose; flip = sv.flip;     // 第92版
+      if (u.side === 'enemy' && u.alive && !(rec.hitT > 0.1)) {        // 第97版: 位置を変えているあいだの足・盾の構え
+        if (u.dash) pose = hasPose(u, 'leap_1') && u.dash.kind ? 'leap_1' : hasPose(u, 'walk_0') ? 'walk_' + (Math.floor(t * 13) % 4) : 'walk' + (Math.floor(t * 13) % 4);
+        else if (u.wardT > 0 && !u.wind && !(u.stunT > 0) && !(rec.atkT > 0)) pose = hasPose(u, 'atk_0') ? 'atk_0' : 'atk0';
+        rec.pose = pose;
+      }
+      if (u.fadeT > 0) rec.mesh.visible = false;                         // 消えている
       if (rec.bout && rec.bout.T >= 4 && rec.bout.go && !strained()) rec.mesh.visible = false;          // 第96版: いちばん速い段は、移動中の姿が見えない
       rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
       const uc = unitCanvas(u, pose); W3.setBillboardCanvas(rec.mesh, uc, u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
@@ -2091,7 +2119,8 @@
       if (rec.mesh.userData.halo && u.side === 'enemy') { const hu = rec.mesh.userData.halo.material.uniforms, on = u.alive && ((u.wind && u.wind.heavy) || u.rushW > 0); if (!rec.halo0) rec.halo0 = { c: hu.color.value.clone(), o: hu.opacity.value }; if (on) { hu.color.value.setRGB(1, 0.32, 0.16); hu.opacity.value = 1; } else if (rec.haloOn) { hu.color.value.copy(rec.halo0.c); hu.opacity.value = rec.halo0.o; } rec.haloOn = on; }
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
-      const show = !!(u.alive && visible && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
+      if (u.fadeT > 0) rec.shadow.visible = false;
+      const show = !!(u.alive && visible && !(u.fadeT > 0) && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;

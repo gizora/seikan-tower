@@ -1869,7 +1869,7 @@
     this.awakenings = [];                 // 第39版: この戦いで覚醒したスキル [{ heroId, kind: 'art'|'tech', art|id }]
     this.trial = !!opts.trial;            // 昇級の試練（倒れても死なない）
     this.lastHeroDeath = -99;
-    this.summary = { deaths: 0, healed: 0, dodged: 0, guarded: 0, parried: 0, skills: 0, steps: 0, backs: 0, flanks: 0, follows: 0, switches: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
+    this.summary = { deaths: 0, healed: 0, dodged: 0, guarded: 0, parried: 0, skills: 0, foeSteps: 0, blinks: 0, dives: 0, warded: 0, steps: 0, backs: 0, flanks: 0, follows: 0, switches: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
     // 第34版: 区域の大地図（opts.region = { key, zone, seed, explored, cleared, taken }）
     this.region = opts.region || null;
@@ -2376,6 +2376,7 @@
     if (k < 1 && d.t > 0) return;
     u.dash = null;
     if (d.next) { u.dash = d.next; return; }
+    if (u.side === 'enemy') { if (d.hit && d.hit.alive && this.dist(u, d.hit) <= u.range + 0.5) this.windUp(u, d.hit, false); return; }   // 第97版: 飛びこんで、すぐ構える
     if (d.hit && d.hit.alive && this.dist(u, d.hit) <= u.range + 0.5) { u.atkT = 0; u.comboBonus = d.bonus; this.attack(u, d.hit); }   // 連携: 飛びこんで、そのまま一撃
   };
   // ---------- 第95版: 足を使う（攻撃の合間に位置を変える）と、2人の連携 ----------
@@ -2404,7 +2405,7 @@
     return true;
   };
   /** その場所が、ほかの誰かと重ならないか */
-  P.roomAt = function (u, x, y) { return !this.heroes.some(h => h !== u && h.alive && Math.hypot(h.x - x, h.y - y) < 0.5) && !this.enemies.some(e => e.alive && !e.hidden && Math.hypot(e.x - x, e.y - y) < 0.5); };
+  P.roomAt = function (u, x, y) { return !this.heroes.some(h => h !== u && h.alive && Math.hypot(h.x - x, h.y - y) < 0.5) && !this.enemies.some(e => e !== u && e.alive && !e.hidden && Math.hypot(e.x - x, e.y - y) < 0.5); };
   P.footDash = function (u, x, y, sp, more) { return Object.assign({ x, y, sp, t: Math.hypot(x - u.x, y - u.y) / sp + 0.15, foot: true }, more || {}); };
   /** 敵のまわりを角度 a の所まで回る。行けなければ null（大きく回るときは、途中の一点を通る） */
   P.circleTo = function (u, e, a, r, sp, more) {
@@ -2498,10 +2499,66 @@
       w.dur = (sk.type === 'aoe' ? 1.35 : 1.1) + (u.boss ? 0.25 : 0);
       if (sk.type === 'aoe') w.shape = u.range > 2 && !u.boss ? { kind: 'circle', x: t.x, y: t.y, r: 2.2 } : { kind: 'circle', x: u.x, y: u.y, r: D.ENEMIES[u.key].freeze ? 5 : u.boss ? 4 : 3.2 };
       else { const L = Math.max(0.01, this.dist(u, t)); w.shape = { kind: 'line', x: u.x, y: u.y, dx: (t.x - u.x) / L, dy: (t.y - u.y) / L, len: u.key === 'sentinel' ? 6 : 3.2, w: 0.8 }; }
-    } else w.dur = 0.42 * Math.sqrt(100 / Math.max(60, u.spd));
+    } else { w.dur = 0.42 * Math.sqrt(100 / Math.max(60, u.spd)); if (wayOf(u) === 'slam') { w.slow = true; w.dur *= WAY.slam.dur; } }
     w.t = w.dur; u.wind = w; u.action = 'windup'; u.face = t.x < u.x ? -1 : 1;
     this.emit({ type: 'windup', id: u.id, to: t.id, heavy: w.heavy, dur: w.dur, shape: w.shape, name: heavy ? sk.name : '' });
     if (!heavy) this.readAttack(t, u, w);
+  };
+  // ---------- 第97版: 敵ごとの戦い方（data.js の ENEMIES の way） ----------
+  //   pack 狼: 群れで囲み、背後へ回りこむ / blink ゴースト: 消えて背後に出る / slam 巨人: 遅いが重い。防がないと吹き飛ぶ / ward 兵士: 盾を構え、正面からの攻撃が通りにくい
+  //   swoop 飛ぶもの: 離れて回り、急降下して斬り、また離れる / kite 術師: 近づかれると下がる / hop ゴブリン: 斬っては跳びのく / duel 堕ちた勇者: 英雄のように足を使う
+  const WAY = { slam: { dur: 2, hit: 1.45, gap: 1.2, rec: 0.75 }, ward: { t: 1.5, cd: 4.5, pass: 0.6 }, blink: { cd: 6, t: 0.5 }, back: 0.65 };
+  const wayOf = (u) => (u.side === 'enemy' ? D.ENEMIES[u.key].way || '' : '');
+  /** 攻撃の合間の動き。動いたら true */
+  P.wayMove = function (u, t, d) {
+    const w = wayOf(u);
+    if (!w || u.raid || this.fort || this.fenceGrid || u.thief || u.rushing) return false;
+    const a0 = Math.atan2(u.y - t.y, u.x - t.x), sg = this.rng() < 0.5 ? 1 : -1, go = (dash) => { if (!dash) return false; u.dash = dash; u.action = 'step'; this.summary.foeSteps++; return true; };
+    const ready = (sec) => { if ((u.wayCd || 0) > 0) return false; u.wayCd = sec * (0.8 + this.rng() * 0.4); return true; };
+    if (w === 'blink') {
+      if (d > 5 || u.range > 2 || u.atkT > 0.5 || !ready(WAY.blink.cd)) return false;
+      u.fadeT = WAY.blink.t; u.fadeTo = t; this.summary.blinks++; this.emit({ type: 'vanish', id: u.id }); return true;
+    }
+    if (w === 'kite') {
+      if (d > 2.3 || !ready(3.2)) return false;
+      for (const da of [0, 0.7 * sg, -0.7 * sg, 1.4 * sg]) { const x = u.x + Math.cos(a0 + da) * 1.6, y = u.y + Math.sin(a0 + da) * 1.6; if (this.roomAt(u, x, y) && this.flatLine(u, x, y)) return go(this.footDash(u, x, y, 4.6, { kind: 'away' })); }
+      return false;
+    }
+    // 急降下: 少し離れた所から、一気に飛びこむ
+    if (w === 'swoop' && d > 1.2 && d < 4 && u.atkT <= 0.3 && !(u.airT > 0) && ready(1.6)) {
+      const g = this.circleTo(u, t, a0, 0.95, 7.5, { kind: 'dive', hit: t }); if (!g) return false;
+      this.summary.dives++; this.emit({ type: 'dive', id: u.id, to: t.id }); return go(g);
+    }
+    if (d > u.range + 0.2) return false;
+    if (u.atkT < 0.35) return false;
+    if (w === 'pack' && ready(0.8)) {
+      const m = this.aliveEnemies().filter(e => e.target === t && wayOf(e) === 'pack' && this.dist(e, t) < 3), k = m.indexOf(u), [fx, fy] = this.facingOf(t), f = Math.atan2(fy, fx);
+      const goal = m.length > 1 ? f + Math.PI + (k / m.length) * Math.PI * 2 : a0 + 0.9 * sg, off = Math.atan2(Math.sin(goal - a0), Math.cos(goal - a0));
+      return Math.abs(off) > 0.4 && go(this.circleTo(u, t, a0 + between(off, -1.3, 1.3), Math.min(1.15, u.range - 0.15), 3.6));
+    }
+    if (w === 'duel' && ready(0.9)) return go(this.circleTo(u, t, a0 + 1.1 * sg, Math.min(1.15, u.range - 0.15), 4.2));
+    return false;
+  };
+  /** 攻撃を終えたあとの動き */
+  P.wayAfter = function (u, t) {
+    const w = wayOf(u); if (!w || !t.alive || u.raid || this.fort || this.fenceGrid) return;
+    if (w === 'ward' && !(u.wardCd > 0) && this.rng() < 0.7) { u.wardT = WAY.ward.t; u.wardCd = WAY.ward.cd; this.emit({ type: 'ward', id: u.id }); }
+    if ((w === 'hop' && this.rng() < 0.6) || w === 'swoop') {
+      const a = Math.atan2(u.y - t.y, u.x - t.x), L = w === 'hop' ? 1.3 : 1.9, sg = this.rng() < 0.5 ? 1 : -1;
+      for (const da of [0.5 * sg, -0.5 * sg, 1.1 * sg, -1.1 * sg]) { const x = u.x + Math.cos(a + da) * L, y = u.y + Math.sin(a + da) * L; if (this.roomAt(u, x, y) && this.flatLine(u, x, y)) { u.leap = this.footDash(u, x, y, w === 'hop' ? 4.4 : 5.5, { kind: 'away' }); u.airT = w === 'swoop' ? 0.7 + this.rng() * 0.6 : 0.35; this.summary.foeSteps++; return; } }
+    }
+  };
+  /** 消えているあいだ。終わったら、狙った英雄の背後に現れて構える */
+  P.fadeStep = function (u, dt) {
+    u.fadeT -= dt; u.action = 'fade'; if (u.fadeT > 0) return;
+    const t = u.fadeTo && u.fadeTo.alive ? u.fadeTo : null; u.fadeT = 0; u.fadeTo = null;
+    if (t) {
+      const [fx, fy] = this.facingOf(t), b = Math.atan2(-fy, -fx);
+      for (const da of [0, 0.5, -0.5, 1, -1]) { const x = t.x + Math.cos(b + da), y = t.y + Math.sin(b + da); if (this.roomAt(u, x, y) && this.flatLine(t, x, y)) { u.x = x; u.y = y; u.path = null; u.snuck = true; break; } }
+    }
+    this.emit({ type: 'appear', id: u.id });
+    if (t && this.dist(u, t) <= u.range + 0.2) this.windUp(u, t, false);
+    u.snuck = false;
   };
   /** ふつうの攻撃を、狙われた英雄が見て受け方を決める */
   P.readAttack = function (h, e, w) {
@@ -2510,6 +2567,9 @@
     if ((h.reactCd || 0) > 0) return;
     const G = (h.armed === false ? null : STYLE[h.weapon]) || BARE, k = h.fear > 0 ? 0.5 : 1, R = reactOf(h), more = (n) => (R.apt[n] === 2 ? 0.05 : 0);   // 得意な動きは、合わない武器でも少し出る
     let dodge = (G.dodge + more('dodge')) * R.dodge * k * (h.pers === 'careful' ? 1.25 : h.pers === 'brave' ? 0.8 : 1) + (h.evade || 0) * Math.min(1, D.REACT_APT[R.apt.dodge]), parry = (G.parry + more('parry')) * R.parry * k * (h.pers === 'brave' ? 1.4 : 1) * (e.range > 2 ? 0 : 1), guard = (G.guard + more('guard')) * R.guard * k;
+    if (w.slow) { guard += parry; parry = 0; dodge *= 1.25; }                          // 第97版: 重い一撃は、はじけない。遅いので、よけやすい
+    const from = wayOf(e); if ((from === 'pack' || from === 'blink') && (e.snuck || this.isBehind(e, h))) {      // 消えて現れた直後は、英雄はまだ振り向けていない
+      dodge *= WAY.back; parry *= WAY.back; guard *= WAY.back; }   // 背後からは受けにくい
     const sum = dodge + parry + guard; if (sum > 0.92) { const c = 0.92 / sum; dodge *= c; parry *= c; guard *= c; }   // どんな達人でも、たまには受けそこねる
     let r = this.rng();
     if ((r -= dodge) < 0) { w.react = 'dodge'; h.reactCd = 1.6; }
@@ -2530,12 +2590,21 @@
     if (!w.heavy && w.react === 'dodge' && !w.moved && w.t <= 0.18 && w.target.alive) { w.moved = true; this.sidestep(w.target, u, w); }
     if (w.t > 0) return;
     u.wind = null; u.action = 'attack';
-    u.atkT = Math.max(0.3, 1.7 * CD * 100 / u.spd - w.dur);
-    if (w.heavy) this.strikeHeavy(u, w); else this.strikeLight(u, w);
+    u.atkT = Math.max(0.3, 1.7 * CD * 100 / u.spd * (w.slow ? WAY.slam.gap : 1) - w.dur);
+    if (w.heavy) this.strikeHeavy(u, w); else { this.strikeLight(u, w); this.wayAfter(u, w.target); }
     const tpl = D.ENEMIES[u.key];
     if (tpl.enrage) { u.baseAtk = u.baseAtk || u.atk; u.atk = Math.round(u.atk + u.baseAtk * tpl.enrage); u.rage = (u.rage || 0) + 1; }
   };
   P.strikeOne = function (u, t, react) {
+    if (wayOf(u) === 'slam') {                                                         // 第97版: 重い一撃。防いでも響き、まともに受けると吹き飛ぶ
+      u.recT = WAY.slam.rec; const g = react === 'guard'; t.face = u.x < t.x ? -1 : 1;
+      this.emit({ type: 'slam', id: u.id, to: t.id }); this.damage(u, t, HIT.light * WAY.slam.hit * (g ? blockMul(t) : 1), false, false, 'attack', g ? 'guard' : 'open');
+      if (g) { this.summary.guarded++; this.emit({ type: 'guard', id: t.id, from: u.id, heavy: true }); return; }
+      if (!t.alive) return;
+      const L = this.dist(t, u) || 1, x = t.x + (t.x - u.x) / L * 0.8, y = t.y + (t.y - u.y) / L * 0.8;
+      if (this.freeLine(t, x, y)) { t.x = x; t.y = y; t.path = null; t.dash = null; }
+      t.atkT = Math.max(t.atkT, 0) + 0.35; this.emit({ type: 'knock', id: t.id, from: u.id }); return;
+    }
     if (react === 'guard') { t.face = u.x < t.x ? -1 : 1; this.summary.guarded++; this.damage(u, t, HIT.light * blockMul(t), false, false, 'attack', 'guard'); this.emit({ type: 'guard', id: t.id, from: u.id }); }
     else this.damage(u, t, HIT.light * (D.ENEMIES[u.key].freeze ? 1.65 : 1), false, false, 'attack', 'open');   // 凍らせるボスは、受けそこねると重い
   };
@@ -2671,6 +2740,10 @@
     if (a.comboBonus) { mult *= a.comboBonus; a.comboBonus = 0; }             // 第95版: 挟み撃ち・追い打ちの一撃
     const back = a.side === 'hero' && t.side === 'enemy' && melee(a) && kind !== 'counter' && this.isBehind(a, t);
     if (back) { mult *= HIT.back; this.summary.backs++; }
+    if (t.wardT > 0 && a.side === 'hero' && kind !== 'counter') {                       // 第97版: 盾を構えた兵士は、正面からの攻撃が通りにくい。背後からなら崩れる
+      if (this.isBehind(a, t)) t.wardT = 0; else { mult *= WAY.ward.pass; this.summary.warded++; this.emit({ type: 'warded', id: t.id, from: a.id }); }
+    }
+    if (t.fadeT > 0) mult *= 0.5;
     if (a.ambushBonus) { mult *= a.ambushBonus; a.ambushBonus = 0; }          // 第40版: 待ち伏せの奇襲
     const fearMul = D.STATUS.fear.mult;
     let atkMul = (a.side === 'hero' ? STANCE[T0.stance].atk : 1) * (a.atkUpT > 0 ? 1.25 : 1) * (a.fear > 0 ? fearMul : 1);
@@ -3845,6 +3918,11 @@
     u.moving = false;
     const tpl = D.ENEMIES[u.key];
     if (u.shieldT !== undefined && u.shield === 0) { u.shieldT += dt; if (u.shieldT > 12) { u.shield = u.maxShield; u.shieldT = 0; this.emit({ type: 'reshield', id: u.id }); this.note(`${u.name}が盾を張り直した`, 'warn'); } }
+    for (const k of ['wayCd', 'wardCd', 'wardT', 'airT']) if (u[k] > 0) u[k] -= dt;
+    if (u.stunT > 0) { u.dash = u.leap = null; u.wardT = u.fadeT = 0; }
+    if (u.fadeT > 0) { this.fadeStep(u, dt); return; }
+    if (u.leap && !u.wind) { u.dash = u.leap; u.leap = null; if (!this.flatLine(u, u.dash.x, u.dash.y)) u.dash = null; else u.recT = 0; }
+    if (u.dash) { this.stepDash(u, dt); return; }
     if (u.stunT > 0) { u.stunT -= dt; u.wind = null; u.action = 'stun'; return; }      // 第92版: はじかれてひるむ・技のあとの隙・構え
     if (u.recT > 0) { u.recT -= dt; if (u.recT < 0.3) u.action = 'recover'; return; }
     if (u.wind) { this.windStep(u, dt); return; }
@@ -3990,6 +4068,8 @@
       if (held) { this.summary.guarded++; this.emit({ type: 'guard', id: t.id, from: u.id, heavy: true }); }
       return;
     }
+    if (this.wayMove(u, t, d)) return;                                                // 第97版
+    if (u.airT > 0 && d < 3.6 && !u.boss) { u.face = t.x < u.x ? -1 : 1; u.action = 'wait'; return; }   // 離れて、すきをうかがう
     if (d > u.range) {
       u.action = 'move';
       // 第40版: 取り囲み（同じ英雄をねらう仲間が多いと、まわりに散って囲む）
