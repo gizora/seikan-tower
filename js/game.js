@@ -152,7 +152,7 @@
       usedNames,                                    // 一度でも出た名前（同じ英雄は二度と出ない）
       everSummoned: handmade ? starters.slice() : [],   // 一度でも出た特別な英雄（第9版: 手作りの英雄）
       serial: 4,
-      rel,                                          // 英雄どうしの仲（"a|b" → -100〜100）
+      rel, relV: 94,                                // 英雄どうしの仲（"a|b" → -100〜100）
       quarrels: [],                                 // 喧嘩 [{ id, a, b, at }]
       clock: { last: Date.now(), ticks: 0 },        // 待機室の時間
       log: [],                                      // 待機室で起きたこと
@@ -226,8 +226,9 @@
     const ap = (h.artProgress && typeof h.artProgress === 'object') ? h.artProgress : {};
     out.artProgress = {};
     for (const [k, v] of Object.entries(ap)) if (D.ARTS[k] && out.arts[k] == null) out.artProgress[k] = Math.max(0, Math.min(D.ART_LEARN, int(v, 0)));
-    out.techs = Array.isArray(h.techs) ? [...new Set(h.techs.filter(id => D.TECHS[id] && (!D.TECHS[id].signature || def.signature === id)))].slice(0, D.MAX_TECHS) : [];
+    out.techs = Array.isArray(h.techs) ? [...new Set(h.techs.filter(id => D.ownTech(def, id)))].slice(0, D.MAX_TECHS) : [];
     // 第39版: 技のランクとレベル・術の進化の目盛り
+    if (h.fuseTry > 0) out.fuseTry = Math.min(20, int(h.fuseTry, 0));   // 第94版: 合成が起きそうで起きなかった回数
     out.techLv = {};
     const tl = (h.techLv && typeof h.techLv === 'object') ? h.techLv : {};
     for (const t of out.techs) if (tl[t]) out.techLv[t] = { r: Math.max(0, Math.min(D.TECH_RANKS.length - 1, int(tl[t].r, 0))), lv: Math.max(1, Math.min(D.SKILL_MAX_LV, int(tl[t].lv, 1))), xp: Math.max(0, num2(tl[t].xp)), over: Math.max(0, num2(tl[t].over)) };
@@ -401,8 +402,10 @@
     for (const [k, v] of Object.entries(srel)) { const [a, b] = k.split('|'); if (out.heroes[a] && out.heroes[b] && Number.isFinite(v) && k === relKey(a, b)) out.rel[k] = Math.max(-100, Math.min(100, v)); }
     for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) {
       const k = relKey(ids[i], ids[j]);
+      if (k in out.rel && out.rel[k] < -20 && !(s.relV >= 94)) out.rel[k] = Math.round(out.rel[k] * 0.4);   // 第94版: 悪くなる一方だったころの仲を、1回だけ和らげる
       if (!(k in out.rel)) out.rel[k] = initialRel(ids[i], ids[j], Math.random);
     }
+    out.relV = 94;
     out.quarrels = Array.isArray(s.quarrels) ? s.quarrels.filter(q => q && out.heroes[q.a] && out.heroes[q.b]).slice(0, 3) : [];
     const c = (s.clock && typeof s.clock === 'object') ? s.clock : {};
     out.clock = { last: int(c.last, Date.now()), ticks: Math.max(0, int(c.ticks, 0)) };
@@ -574,7 +577,10 @@
         for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
           const a = list[i], b = list[j];
           const compat = (D.REL_COMPAT[D.heroById[a].pers] || {})[D.heroById[b].pers] || 0;
-          if (place === 'plaza' || place === 'dorm') this.addRel(a, b, (compat >= 0 ? 1 : -1) * (this.rng() < 0.6 ? 1 : 0) + (place === 'plaza' ? plazaLv * 0.3 : 0));
+          // 第94版: いっしょに過ごすほど、少しずつ親しくなる（前は合わない二人が悪くなる一方だった）
+          const r0 = this.rel(a, b), B = D.BOND, room = place === 'plaza' || place === 'dorm';
+          const p = (room ? B.room : B.near) * (compat > 0 ? B.good : compat < 0 ? B.bad : 1) * (place === 'plaza' ? 1 + B.plaza * plazaLv : 1) * (1 - Math.max(0, r0) / 125);
+          if (this.rng() < p) this.addRel(a, b, 1);
           const r = this.rel(a, b);
           if (r < D.QUARREL.line && (place === 'plaza' || place === 'dorm' || place === 'yard') && s.quarrels.length < 2 &&
               !s.quarrels.some(q => q.a === a || q.b === a || q.a === b || q.b === b) && this.rng() < D.QUARREL.chance * (-r / 50)) {
@@ -824,8 +830,8 @@
       const s = this.state;
       s.quarrels = s.quarrels.filter(x => x.id !== q.id);
       const A = D.heroById[q.a], B = D.heroById[q.b];
-      this.addRel(q.a, q.b, -12);
       const r = this.rel(q.a, q.b);
+      this.addRel(q.a, q.b, D.QUARREL.vent);
       const pa = this.power(q.a), pb = this.power(q.b);
       const loser = this.rng() < pb / (pa + pb) ? q.a : q.b;
       const winner = loser === q.a ? q.b : q.a;
@@ -1950,6 +1956,19 @@
         h.techs.push(l.tech);
         learned.push(l);
       }
+      // 第94版: スキルの合成（生きて帰った英雄だけ）。2つの技が、1つの上位スキルになる
+      const fusions = [];
+      for (const [id, n] of Object.entries(extra.fuseTries || {})) if (s.heroes[id] && !fallenIds.includes(id)) s.heroes[id].fuseTry = n;
+      for (const f of extra.fusions || []) {
+        const h = s.heroes[f.heroId], T = D.TECHS[f.tech];
+        if (!h || fallenIds.includes(f.heroId) || !T || T.fused !== f.heroId || h.techs.includes(f.tech) || !T.from.every(k => h.techs.includes(k))) continue;
+        h.techs = h.techs.filter(k => !T.from.includes(k)).concat(f.tech);
+        h.techLv = h.techLv || {};
+        for (const k of T.from) delete h.techLv[k];
+        delete h.fuseTry;
+        h.techLv[f.tech] = { r: f.r, lv: f.lv, xp: 0, over: 0 };
+        fusions.push(f);
+      }
       // 昇級の試練: 勝てば昇級。負けてもけがで済む
       let promoted = null, awakened = null;
       if (extra.trial && partyIds[0] && s.heroes[partyIds[0]]) {
@@ -1998,6 +2017,8 @@
         const r = this.awakenSkill(a.heroId, a);
         if (r) (r.kind === 'art' ? artUps : techUps).push(Object.assign({ id: a.heroId }, r));
       }
+      // 第94版: いっしょに塔から生きて帰ると、仲がよくなる
+      if (!extra.trial) { const back = partyIds.filter(id => s.heroes[id] && !fallenIds.includes(id)); for (let i = 0; i < back.length; i++) for (let j = i + 1; j < back.length; j++) this.addRel(back[i], back[j], D.BOND.tower * (this.rel(back[i], back[j]) < 0 ? 2 : 1)); }
       // 裏切り: 仲は戻らないほど悪くなる
       const betrayed = new Map();
       for (const b of extra.betrayals || []) { this.addRel(b.by, b.victim, -100); if (b.killed) betrayed.set(b.victim, b.by); }
@@ -2072,7 +2093,7 @@
       const proposal = this.maybePropose();
       this.save();
       return { win, reason: reason || null, exp, gold, gems, shards, firstClear, levelUps, fallen, trust, newcomer, freedZone, worldSaved, mvp,
-        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, drops, artUps, techUps, learned, promoted, awakened, effort };
+        trainExp: trained.length ? trainExp : 0, trained, proposal, growth, supplies, loot, drops, artUps, techUps, learned, fusions, promoted, awakened, effort };
     },
   };
 

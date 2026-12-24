@@ -130,7 +130,7 @@
   function techPool(def, owned, art) {
     const have = owned.techs || [];
     if (have.length >= D.MAX_TECHS) return [];
-    return Object.keys(D.TECHS).filter(id => !have.includes(id) && D.TECHS[id].art === art && (!D.TECHS[id].signature || def.signature === id));
+    return Object.keys(D.TECHS).filter(id => !have.includes(id) && D.TECHS[id].art === art && !D.TECHS[id].fused && D.ownTech(def, id) && !have.some(h => (D.TECHS[h].from || []).includes(id)));   // 第94版: 合成した技の元の技は、もう覚えない
   }
 
   function enemyStats(tpl, lv) {
@@ -1863,6 +1863,9 @@
     this.plan = 'together';               // リーダーの指示: together まとまって / split 二手に / scout 偵察 / hold 守りを固める
     this.leaderDown = false;
     this.learned = [];                    // 第10版: この戦いで閃いた技 [{ heroId, tech, cond }]
+    this.fusions = [];                    // 第94版: この戦いで生まれた上位スキル [{ heroId, tech, from, r, lv }]
+    this.fuseTries = {};                  // 外れた回数（次の戦いへ持ちこし、起こりやすさが上がっていく）
+    this.fields = [];                     // 第94版: あとから効く技（黒雷葬・氷華城）
     this.awakenings = [];                 // 第39版: この戦いで覚醒したスキル [{ heroId, kind: 'art'|'tech', art|id }]
     this.trial = !!opts.trial;            // 昇級の試練（倒れても死なない）
     this.lastHeroDeath = -99;
@@ -1899,7 +1902,7 @@
       const pos = this.freeNear(map.start.x + (i % 2), map.start.y + Math.floor(i / 2));
       return this.unit({
         id: 'h' + i, side: 'hero', heroId: p.def.id, name: p.def.name, cls: p.def.cls, row: p.row || c.row, pers: p.def.pers,
-        skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, art: st.art,
+        skills: techsFor(p.def, p.owned, st), skillIdx: 0, techPool: techPool(p.def, p.owned, st.art), signature: p.def.signature || null, fuseTry: p.owned.fuseTry || 0, art: st.art,
         evade: st.evade, react: st.react, cdMul: st.cdMul,
         // 第16版: 滅びの生命体への通りやすさ（覚醒と S ランクの武器で上がる）
         abyssPow: (st.awakened ? D.ABYSS.awakenPierce : 1) * (p.owned.weapon && p.owned.weapon.tier >= 6 ? D.ABYSS.sPierce : 1),
@@ -2292,6 +2295,47 @@
       this.emit({ type: 'skillAwaken', unit: u.id, name: sk.name });
     }
   };
+  // 第94版: スキルの合成。2つの技を育てた英雄が極限状態で技を出そうとしたとき、1つの上位スキルになる
+  P.fusionReady = function (u) {
+    const id = D.fusionOf(u.heroId), T = id && D.TECHS[id], F = D.FUSION;
+    if (!T || u.fused || !T.from.every(k => u.skills.some(s => s.id === k && s.lv >= F.lv))) return null;
+    if (u.hp / u.maxHp > F.hp) return null;
+    const foes = this.aliveEnemies();
+    return foes.some(e => e.boss && this.dist(e, u) < 10) || this.time - this.lastHeroDeath < 6 || foes.filter(e => this.dist(e, u) < 4).length >= F.foes ? id : null;
+  };
+  P.tryFuse = function (u, sk) {
+    if (!sk || u.side !== 'hero' || !(D.TECHS[D.fusionOf(u.heroId)] || { from: [] }).from.includes(sk.id)) return false;
+    const id = this.fusionReady(u), F = D.FUSION;
+    if (!id) return false;
+    u.fuseTry++; this.fuseTries[u.heroId] = u.fuseTry;
+    if (this.rng() >= F.chance + F.step * (u.fuseTry - 1)) return false;
+    const base = D.TECHS[id], P2 = base.from.map(k => u.skills.find(s => s.id === k));
+    const r = Math.max(...P2.map(s => s.r)), lv = Math.min(...P2.map(s => s.lv)), R = D.TECH_RANKS[r];
+    const tech = Object.assign({ id }, base, { r, lv, mult: base.mult * R.mult * (1 + D.TECH_LV_MULT * (lv - 1)), tick: (base.tick || 0) * R.mult * (1 + D.TECH_LV_MULT * (lv - 1)), cd: base.cd * R.cd });
+    u.fused = id; u.fuseCast = true;
+    u.skills = u.skills.filter(s => !base.from.includes(s.id)).concat(tech);
+    u.skill = tech; u.skillIdx = u.skills.length - 1; u.skillT = 0; u.atkT = 0.1;
+    this.fusions.push({ heroId: u.heroId, tech: id, from: base.from.slice(), r, lv });
+    this.emit({ type: 'fusion', unit: u.id, tech: id, from: base.from.slice() });
+    return true;
+  };
+  /** あとから効く技: 黒雷葬の雷、氷華城が砕けるとき */
+  P.fieldsStep = function (dt) {
+    for (const f of this.fields.slice()) {
+      f.t -= dt;
+      if (f.t > 0) continue;
+      const u = f.u, sk = f.sk;
+      if (!u.alive || --f.n <= 0) this.fields.splice(this.fields.indexOf(f), 1);
+      if (!u.alive) continue;
+      f.t += f.gap;
+      if (sk.type === 'castle') { f.x = u.x; f.y = u.y; }
+      this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'aoe', tech: sk.id, x: f.x, y: f.y, pulse: true });
+      for (const e of this.aliveEnemies()) if (this.dist(e, f) < f.r) {
+        this.damage(u, e, sk.type === 'castle' ? sk.mult : sk.tick, false, true, 'skill');
+        if (sk.type === 'castle' && e.alive) e.stunT = Math.max(e.stunT || 0, e.boss ? 0.5 : 1.8);
+      }
+    }
+  };
   P.nextSkill = function (u) { if (u.skills && u.skills.length > 1) { u.skillIdx = (u.skillIdx + 1) % u.skills.length; u.skill = u.skills[u.skillIdx]; } };
   // ---------- 第92版: 攻撃の 3 段階（構え → 当たる → 隙）と、英雄の よける・防ぐ・はじく ----------
   //   ふつうの攻撃: 短い構え。狙われた英雄が、武器の得意な形で受ける（readAttack → strikeLight）
@@ -2583,7 +2627,8 @@
     const cond = conds.sort((a, b) => D.INSPIRE[b] - D.INSPIRE[a])[0];
     if (this.rng() >= D.INSPIRE[cond]) return;
     const pool = u.techPool;
-    const id = pool.includes(u.signature) ? u.signature : pool[Math.floor(this.rng() * pool.length)];
+    const mate = ((D.TECHS[D.fusionOf(u.heroId)] || {}).from || []).find(k => pool.includes(k));   // 第94版: 合成のもとになる技を先に閃く
+    const id = pool.includes(u.signature) ? u.signature : mate || pool[Math.floor(this.rng() * pool.length)];
     u.inspired = id;
     u.techPool = pool.filter(x => x !== id);
     const tech = Object.assign({ id }, D.TECHS[id]);
@@ -3097,6 +3142,7 @@
       if (this.region && u.side === 'enemy' && !u.target && !u.raid && this.heroes.every(h => !h.alive || Math.abs(h.x - u.x) + Math.abs(h.y - u.y) > 26)) continue;
       if (u.side === 'hero') this.heroThink(u, dt); else this.enemyThink(u, dt);
     }
+    if (this.fields.length) this.fieldsStep(dt);
     this.updateNpc(dt);
     this.updateMission(dt);
     if (this.region) { this.updateArea(); this.updateRaids(dt); }
@@ -3275,7 +3321,7 @@
     // 自分の判断で逃げる（HP が少ないとき）
     const foesNear = this.visibleEnemies(u, AGGRO + 1);
     const fleeLine = STANCE[T0.stance].flee + (u.pers === 'careful' ? 0.1 : 0) - (u.pers === 'brave' ? 0.1 : 0);
-    if (u.fleeT > 0 || (foesNear.length && u.hp / u.maxHp < fleeLine && !u.healer && !(u.order && u.order.type === 'target'))) {
+    if (u.fleeT > 0 || (foesNear.length && u.hp / u.maxHp < fleeLine && !u.healer && !(u.order && u.order.type === 'target') && !(u.fuseCast || (u.skillT <= 1.5 && this.fusionReady(u))))) {   // 第94版: 合成が起きそうなときは、踏みとどまって技を出す
       if (u.fleeT <= 0) { u.fleeT = 3; this.summary.fled++; this.emit({ type: 'flee', id: u.id }); }
       u.fleeT -= dt;
       this.flee(u, dt);
@@ -3388,10 +3434,22 @@
     const tac = Object.assign({}, this.tactics, u.tacOverride || {});
     const bossPresent = this.aliveEnemies().some(e => e.boss && this.dist(e, u) < 10);
     const force = u.order && u.order.type === 'skill';
-    const allow = u.skillT <= 0 && (force || tac.skill === 'now' || bossPresent || u.hp / u.maxHp < 0.35);
+    const allow = u.skillT <= 0 && (force || u.fuseCast || tac.skill === 'now' || bossPresent || u.hp / u.maxHp < 0.35);
     u.atkT = 1.6 * CD * 100 / u.spd;
     u.stats.acts++;
     u.face = target.x < u.x ? -1 : 1;
+    if (allow && this.tryFuse(u, sk)) { u.action = 'skill'; return; }          // 生まれた技は、次の一手ですぐ放つ
+    if (sk && allow && sk.fused) u.fuseCast = false;
+    if (sk && allow && sk.type === 'castle') {
+      u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.tauntT = 6; u.guardT = 4; this.summary.skills++;
+      for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
+      for (const a of this.aliveHeroes()) if (this.dist(a, u) < 7) { a.defUpT = 6; a.atkUpT = 6; }
+      this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', tech: sk.id, x: u.x, y: u.y });
+      this.fields.push({ u, sk, x: u.x, y: u.y, r: 4, t: 2.4, gap: 1, n: 1 });
+      this.usedSkill(u, sk);
+      u.action = 'skill'; if (force) u.order = null;
+      return;
+    }
     if (sk && allow && sk.type === 'taunt') {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.tauntT = 6; u.guardT = 4; this.summary.skills++;
       for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
@@ -3401,11 +3459,15 @@
       u.action = 'skill'; if (force) u.order = null;
       return;
     }
-    if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe')) {
+    if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe' || sk.type === 'chain' || sk.type === 'storm')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
-      this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type, tech: sk.id, x: target.x, y: target.y });
+      this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type === 'chain' ? 'multi' : sk.type === 'storm' ? 'aoe' : sk.type, tech: sk.id, x: target.x, y: target.y });
       this.usedSkill(u, sk);
       if (sk.type === 'single') { this.damage(u, target, sk.mult, sk.sure, false, 'skill'); if (sk.partyAtk) for (const a of this.aliveHeroes()) a.atkUpT = 8; }
+      else if (sk.type === 'chain') {                       // 第94版: 影から影へ。近い敵から順に、1体しかいなければ同じ敵を斬る
+        const near = this.aliveEnemies().filter(e => this.dist(e, target) < 5).sort((p, q) => this.dist(p, target) - this.dist(q, target));
+        for (let i = 0; i < sk.hits; i++) { const L = near.filter(e => e.alive); if (!L.length) break; this.damage(u, L[i % L.length], sk.mult, sk.sure, false, 'skill'); }
+      }
       else if (sk.type === 'multi') {
         for (let i = 0; i < sk.hits; i++) {
           const pool = this.aliveEnemies().filter(e => this.dist(e, u) < u.range + 3);
@@ -3413,7 +3475,10 @@
           const t = sk.spread ? pool[Math.floor(this.rng() * pool.length)] : (target.alive ? target : pool[0]);
           this.damage(u, t, sk.mult, false, false, 'skill');
         }
-      } else for (const e of this.aliveEnemies()) if (this.dist(e, target) < 2.8) this.damage(u, e, sk.mult, false, false, 'skill');
+      } else {
+        for (const e of this.aliveEnemies()) if (this.dist(e, target) < 2.8) this.damage(u, e, sk.mult, false, false, 'skill');
+        if (sk.type === 'storm') this.fields.push({ u, sk, x: target.x, y: target.y, r: 2.8, t: 1.1, gap: 0.8, n: sk.hits });
+      }
       u.action = 'skill'; if (force) u.order = null;
       return;
     }
@@ -3821,7 +3886,7 @@
       if (a === b || !a.alive || !b.alive) continue;
       const rel = this.rels(a.heroId, b.heroId);
       if (rel > D.QUARREL.betrayLine) continue;
-      if (this.rng() > 0.05 * (-rel / 70)) continue;
+      if (this.rng() > D.QUARREL.betrayChance * (-rel / 70)) continue;
       const amount = Math.round(b.maxHp * 0.3 + b.maxHp * 0.3 * (a.atk / Math.max(1, a.atk + b.def)));
       b.hp = Math.max(0, b.hp - amount);
       b.stats.taken += amount;
@@ -3848,7 +3913,7 @@
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done, names: this.mission.names },
       story: this.story ? { title: this.story.chapter.title, brief: this.story.brief, done: this.story.done, zone: this.story.zone, k: this.story.k } : null, caches: this.caches.filter(c => c.taken).length,
-      clues: this.clues.filter(c => c.found).length, drops: Object.assign({}, this.drops), learned: this.learned.slice(), trial: this.trial,
+      clues: this.clues.filter(c => c.found).length, drops: Object.assign({}, this.drops), learned: this.learned.slice(), fusions: this.fusions.slice(), fuseTries: Object.assign({}, this.fuseTries), trial: this.trial,
     };
     if (this.region) {
       const cl = this.camps.filter(c => c.cleared).map(c => c.id), tk = this.caches.filter(c => c.taken).map(c => c.id);

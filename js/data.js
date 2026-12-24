@@ -881,7 +881,7 @@
   for (const M of Object.values(MATERIALS)) if (!M.icon) M.icon = M.fam ? MAT_FAMS[M.fam].icon : '';   // 第56版: 素材のアイコン（系統ごと。絵ができたら差しかえる）
   // 第58版: 物資・お金・素材・ポーションの絵（ユーザーが Gemini で描いた絵を tests/cut_icons.py で img/items.webp にまとめた。1 つ 96 ドット、横 8 つ）
   // 第93版: スキルの絵（ユーザーが Gemini で描いた絵を正六角形に切り抜いたもの。img/skills.webp。作り直しは tests/cut_skills.py）
-  const SKILL_ICONS = {"cols":6, "rows":5, "keys":["sword", "axe", "shield", "dagger", "bow", "magic", "holy", "fist", "spear", "smith", "alchemy", "kagenui", "shippu", "kaiten", "daichi", "teppeki", "hyouka", "kaijin", "kaen", "raigeki", "akabane", "nerai", "ame", "midare", "iyashi", "seiken", "sutemi", "renda", "tsuranuki", "senpu"]};
+  const SKILL_ICONS = {"cols":6, "rows":6, "keys":["sword", "axe", "shield", "dagger", "bow", "magic", "holy", "fist", "spear", "smith", "alchemy", "kagenui", "shippu", "kaiten", "daichi", "teppeki", "hyouka", "kaijin", "kaen", "raigeki", "akabane", "nerai", "ame", "midare", "iyashi", "seiken", "sutemi", "renda", "tsuranuki", "senpu", "chikage", "hyokajo", "kokurai", "hiyoku"]};
   const ITEM_ICONS = { cols: 8, rows: 7, keys: ["food", "wood", "stone", "ore", "silver", "mithril", "starIron", "mana", "gold", "shards", "gems", "steel", "orichalcum", "ascend", "lesser", "mid", "high", "goblinClaw", "wolfFang", "cursedCharm", "oldBone", "orcHide", "ghostMist", "snowPelt", "golemCore", "gargoyleWing", "cursedBone", "impHorn", "lavaCore", "seaScale", "harpyFeather", "skyCrystal", "starSand", "ruinShard", "ruinCrystal", "kingTusk", "dragonBone", "witchTear", "ogreHide", "shadowGem", "giantHeart", "serpentScale", "angelFeather", "heroBlade", "eaterEye", "tower", "rift", "party", "summon", "herb", "moonGrass", "sunPetal", "dragonBlossom"] };
   // 魔物 → 落とす素材
   const ENEMY_DROPS = {
@@ -1008,6 +1008,17 @@
     tsuranuki: { name: '貫き',    art: 'spear',  type: 'single', mult: 2.4, cd: 3, desc: '槍で深く突き通す' },
     senpu:    { name: '旋風槍',   art: 'spear',  type: 'aoe',    mult: 1.3, cd: 4, desc: '槍を振り回し、まわりをなぎ払う' },
   };
+  // 第94版: 合成で生まれる上位スキル（その英雄だけ）。from の2つの技が、極限の戦いの中で1つになる
+  Object.assign(TECHS, {
+    chikage: { name: '影疾風・千影', art: 'sword', type: 'chain', mult: 0.85, hits: 5, cd: 4, sure: true, desc: '影から影へ移り、まわりの敵を5度斬る。必ず当たる', signature: true, fused: 'shiel', from: ['kagenui', 'shippu'] },
+    hyokajo: { name: '氷華城', art: 'shield', type: 'castle', mult: 1.8, cd: 6, partyDef: true, partyAtk: true, desc: '氷の城で仲間を守り、砕けた氷でまわりの敵を凍らせる', signature: true, fused: 'iris', from: ['hyouka', 'teppeki'] },
+    kokurai: { name: '黒雷葬', art: 'magic', type: 'storm', mult: 1.4, tick: 0.45, hits: 4, cd: 5, desc: '黒い炎の中に、雷が落ち続ける', signature: true, fused: 'valen', from: ['kaijin', 'raigeki'] },
+    hiyoku:  { name: '緋翼の天穿', art: 'bow', type: 'multi', mult: 0.5, hits: 10, spread: true, cd: 4, desc: '赤い羽根の矢が、空から広く降りそそぐ', signature: true, fused: 'karina', from: ['akabane', 'ame'] },
+  });
+  const FUSION = { lv: 5, hp: 0.3, chance: 0.25, step: 0.15, foes: 3 };   // 2つの技の Lv・HP の割合・起こりやすさ（外れるたびに step ずつ上がる）・囲まれている数
+  const fusionOf = (heroId) => Object.keys(TECHS).find(k => TECHS[k].fused === heroId) || null;
+  /** その英雄が覚えられる技か（signature はその英雄だけ） */
+  const ownTech = (def, id) => { const t = TECHS[id]; return !!t && (!t.signature || def.signature === id || t.fused === def.id); };
   const MAX_TECHS = 4;
   // 閃きやすさ（1回の戦いで、1人1つまで）
   const INSPIRE = { desperate: 0.3, avenge: 0.35, boss: 0.45, surrounded: 0.08, kill: 0.01 };
@@ -1023,11 +1034,12 @@
   const INJURY_TICKS = 20;                             // けがが治るまで（分）
   // 仲（-100〜100）
   const REL_COMPAT = {                                 // 性格の相性（はじめの仲に足す）
-    loyal: { loyal: 10, brave: 0, careful: 5, whimsical: -8, caring: 8 },
-    brave: { loyal: 0, brave: 6, careful: -12, whimsical: -4, caring: 2 },
-    careful: { loyal: 5, brave: -12, careful: 8, whimsical: -10, caring: 6 },
-    whimsical: { loyal: -8, brave: -4, careful: -10, whimsical: 4, caring: 2 },
-    caring: { loyal: 8, brave: 2, careful: 6, whimsical: 2, caring: 10 },
+    // 第94版: 合わない性格どうしの差を小さくした（はじめから仲が悪い英雄は、ごく一部）
+    loyal: { loyal: 12, brave: 4, careful: 8, whimsical: -4, caring: 10 },
+    brave: { loyal: 4, brave: 8, careful: -8, whimsical: 0, caring: 5 },
+    careful: { loyal: 8, brave: -8, careful: 10, whimsical: -6, caring: 8 },
+    whimsical: { loyal: -4, brave: 0, careful: -6, whimsical: 6, caring: 5 },
+    caring: { loyal: 10, brave: 5, careful: 8, whimsical: 5, caring: 12 },
   };
   // 第72版: サブマスター（マスターの代わりに待機室の管理を任せる英雄）。性格ごとの向き不向き（0〜1）。信頼が高いほど上手になる
   const SUB = {
@@ -1050,11 +1062,21 @@
   };
   const QUARREL = {
     line: -20,          // 仲がこれより悪いと喧嘩が起きる
-    chance: 0.06,       // 1分ごとの、同じ場所にいる仲の悪い二人の喧嘩の起きやすさ（仲 -50 のとき）
+    chance: 0.0015,     // 1分ごとの、同じ場所にいる仲の悪い二人の喧嘩の起きやすさ（仲 -50 のとき）。第94版: 0.06 から下げた
     timeoutMs: 90000,   // 仲裁しないまま、これだけたつと喧嘩がひどくなる
     murderLine: -70,    // これより仲が悪いと、殺し合いになることがある
-    murderChance: 0.35,
+    murderChance: 0.08,
+    vent: 6,            // 第94版: 喧嘩のあとは気が晴れて、少し仲が戻る（前は -12 で、悪くなる一方だった）
     betrayLine: -70,    // 塔の中で裏切りが起きる仲
+    betrayChance: 0.006,
+  };
+  // 第94版: 同じ場所で過ごすほど、少しずつ親しくなる。1分ごとに仲が 1 上がる見込み（親しくなるほどゆっくり）
+  const BOND = {
+    room: 0.25,         // 広場・宿舎
+    near: 0.1,          // 訓練所や仕事場など
+    good: 1.4, bad: 0.7, // 性格が合う・合わないときの倍率
+    plaza: 0.15,        // 広場の Lv ごとの上乗せ
+    tower: 2,           // いっしょに塔から生きて帰った（仲が悪い二人は 2 倍）
   };
 
   // 塔の任務（最初は不明。NPC や石碑から聞くと判明する）
@@ -1144,9 +1166,9 @@
     WEAPONS, WEAPON_ORDER, WEAPON_NOTES, ARMORS, ARMOR_ORDER, WEAPON_TIERS, WEAPON_UNFIT, UNARMED_ATK, RARE_WEAPON_NAMES,
     FORGE_NEED, ARMOR_NEED, GRADES, GRADE_MAX, GRADE_BASE_W, GRADE_BASE_A, Q_OFF, GRADE_EXTRA, CRAFT_DIFF, CRAFT_PHASES, FORGE_METHODS, FORGE_METHOD_ORDER, POTION_ORDER, POTION_HERB, POTION_BASE_G, POTION_G_STEP, ALCH_EXP, HERB_FARM, HERB_FIND, FORGE_SKILL, SMITH_EXP, MAT_FAMS, MATERIALS, ITEM_ICONS, ENEMY_DROPS, DROP_RATE, SYNTH, MINE_GEMS,
     ROSTER, HANDMADE_ONLY, GACHA_MATERIAL,
-    CLASS_ATTR, REACT_NAMES, REACT_APT, reactApt, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
+    CLASS_ATTR, REACT_NAMES, REACT_APT, reactApt, MAGIC_CLASSES, ARTS, WEAPON_ART, CLASS_ART, ART_RANKS, ART_LEARN, SKILL_MAX_LV, ART_TOP_SPAN, ART_OVER, TECH_RANKS, TECH_LV_MULT, TECH_NEED, TECH_OVER, SKILL_AWAKEN, SKILL_GROWTH, SKILL_TALENT, ART_STAT, ART_SIDE, TECHS, FUSION, fusionOf, ownTech, MAX_TECHS, INSPIRE, INSPIRE_NAMES,
     STAT_KEYS, STAT_NAMES, TALENT_NAMES, TALENT_MULT, TALENT_CAP, TALENT_TOTAL, TICK_MS, OFFLINE_MAX_TICKS, TRAIN_GAIN, INJURY_TICKS,
-    REL_COMPAT, QUARREL, SUB, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
+    REL_COMPAT, QUARREL, BOND, SUB, MISSIONS, REGIONS, REGION_BUILD, NPCS, WORLD_HEADS, WORLD_TAILS,
     PROD_BUILDINGS, BUILD_RES, RESOURCES, RES_KEYS, START_RES, PRODUCTION, FOOD_PER_HERO, RATION_PER_HERO,
     FORT, FORT_COST, FORT_REQ, RES_CAP, WALL_RADIUS, DAILY, DAY_NAMES, DAILY_TIERS, DAILY_TRIES, CLUES, CLUE_NEED, CLUE_HINTS,
     /** 第74版: 装備の等級（0〜17）。g があればそれ、なければ鉱石のもとの等級 ＋ 前の出来ばえのずれ */
@@ -1161,7 +1183,7 @@
     potionHeal: (key, g) => { const P = POTIONS[key] || POTIONS.lesser; return P.heal * (1 + POTION_G_STEP * ((g == null ? POTION_BASE_G[key] : g) - POTION_BASE_G[key])); },
     zoneOfFloor: (fi) => ZONES[Math.floor(fi / FLOORS_PER_ZONE)],
     /** 第58版: 物資・素材・ポーションの絵の HTML（img/items.webp の 1 マス。css の i.ii）。絵がないキーは '' */
-    skillIcon: (k) => { const i = SKILL_ICONS.keys.indexOf(k), c = SKILL_ICONS.cols, r = SKILL_ICONS.rows; return i < 0 ? '' : `<i class="si" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
+    skillIcon: (k) => { const F = TECHS[k] && TECHS[k].fused && !SKILL_ICONS.keys.includes(k) ? TECHS[k].from : null; if (F) return `<i class="si si-fused" aria-hidden="true">${F.map(x => data.skillIcon(x)).join('')}</i>`; const i = SKILL_ICONS.keys.indexOf(k), c = SKILL_ICONS.cols, r = SKILL_ICONS.rows; return i < 0 ? '' : `<i class="si" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
     itemIcon: (k) => { const i = ITEM_ICONS.keys.indexOf(k); if (i < 0) return ''; const c = ITEM_ICONS.cols, r = ITEM_ICONS.rows; return `<i class="ii" style="background-position:${(i % c) / (c - 1) * 100}% ${Math.floor(i / c) / (r - 1) * 100}%" aria-hidden="true"></i>`; },
     MISSION_NAMES, missionDesc, STORY: STORY_API.STORY, floorStory: STORY_API.floorStory, clueNeedAt: STORY_API.clueNeedAt,
     heroById: Object.fromEntries(HEROES.concat(ROSTER).map(h => [h.id, h])),

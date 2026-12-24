@@ -1500,7 +1500,7 @@
         // 第71版: 弓・魔法の英雄の技は、矢や火の玉を飛ばす（範囲の魔法は、大きい火の玉が着いてから弾ける）
         const from = units[e.from];
         if (e.enemy && from) strikeMotion(e, from);
-        if (from) from.castT = 0.6;
+        if (from && !e.pulse) from.castT = 0.6;
         // 第71版: 技ごとの見た目（TechFX）。前のエフェクト（✦）を選んでいるときは前のまま
         if (!e.enemy && from && from.u.side === 'hero' && root.TechFX && TechFX.has(e.tech) && sheetStyle() !== 'old') {
           const plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
@@ -1685,6 +1685,7 @@
       case 'relic': { const p = toWorld(e.x, e.y, ex.map); addFx('pickups/collect-burst', p.x, 0.8, p.z, 1 / 24); break; }
       case 'mission': { if (npcObj && !ex.npc.hidden && ex.npc.met) addFx('ui/exclamation', npcObj.obj.position.x, 2.6, npcObj.obj.position.z, 1 / 26); break; }
       case 'plan': if (e.leader) say(e.leader, 'start', true); break;
+      case 'fusion': if (units[e.unit]) say(e.unit, 'inspire', true); break;
       case 'inspire': { const r = units[e.unit]; if (r) { r.gesture = { pose: 'cheer', t: 1.4 }; say(e.unit, 'inspire', true); fxAtUnit('holy/divine-shield', e.unit, 1.0, 1 / 22); } break; }
       case 'end': {
         const alive = ex.aliveHeroes();

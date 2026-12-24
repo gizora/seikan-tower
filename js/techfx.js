@@ -513,6 +513,98 @@
     hit(c) { burst(c.B, 5, { color: C.wind, size: 0.2, speed: 2.4, life: 0.3 }); },
   };
 
+  // ---------- 第94版: 合成で生まれた上位スキル ----------
+  // 影疾風・千影（シエル）: 影が敵から敵へ走り、紫と緑の斬撃が続けて交わる
+  R.chikage = {
+    cast(c) {
+      ring(c.Af, C.shadowDeep, 1.8, 0.6, { add: false, a0: 0.8 });
+      ring(c.Af, C.wind, 1.4, 0.4);
+      burst(c.Af.clone().add(V(0, 0.5, 0)), 14, { tex: TEX.smoke, color: C.shadowDeep, size: 0.8, speed: 2.2, life: 0.7, add: false, up: 0.8, shrink: 1.4 });
+      return { mode: 'stagger', t: 0.1, gap: 0.13 };
+    },
+    hit(c, e, i) {
+      const a = c.ang(c.A, c.B) + (i % 2 ? 0.9 : -0.7) + rand(-0.2, 0.2);
+      const d = V(Math.cos(i * 2.4), 0, Math.sin(i * 2.4)).multiplyScalar(1.7);
+      const p = c.B.clone().add(d), q = c.B.clone().sub(d);
+      line(p, q, i % 2 ? 0x2fae74 : 0x6a2ce0, 0.26, 0.3, c.ang(p, q), { thin: 0 });
+      spr({ tex: TEX.smoke(), pos: p, color: C.shadowDeep, add: false, s0: [0.6, 1.2], s1: [0.9, 1.6], life: 0.35, a0: 0.8 });
+      slash(c.B, 0x6a2ce0, 2.5, a, { life: 0.34, flip: i % 2 === 1 });
+      slash(c.B, 0x3cc489, 1.5, a + 0.25, { life: 0.24, flip: i % 2 === 1, delay: 0.03 });
+      burst(c.B, 6, { tex: TEX.feather, color: [C.shadow, C.wind], size: 0.26, speed: 3, life: 0.5, spin: 8, shrink: 0.6 });
+      glow(c.B, C.shadowDeep, 1.5, 0.22);
+      if (i === 4) c.flash(c.B, C.shadow, 2, 0.3);
+    },
+  };
+  // 氷華城（アイリス）: 氷の柱が輪になって立ち上がり、しばらくして砕け散る
+  R.hyokajo = {
+    cast(c, e) {
+      if (e.pulse) {
+        const at = c.Bf;
+        for (let i = 0; i < 18; i++) {
+          const q = (i / 18) * Math.PI * 2, d = V(Math.cos(q), 0, Math.sin(q));
+          spr({ tex: TEX.shard(), pos: at.clone().add(d.clone().multiplyScalar(1.5)).add(V(0, rand(0.4, 1.4), 0)), color: i % 2 ? 0x2f9cff : 0xa8e0ff, add: false, s0: [0.5, 1.3], s1: [0.2, 0.5], vel: d.multiplyScalar(rand(4, 6)), life: 0.55, rot: rand(0, 6), rotV: rand(-9, 9), a0: 1 });
+        }
+        ring(at, C.ice, 4, 0.6); ring(at, C.iceW, 3, 0.45, { delay: 0.06 });
+        flat({ tex: TEX.disc(), pos: at.clone().add(V(0, 0.03, 0)), color: 0x2a78b8, s0: [2, 2], s1: [8, 8], life: 1.1, a0: 0.5 });
+        burst(at.clone().add(V(0, 0.8, 0)), 26, { tex: TEX.flake, color: [C.ice, C.iceW], size: 0.26, speed: 5, life: 1, up: 0.5, spin: 5, drag: 1 });
+        c.flash(at.clone().add(V(0, 1, 0)), 0x5ab4ff, 3, 0.5, 10);
+        c.shake && c.shake(0.2);
+        return { mode: 'delay', t: 0.12 };
+      }
+      const at = c.Af;
+      for (let i = 0; i < 12; i++) {
+        const q = (i / 12) * Math.PI * 2, h = i % 2 ? 1.5 : 2.2;
+        spr({ tex: TEX.shard(), pos: at.clone().add(V(Math.cos(q) * 1.6, 0, Math.sin(q) * 1.6)), center: [0.5, 0], color: i % 2 ? 0x2f9cff : 0x9adcff, add: false, s0: [0.4, 0.1], s1: [0.6, h], life: 2.4, delay: i * 0.03, ease: 'out', a0: 0.85, fn: (p, k) => { p.obj.scale.y = h * Math.min(1, k * 8); p.mat.opacity = k < 0.85 ? 0.85 : 0.85 * (1 - k) / 0.15; } });
+      }
+      spr({ tex: TEX.hex(), pos: at.clone().add(V(0, 1, 0)), color: C.ice, s0: [0.8, 0.8], s1: [3.6, 3.6], life: 1, a0: 0.9, ease: 'out' });
+      ring(at, C.ice, 3, 0.8);
+      flat({ tex: TEX.disc(), pos: at.clone().add(V(0, 0.03, 0)), color: 0x2a78b8, s0: [1, 1], s1: [4.2, 4.2], life: 2.4, a0: 0.45 });
+      for (const q of c.allies || []) spr({ tex: TEX.hex(), pos: q.clone().add(V(0, 0.9, 0)), color: C.iceW, s0: [0.3, 0.3], s1: [1.4, 1.4], life: 0.8, delay: 0.2, a0: 0.8 });
+      c.flash(at.clone().add(V(0, 1, 0)), 0x5ab4ff, 2, 0.8, 8);
+      return { mode: 'now' };
+    },
+    hit(c) { burst(c.B, 7, { tex: TEX.flake, color: [C.ice, C.iceW], size: 0.24, speed: 1.6, life: 0.9, up: 0.7, spin: 3 }); glow(c.B, C.ice, 1.6, 0.4); },
+  };
+  // 黒雷葬（ヴァレン）: 黒い炎が残り、その中へ紫の雷が落ち続ける
+  R.kokurai = {
+    cast(c, e) {
+      if (!e.pulse) {
+        burst(c.A, 10, { tex: TEX.smoke, color: C.ashDark, size: 0.6, speed: 1.2, life: 0.5, add: false, shrink: 1.4 });
+        const s = c.launch({ kind: 'orb', color: C.ash, core: C.ashDark, size: 1.1, speed: 8, trail: 7 }, () => {
+          R.kaijin.boom(c);
+          flat({ tex: TEX.disc(), pos: c.Bf.clone().add(V(0, 0.03, 0)), color: C.ashDark, s0: [4, 4], s1: [5.4, 5.4], life: 3.6, add: false, a0: 0.8 });
+          flat({ tex: TEX.ring(), pos: c.Bf.clone().add(V(0, 0.05, 0)), color: C.ash, s0: [5, 5], s1: [5.6, 5.6], life: 3.6, a0: 0.7, rotV: 0.8 });
+        });
+        return { mode: 'delay', t: s ? s.dur : 0 };
+      }
+      const at = c.Bf;
+      for (let j = 0; j < 3; j++) {
+        const q = rand(0, 6.28), r = j ? rand(0.6, 2) : 0, b = at.clone().add(V(Math.cos(q) * r, 0, Math.sin(q) * r));
+        for (let i = 0; i < 2; i++) spr({ tex: TEX.bolt((i + j) % 3), pos: b.clone().add(V(0, 3.2, 0)), color: i ? C.ash : 0xf4e8ff, s0: [i ? 0.8 : 0.45, 6.4], s1: [i ? 0.5 : 0.25, 6.4], life: 0.34, delay: j * 0.09 + i * 0.03, a0: 1, ease: 'lin', fn: (p, k) => { p.mat.opacity = (Math.floor(k * 10) % 2 ? 0.45 : 1) * (1 - k); } });
+        ring(b, C.ash, 1.3, 0.35, { delay: j * 0.09 });
+        for (let i = 0; i < 3; i++) spr({ tex: TEX.shard(), pos: b.clone().add(V(rand(-0.5, 0.5), 0.1, rand(-0.5, 0.5))), center: [0.5, 0], color: i ? C.ash : C.ashDark, add: !!i, s0: [0.35, 0.3], s1: [0.55, rand(1, 1.8)], life: 0.5, delay: j * 0.09, a0: 0.95 });
+      }
+      c.flash(at.clone().add(V(0, 1, 0)), C.ash, 3, 0.35, 9);
+      return { mode: 'delay', t: 0.06 };
+    },
+    hit(c) { burst(c.B, 7, { tex: TEX.spark, color: [C.ash, 0xf4e8ff], size: 0.22, speed: 3.4, life: 0.4, up: 0.5 }); glow(c.B, C.ash, 1.6, 0.25); },
+  };
+  // 緋翼の天穿（カリナ）: 赤い翼が開き、空から赤い羽根の矢が降りそそぐ
+  R.hiyoku = {
+    cast(c) {
+      for (const s of [-1, 1]) for (let i = 0; i < 5; i++) spr({ tex: TEX.feather(), pos: c.A.clone().add(V(s * (0.3 + i * 0.26), 0.35 + i * 0.16, 0)), color: i % 2 ? 0xe02828 : 0xff6a5a, add: false, s0: [0.5, 0.5], s1: [0.95, 0.95], life: 0.6, delay: i * 0.03, rot: s * (0.5 + i * 0.22), vel: V(s * 0.6, 0.7, 0), a0: 1 });
+      for (let i = 0; i < 6; i++) spr({ tex: TEX.streak(), pos: c.A.clone().add(V(rand(-0.3, 0.3), 1 + i * 0.4, 0)), color: C.red, s0: [0.7, 0.16], s1: [1.5, 0.1], life: 0.3, vel: V(0, 13, 0), delay: 0.08 + i * 0.03, rot: Math.PI / 2 });
+      glow(c.A, 0xa01818, 1.8, 0.4);
+      c.flash(c.A, C.red, 2, 0.4, 8);
+      return { mode: 'shot', shot: { kind: 'arrow', fromSky: true, speed: 18, tint: 0xff6a5a, streak: { color: C.red, w: 0.18 } }, gap: 0.08, delay: 0.32 };
+    },
+    hit(c) {
+      burst(c.B, 6, { tex: TEX.feather, color: [C.red, C.redW, 0xc02020], size: 0.34, speed: 2.8, life: 0.8, grav: 1.5, spin: 8, shrink: 0.7 });
+      ring(c.Bf, C.red, 1.2, 0.35);
+      glow(c.B, C.red, 1.7, 0.25);
+    },
+  };
+
   const api = {
     TEX, R,
     has: (id) => !!(id && R[id]),

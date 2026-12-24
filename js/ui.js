@@ -369,7 +369,7 @@
   }
   /** 難易度の 8 つのボタン（最高の等級つき） */
   function diffButtons(action, sel, maxOf) {
-    return `<div class="diffs8" role="group" aria-label="ミニゲームの難易度">${D.CRAFT_DIFF.map((C, i) => `<button type="button" class="d${i}" data-action="${action}" data-diff="${i}" aria-pressed="${i === sel}"><b>${esc(C.name)}</b><small>${i + 1}工程${maxOf(i) != null ? '・' + D.GRADES[maxOf(i)] + 'まで' : ''}</small></button>`).join('')}</div>`;
+    return `<div class="diffs8" role="group" aria-label="ミニゲームの難易度">${D.CRAFT_DIFF.map((C, i) => `<button type="button" class="d${i}" style="--i:${i};--r:${i >> 1}" data-action="${action}" data-diff="${i}" aria-pressed="${i === sel}"><b>${esc(C.name)}</b><small>${i + 1}工程${maxOf(i) != null ? '・' + D.GRADES[maxOf(i)] + 'まで' : ''}</small></button>`).join('')}</div>`;
   }
   /** ミニゲームの工程ごとの点の表 */
   function partsTable(res, total) {
@@ -1483,6 +1483,7 @@
       $('#x-retreat').focus({ preventScroll: true });
     },
     stop() {
+      if (this.fusing) this.fusing();
       cancelAnimationFrame(this.raf);
       Field.stop();
       const back = this.partyIds ? this.partyIds.filter(id => S().heroes[id]) : [];
@@ -1540,6 +1541,7 @@
         else if (e.type === 'proposalExpired') $('#x-proposal').hidden = true;
         else if (e.type === 'mission' || e.type === 'exit') { this.updateTop(); if (e.type === 'mission') this.logTask(); }
         else if (e.type === 'area') this.banner('' + e.name);
+        else if (e.type === 'fusion') this.fusion(e);
         else if (e.type === 'skillAwaken') this.banner(e.name + ' 覚醒');
         else if (e.type === 'raid') this.banner('防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : this.ex && this.ex.region ? '拠点を奪われた' : '守りきれなかった', !e.ok);
@@ -1561,7 +1563,7 @@
         this.menaced.add(u.id); this.menace.push(u.id);
       }
       const now = performance.now();
-      while (this.menace.length && now >= this.menaceAt) { const u = x.unitById(this.menace.shift()); if (u && u.alive) { this.menaceAt = now + 3200; this.warning(u); } }
+      while (this.menace.length && now >= this.menaceAt && !this.fusing) { const u = x.unitById(this.menace.shift()); if (u && u.alive) { this.menaceAt = now + 3200; this.warning(u); } }
     },
     /** 第93版: 強い敵にカメラを寄せ、赤い小窓を重ねてレベルと名前を見せ、すぐ元の画角に戻す。小窓が消えるまで、塔の中の時間は止まる */
     warning(u) {
@@ -1574,6 +1576,35 @@
       list.forEach((el, i) => setTimeout(() => el.classList.add('out'), ms + i * 25));
       setTimeout(() => { list.forEach(el => el.remove()); if (this.ex === x) Field.hold(false); }, ms + 420);
       if (window.Sound) window.Sound.play('warning');
+    },
+    /** 第94版: スキルの合成。時間を止めて、2つの技の絵が引き合い、ひびが入って砕け、1つの新しい絵になるまでを見せる（タップで飛ばす） */
+    fusion(e) {
+      const x = this.ex, T = D.TECHS[e.tech], [a, b] = e.from, box = $('#expedition');
+      if (this.fusing) this.fusing();
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, ms = calm ? 2000 : 4700;
+      const shards = (k) => Array.from({ length: 6 }, (_, i) => `<i class="fz-sh" style="--i:${i};--a:${i * 60 + 30}deg">${D.skillIcon(k)}</i>`).join('');
+      const side = (k, c) => `<div class="fz-old ${c}"><div class="fz-whole">${D.skillIcon(k)}<svg viewBox="0 0 100 100" aria-hidden="true"><path d="M50 50 38 30 44 18 36 4M50 50 72 40 78 24 92 22M50 50 60 70 52 82 60 98M50 50 28 62 14 58 4 70"/></svg></div>${shards(k)}<b>${esc(D.TECHS[k].name)}</b></div>`;
+      const el = document.createElement('button');
+      el.type = 'button'; el.id = 'x-fuse'; el.className = 'x-fuse k-' + e.tech + (calm ? ' calm' : ''); el.setAttribute('aria-label', `「${D.TECHS[a].name}」と「${D.TECHS[b].name}」が合わさり、「${T.name}」が生まれた`);
+      el.innerHTML = `<canvas class="fz-fx" aria-hidden="true"></canvas><div class="fz-stage"><i class="fz-aura"></i>${side(a, 'l')}${side(b, 'r')}<i class="fz-flash"></i><i class="fz-ring"></i><i class="fz-ring two"></i><div class="fz-new">${D.skillIcon(e.tech)}</div></div><strong class="fz-name">${esc(T.name)}</strong>`;
+      const back = document.activeElement;
+      Field.spotlight(e.unit, ms + 900);                      // 黒い画面が明けたとき、技を放つ英雄が映っているように
+      this.focusUntil = performance.now() + ms; Field.hold(true);
+      const timers = [];
+      const end = () => {
+        if (this.fusing !== end) return;
+        this.fusing = null; timers.forEach(clearTimeout); el.classList.add('out'); setTimeout(() => { if (fx) fx.stop(); el.remove(); }, 260);
+        if (this.ex === x) { this.focusUntil = 0; Field.hold(false); if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true }); }
+      };
+      this.fusing = end;
+      el.addEventListener('click', end);
+      box.appendChild(el); el.focus({ preventScroll: true });
+      const fx = window.FuseFX ? FuseFX.start(el.querySelector('.fz-fx'), e.tech, { still: calm ? 4200 : null, y: () => el.querySelector('.fz-stage').offsetTop }) : null;
+      el.fx = fx;
+      const snd = (n, t) => timers.push(setTimeout(() => window.Sound && window.Sound.play(n), t));
+      if (!calm) { snd('skill', 1500); snd('crit', 2050); }
+      snd('promote', calm ? 200 : 2950);
+      timers.push(setTimeout(end, ms));
     },
     /** 第49版: 戦いが終わった。結果の画面でエラーが出ても、簡単な結果の画面で待機室へ戻れるようにする */
     onEnd(e) {
@@ -1877,6 +1908,7 @@
         ${reward.promoted ? `<p class="note gold">${esc(nameOf(reward.promoted.id))}は ★${reward.promoted.star} に昇級した（Lv上限 ${reward.promoted.maxLv}）${reward.promoted.memory ? `<br><span class="memory-flash">記憶がよみがえった。「${esc(reward.promoted.memory)}」</span>` : ''}</p>` : ''}
         ${e.trial && !win ? '<p class="note">試練は突破できなかった。けがが治ったら、また挑める</p>' : ''}
         ${(reward.learned || []).length ? `<p class="note gold">閃き: ${reward.learned.map(l => `${esc(nameOf(l.heroId))}が技${D.skillIcon(l.tech)}「${esc(D.TECHS[l.tech].name)}」を覚えた（${esc(D.INSPIRE_NAMES[l.cond])}）`).join('、')}</p>` : ''}
+        ${(reward.fusions || []).map(f => `<p class="note gold">合成: ${esc(nameOf(f.heroId))}の${f.from.map(k => `「${esc(D.TECHS[k].name)}」`).join('と')}が、${D.skillIcon(f.tech)}「${esc(D.TECHS[f.tech].name)}」になった</p>`).join('')}
         ${(reward.artUps || []).length ? `<p class="muted center">術: ${reward.artUps.map(a => `${esc(nameOf(a.id))}${a.training ? '（修行）' : ''}が「${esc(a.name)}」${a.learned ? 'を覚えた' : a.evolved ? (a.awakened ? 'に覚醒した' : 'に進化した') : ' Lv' + a.lv + 'になった'}`).join('・')}</p>` : ''}
         ${(reward.techUps || []).length ? `<p class="muted center">技: ${reward.techUps.map(t => `${esc(nameOf(t.id))}の「${esc(t.name)}」${t.evolved ? `が${t.rank}ランクに${t.awakened ? '覚醒した' : '進化した'}` : `が ${t.rank} Lv${t.lv}になった`}`).join('・')}</p>` : ''}
         ${Object.keys(reward.drops || {}).length ? `<div class="loot-grid" aria-label="手に入れた素材"><p class="lg-title">手に入れた素材</p>${Object.entries(reward.drops).map(([k, n]) => `<span class="lg-it">${ic(k)}<b>${esc(D.MATERIALS[k].name)}</b><em>×${n}</em></span>`).join('')}</div>` : ''}
