@@ -572,7 +572,7 @@
     hunger: { name: '空腹', icon: '', mult: 0.85, msg: '{n}が空腹状態、能力値が15%減少' },
   };
   // 英雄の今の行動（戦闘の映像の英雄一覧に出す）
-  const ACTIONS = { attack: '攻撃', skill: 'スキル', heal: '回復', guard: '防御', slack: 'サボり', freeze: '立ちすくむ', wait: '待機', down: '戦闘不能', investigate: '調査', follow: '同行', explore: '探索', move: '移動', flee: '逃走' };
+  const ACTIONS = { attack: '攻撃', skill: 'スキル', heal: '回復', guard: '防御', slack: 'サボり', freeze: '立ちすくむ', dodge: '移動', wait: '待機', down: '戦闘不能', investigate: '調査', follow: '同行', explore: '探索', move: '移動', flee: '逃走' };
 
   // ---------- 提案（英雄がマスターに何かを提案する） ----------
   // 待機所での提案。accept で信頼度が上がり、断ると少し下がる

@@ -1431,3 +1431,18 @@ i.ii, .res i.ii { display: inline-block; position: static; width: 1.3em; height:
 
 /* 第91版: 武器・防具の絵が暗い枠に沈まないよう、枠の中を明るい青灰色に */
 .inv-icon, .wl-icon, .forge-card .fc-icon, .forge-result .fc-icon { background: radial-gradient(circle at 50% 42%, #55627c, #2a3346 78%); }
+
+/* 第92版: 防いだときの数字・大技の名前・「よけろ」 */
+.num.guarded { color: #a9b8cc; font-size: 12px; }
+.num.heavy { color: #ffb4a4; font-size: 13px; font-family: inherit; background: rgba(48, 6, 6, .78); border: 1px solid #e0523c; padding: 1px 8px; border-radius: 6px; }
+.x-dodge { position: absolute; left: 50%; bottom: calc(124px + var(--list-h, 120px) + var(--safe-b)); z-index: 13; width: 148px; height: 56px; margin-left: -74px; border: 2px solid #ff7a5c; border-radius: 10px; background: linear-gradient(#a8261c, #6d120e); color: #fff; font-family: inherit; font-weight: 900; font-size: 22px; line-height: 1; letter-spacing: .12em; text-indent: .12em; box-shadow: 0 0 22px rgba(255, 80, 50, .55); animation: dodge-pulse .5s ease-in-out infinite alternate; }
+.x-dodge[hidden] { display: none; }
+.x-dodge:active { transform: scale(.96); }
+.x-dodge:focus-visible { outline: 3px solid #1a0604; outline-offset: 2px; }
+@keyframes dodge-pulse { to { box-shadow: 0 0 34px rgba(255, 110, 70, .95); } }
+@media (prefers-reduced-motion: reduce) { .x-dodge { animation: none; } }
+@media (orientation: landscape) {
+  .x-dodge { bottom: calc(22px + var(--sys-h, 64px) + var(--safe-b)); left: auto; right: calc(64px + var(--safe-r, 0px)); margin-left: 0; }
+}
+.hrow.danger { border-color: #ff6a4a; box-shadow: 0 0 12px rgba(255, 90, 60, .7); }
+@media (orientation: portrait) and (max-height: 700px) { .x-dodge { left: 8px; margin-left: 0; height: 48px; } }

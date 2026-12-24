@@ -1470,7 +1470,7 @@
       document.body.classList.add('in-tower');
       $('#x-floor').textContent = this.ex.label;
       $('#x-retreat').textContent = this.ex.region ? '帰還' : '撤退';    // 第42版
-      $('#x-log').innerHTML = ''; $('#x-sys').hidden = true;
+      $('#x-log').innerHTML = ''; $('#x-sys').hidden = true; $('#x-dodge').hidden = true; this.dodgeSlow = this.dodgeRest = 0;
       { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
       $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.warnAt = this.warnManyAt = 0;
       $('#x-proposal').hidden = true;
@@ -1506,13 +1506,28 @@
       const dt = Math.min(0.1, (now - this.last) / 1000);
       this.last = now;
       if (this.ex && !this.paused && !this.ending) {
-        this.acc += dt * S().speed * (this.cmd ? 0.3 : 1);
+        this.acc += dt * S().speed * (this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
         let n = 0;
         while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running') { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
+        this.updateDodge(now);
         if (Math.floor(now / 250) !== this.loop.k) { this.loop.k = Math.floor(now / 250); this.updateList(); this.updateTop(); }
         if (this.ex && !this.ending && this.ex.state !== 'running' && this.ex.result) this.onEnd(Object.assign({ type: 'end' }, this.ex.result));   // 第49版: 終わりの知らせを取りこぼしても結果へ
       }
       if (this.ex) this.raf = requestAnimationFrame(t => this.loop(t));
+    },
+    /** 第92版: 大技の範囲に、気づいていない英雄がいる間だけ「よけろ」を出す。押せるように、出た直後は少しゆっくりになる（続けては遅くしない） */
+    updateDodge(now) {
+      const b = $('#x-dodge'), L = this.ex && !this.ending && this.ex.state === 'running' && Field.dangerSeen() ? this.ex.dodgeNeeded() : [], on = L.length > 0;
+      if (on && b.hidden && !(this.dodgeRest > now)) { this.dodgeSlow = now + 1300; this.dodgeRest = now + 9000; }
+      if (!on) this.dodgeSlow = 0;
+      if (b.hidden === on) { if (on) { Field.alertUnits(L); } for (const h of this.ex.heroes) { const c = document.getElementById('hr-' + h.id); if (c) c.classList.toggle('danger', L.includes(h)); } if (on) { b.style.setProperty('--list-h', $('#x-list').offsetHeight + 'px'); b.style.setProperty('--sys-h', $('#x-sys').offsetHeight + 'px'); } b.hidden = !on; }
+    },
+    orderDodge() {
+      if (!this.ex) return;
+      const r = this.ex.orderDodge();
+      this.dodgeSlow = 0;
+      $('#x-dodge').hidden = true; $('#x-order').focus({ preventScroll: true });
+      if (r.ok) { this.handle(this.ex.events.splice(0)); this.updateList(); }
     },
     /** テスト用: 一気に最後まで進める */
     runFast(seconds) {
@@ -1574,7 +1589,7 @@
     /** 第49版: 戦いが終わった。結果の画面でエラーが出ても、簡単な結果の画面で待機室へ戻れるようにする */
     onEnd(e) {
       if (this.ending) return;
-      this.ending = true; this.endAt = Date.now();
+      this.ending = true; this.endAt = Date.now(); $('#x-dodge').hidden = true;
       try { this.closeCmd(); $('#x-proposal').hidden = true; this.banner(e.reason === 'return' ? '帰還' : e.win ? '勝利' : e.reason === 'retreat' ? '撤退' : e.reason === 'timeout' ? '時間切れ' : e.reason === 'lost' ? '防衛失敗' : '全滅', !e.win); this.updateList(); } catch (err) { console.warn('end', err); }
       const x = this.ex;
       setTimeout(() => {
@@ -2224,6 +2239,7 @@
       case 'retreat-yes': modalOnClose = null; closeModal(); EX.paused = false; if (EX.ex) { EX.ex.retreat(); EX.handle(EX.ex.step(0)); } break;
       case 'x-unit': EX.tapUnit(el.dataset.uid); break;
       case 'x-order': EX.chooseOrder(el.dataset.type); break;
+      case 'x-dodge': EX.orderDodge(); break;
       case 'x-work': EX.toggleWork(el.dataset.kind); break;          // 第62版: 町の防衛の準備
       case 'x-ready': EX.readyTown(); break;
       case 'x-cancel': EX.closeCmd(); break;

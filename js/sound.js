@@ -422,6 +422,9 @@
           else if (e.kind === 'shot') this.play('shot', null, 70);
           else this.play('hit', null, 70);
           break;
+        case 'parry': this.play('clink', null, 90); break;      // 第92版
+        case 'dodge': this.play('miss', null, 120); break;
+        case 'windup': if (e.heavy) this.play('shot', null, 200); break;
         case 'skill': this.play('skill', null, 150); break;
         case 'death': this.play(e.side === 'hero' ? 'heroDown' : 'death', null, 120); break;
         case 'inspire': this.play('inspire'); break;
