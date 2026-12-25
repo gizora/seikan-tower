@@ -1529,3 +1529,8 @@ i.si-fused i.si:last-child { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 10
 .sub-report .sr-runs { gap: 0; }
 .sr-runs li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid rgba(255, 255, 255, .12); }
 .sr-runs li b { flex: none; } .sr-runs li span { margin-left: auto; font-size: 12px; text-align: right; color: #c6d0e6; }
+/* 第101版: 待機室の下のメニューのアイコンを大きく。形ごとに見た目の大きさをそろえる */
+.dock button { gap: 0; }
+.dock button span { display: grid; place-items: center; height: 31px; font-size: 29px; }
+.dock [data-action="party"] span { font-size: 33px; }
+@media (max-width: 380px) { .dock button span { height: 28px; font-size: 26px; } .dock [data-action="party"] span { font-size: 30px; } }
