@@ -1459,10 +1459,35 @@
     nerai: { cut: [0.12, 0.25, 0.44, 0.56, 0.76, 0.9], plan: { delay: 0.44 } },
     ame: { cut: [0.1, 0.2, 0.32, 0.46, 0.64, 0.78], plan: { delay: 0.32 } },
     hiyoku: { cut: [0.12, 0.25, 0.46, 0.64, 0.82, 0.96], plan: { delay: 0.46 }, leap: [0.6, 0.12, 0.72] },
+    // 第103版: ヴァレンとアイリス。「技@英雄」はその英雄だけの動き / late = 光の演出を出す時刻 / toss = 炎が手を離れる時刻
+    kaen: { cut: [0.12, 0.3, 0.42, 0.5, 0.7, 0.84], toss: 0.44 },
+    kaijin: { cut: [0.14, 0.34, 0.42, 0.52, 0.86, 1.0], toss: 0.38 },
+    raigeki: { cut: [0.1, 0.34, 0.4, 0.46, 0.72, 0.86], hit: 0.42, late: 0.12 },
+    kokurai: { cut: [0.16, 0.28, 0.56, 0.7, 0.86, 1.3, 1.45], toss: 0.58, leap: [0.1, 0.14, 0.76] },
+    iyashi: { cut: [0.14, 0.38, 0.5, 0.66, 0.95, 1.1], hit: 0.5, late: 0.44 },
+    seiken: { cut: [0.12, 0.32, 0.4, 0.46, 0.72, 0.86], hit: 0.42, late: 0.15 },
+    teppeki: { cut: [0.16, 0.24, 0.4, 0.62, 0.84, 0.98], hit: 0.2, late: 0.18 },
+    hyouka: { cut: [0.1, 0.22, 0.36, 0.44, 0.68, 0.82], hit: 0.39, step: [0.5, 0.1, 0.2, 0.55, 1.2] },
+    hyokajo: { cut: [0.14, 0.42, 0.5, 0.64, 1.0, 1.2, 1.35], hit: 0.52, late: 0.52 },
+    'kaiten@iris': { cut: [0.2, 0.28, 0.36, 0.44, 0.58, 0.8, 0.95], hit: 0.34, late: 0.14 },
+    'shippu@iris': { cut: [0.12, 0.24, 0.32, 0.42, 0.62, 0.76], hit: 0.28, step: [0.6, 0.1, 0.28, 0.55, 1.2] },
+    daichi: { cut: [0.16, 0.28, 0.5, 0.58, 0.86, 1.02, 1.16], hit: 0.52, late: 0.5, leap: [0.12, 0.16, 0.52] },
+    'iyashi@iris': { cut: [0.12, 0.36, 0.5, 0.66, 0.98, 1.14], hit: 0.56, late: 0.5 },
+    'seiken@iris': { cut: [0.12, 0.36, 0.44, 0.52, 0.78, 0.92], hit: 0.46, late: 0.19 },
+    'tsuranuki@iris': { cut: [0.1, 0.26, 0.33, 0.46, 0.66, 0.8], hit: 0.3, step: [0.4, 0.24, 0.31, 0.52, 1.45] },
+    'senpu@iris': { cut: [0.1, 0.19, 0.28, 0.38, 0.5, 0.72, 0.86], hit: 0.4, late: 0.25 },
+    sutemi: { cut: [0.14, 0.26, 0.34, 0.46, 0.66, 0.8], hit: 0.3, step: [0.7, 0.14, 0.3, 0.5, 0.95] },
+    renda: { cut: [0.1, 0.2, 0.3, 0.4, 0.54, 0.7, 0.84], plan: { t: 0.13, gap: 0.1 }, step: [0.35, 0.02, 0.1, 0.6, 1.15] },
   };
+  /** 第103版: この技で使う動き（英雄ごとの動きがあれば、そちら） */
+  function moveOf(e, rec) {
+    const u = rec && rec.u; if (!u || u.side !== 'hero' || e.pulse) return null;
+    const M = MOVES[e.tech + '@' + u.heroId] || MOVES[e.tech];
+    return M && S.hasMove && S.hasMove(u.heroId, e.tech) ? M : null;
+  }
   function moveBegin(e, rec) {
-    const M = MOVES[e.tech], u = rec.u;
-    if (!M || u.side !== 'hero' || !S.hasMove || !S.hasMove(u.heroId, e.tech)) return null;
+    const M = moveOf(e, rec), u = rec.u;
+    if (!M) return null;
     if (M.shadow && rec.move && rec.move.id === e.tech) { rec.move.struck = true; rec.move.t = Math.max(rec.move.t, M.shadow[3]); return M; }
     moveEnd(rec); boutEnd(rec); rec.blink = null; rec.gesture = null;
     const q = units[e.to], m = rec.move = { M, id: e.tech, t: 0, q, dx: 0, dy: 0 };
@@ -1762,8 +1787,9 @@
         if (from && !e.pulse) from.castT = 0.6;
         // 第71版: 技ごとの見た目（TechFX）。前のエフェクト（✦）を選んでいるときは前のまま
         if (!e.enemy && from && from.u.side === 'hero' && root.TechFX && TechFX.has(e.tech) && sheetStyle() !== 'old') {
-          let plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
-          const mv = moveBegin(e, from); if (mv) plan = Object.assign({}, plan, mv.plan || (plan.mode === 'delay' ? { t: mv.hit } : null));   // 第102版: 刃が届く瞬間に当てる
+          const pre = moveOf(e, from), cast = () => (world && ex ? TechFX.cast(e.tech, techCtx(e, e.to), e) : null);
+          let plan = pre && pre.late != null ? (later(pre.late, cast), { mode: 'delay', t: pre.hit }) : cast();   // 第103版: 構えに合わせて、光を遅らせる
+          const mv = moveBegin(e, from); if (mv) plan = Object.assign({}, plan, mv.plan || (plan.mode === 'delay' ? { t: mv.toss ? plan.t + mv.toss : mv.hit } : null));   // 第102版: 刃が届く瞬間に当てる
           if (e.skill === 'aoe') bigShock[e.from] = true;   // 第78版: 当たったときに大きい波紋
           volley[e.from] = { frame: frameNo, n: 0, aoe: 0, plan, tech: e.tech, to0: e.to };
           if (e.skill === 'heal_all' || e.skill === 'taunt') delete volley[e.from];
@@ -1884,9 +1910,9 @@
       ang(a, b) { const p = world.toScreen(a), q = world.toScreen(b); return Math.atan2(-(q.y - p.y), q.x - p.x); },
       flash(v, color, power, life, dist) { flash(v.x, v.y, v.z, color, power, life, dist); },
       sheet(key, v, flip, color) { return W3.sheetBillboard && sheetAt(key, v.x, v.y + 0.02, v.z + 0.08, flip, color); },
-      later,
+      later, toss: (moveOf(e, A) || {}).toss || 0,
       // 飛び道具（相手へ。相手がいなければ技の場所へ）
-      launch(o, onArrive) { if (!A) return null; return launchShot(A, B, onArrive, Object.assign({ toPos: B ? null : { x: Bf.x, y: Bf.y, z: Bf.z } }, o)) || null; },
+      launch(o, onArrive) { if (!A) return null; const M = moveOf(e, A); return launchShot(A, B, onArrive, Object.assign({ delay: M && M.toss || 0, toPos: B ? null : { x: Bf.x, y: Bf.y, z: Bf.z } }, o)) || null; },
     };
     if (A && !c.allies.length) c.allies = [];
     if (A) c.allies.push(feetOf(A));

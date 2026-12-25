@@ -513,7 +513,7 @@
     if (/run_/.test(pose) && M.poses.indexOf(pose) < 0) pose = pose.replace('run_', 'walk_');   // 第75版: 小走りの絵がない組は歩きの絵
     const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
     if (k < 0 || !g) return c;
-    const pad = /^t(tsuranuki|senpu)_/.test(pose) ? 64 : 32;                         // 第102版: 突き出した槍は、もっと広く
+    const pad = /^t(tsuranuki|senpu)_/.test(pose) ? 96 : /^tkaiten_/.test(pose) ? 64 : 32;                         // 第102版: 突き出した槍は、もっと広く
     if (wideReact) { c.width = c.height = F + pad; c.fit = (F + pad) / F; }        // 第93版: 掲げた武器の先が切れないよう、受けの動きは枠を広くする（足もとの位置は同じ。field.js が fit 倍の板に貼る）
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
@@ -521,8 +521,9 @@
     const big = ART && ART.big, has = w && big;
     const body = () => ctx.drawImage(J.sheet, k * F, 0, F, F, 0, 0, F, F);
     const hand = () => { if (J.hand) ctx.drawImage(J.hand, k * F, 0, F, F, 0, 0, F, F); };
-    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, big, bigImg);
+    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, big, bigImg), plate = (type, x, y, m, thick) => putPlated(ctx, w, type, x, y, m, thick, big, bigImg);
     if (set === 'dir') {                     // 向きの絵: 武器は下げて持つ（第44版と同じ）
+      if (has && w.type === 'shield' && g.away) plate('shieldBody', g.bx, g.by - 1, g.sh, 2);      // 第103版: 裏が見える盾は、腕と体の向こう側
       body();
       if (has) drawWeapon(c, Object.assign({}, g, { a: 86, ba: 94, staffA: -84 }), w, pose, big, bigImg);
       return c;
@@ -535,20 +536,21 @@
       if (has && g.drawn) { put(w.type, g.x, g.y, g.a); hand(); }
       return c;
     }
+    if (has && w.type === 'shield' && g.away) plate('shieldBody', g.bx, g.by - 1, g.sh, 2);
     body();
     if (!has) { hand(); return c; }
     switch (w.type) {
-      case 'shield': put('sword', g.x, g.y, g.a); hand(); put('shieldBody', g.bx + 1, g.by - 1, 0); break;      // 盾は左のこぶしの前
+      case 'shield': put('sword', g.x, g.y, g.a); hand(); if (!g.away) plate('shieldBody', g.bx, g.by - 1, g.sh, 2); break;      // 盾は左のこぶしが裏の持ち手を握る
       case 'spear': case 'fork': put(w.type, (g.x + g.bx) / 2, (g.y + g.by) / 2, g.wa != null ? g.wa : g.a); hand(); break;              // 両手で柄を持つ
-      case 'bow': case 'crossbow': put(w.type, g.bx, g.by, g.bowa || 0); hand(); break;                             // 左手で持つ（第102版: 空へ向けるときは傾ける）
+      case 'bow': case 'crossbow': plate(w.type, g.bx, g.by, tiltOf(g.bowa), 0); hand(); break;                             // 左手で持つ（第102版: 空へ向けるときは傾ける）
       case 'staff': case 'wand': {       // 手が高いときは柄の上のほうを握る（杖の先が絵の上で切れないように）
         const wa = g.wa != null ? g.wa : -90, r = wa * Math.PI / 180, k = w.type === 'staff' ? Math.max(0, Math.min(26, 40 - g.y)) : 0;
         put(w.type, g.x - Math.cos(r) * k, g.y - Math.sin(r) * k, wa); hand(); break;
       }
       case 'orb': hand(); put('orb', g.x + 7, g.y + 1, 0); break;
-      case 'tome': hand(); put('tome', g.x + 8, g.y + 3, 0); break;
+      case 'tome': hand(); plate('tome', g.x + 6, g.y + 1, g.tm, 2); break;
       case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); hand(); break;
-      case 'knuckle': hand(); put('knuckle', g.bx, g.by, 0); put('knuckle', g.x, g.y, 0); break;
+      case 'knuckle': hand(); plate('knuckle', g.bx, g.by, g.kl, 0); plate('knuckle', g.x, g.y, g.kr, 0); break;
       default: put(w.type, g.x, g.y, g.a); hand(); break;
     }
     return c;
@@ -569,9 +571,10 @@
     const i = Math.max(0, A.poses.indexOf(pose) >= 0 ? A.poses.indexOf(pose) : A.poses.indexOf(pose.replace(/\d$/, '0')));
     const g = c.getContext('2d');
     g.imageSmoothingEnabled = false;
-    g.drawImage(I.sheet, i * F, 0, F, F, 0, 0, F, F);
     const name = A.poses[i];
     let gp = A.grips[name];
+    if (gp && gp.away && w && w.type === 'shield' && ART && ART.big && !NO_WEAPON_POSES.has(name)) putPlated(g, w, 'shieldBody', gp.bx, gp.by - 1, gp.sh, 2, ART.big, bigImg);
+    g.drawImage(I.sheet, i * F, 0, F, F, 0, 0, F, F);
     // 第44版: 正面・後ろ・斜め後ろの絵では、腕の向きが画面で読みにくいので、武器は下げて持つ形にそろえる
     if (gp && /^(f|b|bd)(walk|idle)/.test(name)) gp = Object.assign({}, gp, { a: 86, ba: 94, staffA: -84 });
     if (w && ART && ART.big && !NO_WEAPON_POSES.has(name)) drawWeapon(c, gp, w, name, ART.big, bigImg);
@@ -632,25 +635,89 @@
     }
     ctx.drawImage(imgs[type], ai * CELL, row * CELL, CELL, CELL, X, Y, CELL, CELL);
   }
+  // 第103版: 盾・聖典・籠手・弓を、腕の向きに合わせて傾ける。m = [右 x, 右 y, 上 x, 上 y, 表の向き x, y, 表が見える度合い]（Blender の scripts/weapon_dirs.py）
+  //   thick = 厚み（ドット。0 = 板の横腹を描かない）。裏が見えるときは、暗い裏側と持ち手を描く
+  function platedCanvas(w, type, m, thick, set, imgs) {
+    const CELL = set.meta.cell, row = tierRow(set, w.tier), k = 'pl:' + type + ':' + row + ':' + (w.mat || '') + ':' + m.join(',') + ':' + CELL;
+    if (cache[k]) return cache[k];
+    const flat = document.createElement('canvas'); flat.width = flat.height = CELL; putWeapon(flat.getContext('2d'), w, type, CELL / 2, CELL / 2, 0, set, imgs);
+    const src = flat.getContext('2d').getImageData(0, 0, CELL, CELL).data, out = document.createElement('canvas'); out.width = out.height = CELL;
+    const ctx = out.getContext('2d'), im = ctx.createImageData(CELL, CELL), d = im.data, H = CELL / 2, back = m[6] < 0;
+    let [a, b, e, f] = m; { const s = Math.abs(a * f - b * e); if (s < 0.2) { a += m[4] * (0.2 - s); b += m[5] * (0.2 - s); } }      // ほとんど真横のときも、線より少し太く残す
+    const det = a * f - b * e || 0.01, edge = thick ? [44, 34, 40] : null;
+    const at = (x, y) => { const p = (x * f - y * e) / det, q = (y * a - x * b) / det, X = Math.floor(H + p), Y = Math.floor(H - q); if (X < 0 || Y < 0 || X >= CELL || Y >= CELL) return null; const i = (Y * CELL + X) * 4; return src[i + 3] > 128 ? [src[i], src[i + 1], src[i + 2], p, q] : null; };
+    const put = (x, y, c) => { const i = (y * CELL + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255; };
+    const lit = thick ? 0.8 + 0.24 * Math.max(0, m[6]) : 1, dir = back ? 1 : -1;
+    for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) {
+      const X = x + 0.5 - H, Y = y + 0.5 - H; let c = at(X, Y);
+      if (c) {
+        if (back && thick) { const g = (c[0] + c[1] + c[2]) / 3; c = [g * 0.42 + 26, g * 0.38 + 14, g * 0.36 + 8]; }
+        else c = [c[0] * lit, c[1] * lit, c[2] * lit];
+        put(x, y, c); continue;
+      }
+      for (let t = 1; t <= thick; t++) { const r = at(X - dir * m[4] * t, Y - dir * m[5] * t); if (r) { put(x, y, [r[0] * 0.5, r[1] * 0.48, r[2] * 0.5]); break; } }
+    }
+    if (edge) { const solid = (x, y) => x >= 0 && y >= 0 && x < CELL && y < CELL && d[(y * CELL + x) * 4 + 3] > 0, rim = [];                    // 縮めると切れるふちを、描き直す
+      for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) if (solid(x, y) && !(solid(x - 1, y) && solid(x + 1, y) && solid(x, y - 1) && solid(x, y + 1))) rim.push([x, y]);
+      for (const [x, y] of rim) put(x, y, edge); }
+    ctx.putImageData(im, 0, 0); return (cache[k] = out);
+  }
+  // 盾は、まん中がふくらんだ厚い板として描く（奥行きを比べて、手前の点だけ残す）。(0, 0) = 裏の持ち手を握るこぶし
+  function shieldCanvas(w, m, set, imgs) {
+    const CELL = set.meta.cell, row = tierRow(set, w.tier), k = 'sh3:' + row + ':' + (w.mat || '') + ':' + m.join(',') + ':' + CELL;
+    if (cache[k]) return cache[k];
+    const flat = document.createElement('canvas'); flat.width = flat.height = CELL; putWeapon(flat.getContext('2d'), w, 'shieldBody', CELL / 2, CELL / 2, 0, set, imgs);
+    const src = flat.getContext('2d').getImageData(0, 0, CELL, CELL).data, out = document.createElement('canvas'); out.width = out.height = CELL;
+    const ctx = out.getContext('2d'), im = ctx.createImageData(CELL, CELL), d = im.data, H = CELL / 2, zb = new Float32Array(CELL * CELL).fill(-1e9);
+    const has = (X, Y) => X >= 0 && Y >= 0 && X < CELL && Y < CELL && src[(Y * CELL + X) * 4 + 3] > 128, solid = (X, Y) => has(X, Y) && has(X - 1, Y) && has(X + 1, Y) && has(X, Y - 1) && has(X, Y + 1);      // 絵の輪郭線は外す（最後に描き直す）
+    let x0 = CELL, x1 = 0, y0 = CELL, y1 = 0;
+    for (let Y = 0; Y < CELL; Y++) for (let X = 0; X < CELL; X++) if (solid(X, Y)) { x0 = Math.min(x0, X); x1 = Math.max(x1, X + 1); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y + 1); }
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, R = Math.max(1, (x1 - x0) / 2);
+    const [a, b, e, f, nx, ny, nz] = m, rz = -e * ny + f * nx, uz = -nx * b + ny * a;               // 右と上の向きの奥行き（手前が +）
+    const dot = (p, q, h, c) => { const x = Math.floor(H + p * a + q * e + h * nx), y = Math.floor(H + p * b + q * f + h * ny), z = p * rz + q * uz + h * nz;
+      if (x < 0 || y < 0 || x >= CELL || y >= CELL || z <= zb[y * CELL + x]) return; const i = y * CELL + x; zb[i] = z; d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255; };
+    const lit = 0.8 + 0.24 * Math.max(0, nz);
+    for (let Y = y0; Y < y1; Y++) for (let X = x0; X < x1; X++) {
+      if (!solid(X, Y)) continue;
+      const i = (Y * CELL + X) * 4, c = [src[i] * lit, src[i + 1] * lit, src[i + 2] * lit], rim = !(solid(X - 2, Y) && solid(X + 2, Y) && solid(X, Y - 2) && solid(X, Y + 2)), L = Math.max(96, (c[0] + c[1] + c[2]) / 3), iron = [L * 0.58, L * 0.58, L * 0.64], lip = !(solid(X - 1, Y) && solid(X + 1, Y) && solid(X, Y - 1) && solid(X, Y + 1)), mid = Math.abs(X + 0.5 - cx) < 1, g = lip ? 0.62 : mid ? 1.2 : X + 0.5 < cx ? 1.04 : 0.88, face = c.map((v) => Math.min(255, v * g));
+      const wood = rim ? iron : (X - x0) % 5 === 0 ? [74, 50, 34] : [108, 76, 50];
+      for (let s = 0; s < 9; s++) {
+        const p = X + (s % 3) / 3 + 0.17 - cx, q = cy - (Y + Math.floor(s / 3) / 3 + 0.17), h = 1 + 3.4 * (1 - Math.min(1, p * p / (R * R)));
+        dot(p, q, h, wood); dot(p, q, h + 0.7, rim ? iron : wood); dot(p, q, h + 1.4, iron); dot(p, q, h + 2, face);
+      }
+    }
+    for (let q = -5; q <= 5; q += 0.4) for (let p = -1.2; p <= 1.2; p += 0.4) dot(p, q, Math.abs(q) > 4 ? 3 : 0.5, [172, 118, 70]);      // 持ち手の革
+    const on = (x, y) => x >= 0 && y >= 0 && x < CELL && y < CELL && zb[y * CELL + x] > -1e8, edge = [];
+    for (let y = 0; y < CELL; y++) for (let x = 0; x < CELL; x++) if (!on(x, y) && (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1))) edge.push((y * CELL + x) * 4);
+    for (const i of edge) { d[i] = 44; d[i + 1] = 34; d[i + 2] = 40; d[i + 3] = 255; }
+    ctx.putImageData(im, 0, 0); return (cache[k] = out);
+  }
+  /** m の向きで、(x, y) を中心に描く。向きがない絵は前のまま */
+  function putPlated(ctx, w, type, x, y, m, thick, set, imgs) {
+    if (!m || !imgs[type]) return putWeapon(ctx, w, type, x, y, 0, set, imgs);
+    if (type === 'shieldBody') { const s = shieldCanvas(w, m, set, imgs); ctx.drawImage(s, Math.round(x - s.width / 2), Math.round(y - s.height / 2)); return; }
+    const c = platedCanvas(w, type, m, thick, set, imgs), H = c.width / 2; ctx.drawImage(c, Math.round(x + (thick ? m[4] * 2 : 0) - H), Math.round(y + (thick ? m[5] * 2 : 0) - H));
+  }
+  const tiltOf = (deg) => { if (!deg || Math.abs(deg) < 4) return null; const r = deg * Math.PI / 180, c = +Math.cos(r).toFixed(2), s = +Math.sin(r).toFixed(2); return [c, s, s, -c, 0, 0, 1]; };
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
   function drawWeapon(c, g, w, pose, set, imgs) {
     set = set || ART; imgs = imgs || artImg;
     const meta = set.meta, CELL = meta.cell;
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
-    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, set, imgs);
+    const put = (type, x, y, deg) => putWeapon(ctx, w, type, x, y, deg, set, imgs), plate = (type, x, y, m, thick) => putPlated(ctx, w, type, x, y, m, thick, set, imgs);
     switch (w.type) {
       case 'sword': case 'greatsword': case 'axe': case 'katana': case 'mace': put(w.type, g.x, g.y, g.a); break;
       case 'spear': put('spear', g.x, g.y, g.staffA); break;                                   // 第52版: 槍は杖と同じ持ち方
-      case 'knuckle': put('knuckle', g.bx, g.by, 0); put('knuckle', g.x, g.y, 0); break;         // 籠手は両手
-      case 'tome': put('tome', g.x + 1, g.y - 4, 0); break;
-      case 'crossbow': put('crossbow', g.x + 1, g.y - 1, 0); break;
+      case 'knuckle': plate('knuckle', g.bx, g.by, g.kl, 0); plate('knuckle', g.x, g.y, g.kr, 0); break;         // 籠手は両手
+      case 'tome': plate('tome', g.x + 1, g.y - 4, g.tm, 2); break;
+      case 'crossbow': plate('crossbow', g.x + 1, g.y - 1, tiltOf(g.bowa), 0); break;
       case 'daggers': put('daggers', g.bx, g.by, g.ba); put('daggers', g.x, g.y, g.a); break;
-      case 'shield': put('shieldBody', g.bx + 3, g.by - 3, 0); put('sword', g.x, g.y, g.a); break;
+      case 'shield': if (!g.away) plate('shieldBody', g.bx, g.by - 1, g.sh, 2); put('sword', g.x, g.y, g.a); break;                       // away のときは artCanvas が体より先に描く
       case 'staff': case 'fork': put(w.type, g.x, g.y, g.staffA); break;
       case 'wand': put('wand', g.x, g.y, pose === 'atk1' ? g.a : -60); break;
       case 'orb': put('orb', g.x + 1, g.y - 5, 0); break;
-      case 'bow': put('bow', g.x + 1, g.y - 1, 0); break;
+      case 'bow': plate('bow', g.x + 1, g.y - 1, tiltOf(g.bowa), 0); break;
       default: break;
     }
   }

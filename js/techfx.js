@@ -246,10 +246,10 @@
     },
     hit(c) {
       const a = c.ang(c.A, c.B);
-      slash(c.B, C.wind, 2.4, a, { life: 0.3 });
+      slash(c.B, C.wind, 2.1, a, { life: 0.22, a0: 0.7 });
       burst(c.B, 10, { tex: TEX.feather, color: [C.wind, C.windW], size: 0.32, speed: 3.2, life: 0.6, up: 0.4, spin: 8, shrink: 0.6 });
       spr({ tex: TEX.swirl(), pos: c.B, color: C.wind, s0: [0.8, 0.8], s1: [2, 2], life: 0.4, rotV: 9, a0: 0.8 });
-      c.flash(c.B, C.wind, 2.6, 0.3);
+      c.flash(c.B, C.wind, 1.5, 0.25);
     },
   };
   // 回転斬り: 技を出した人のまわりを、青白い三日月がぐるりと回る
@@ -318,10 +318,19 @@
       c.flash(c.B, C.ice, 3.8, 0.45);
     },
   };
+  /** 第103版: 投げる前に、手もとで炎がふくらむ（c.toss = 手を離れる時刻） */
+  function gather(c, col, core, size) {
+    if (!c.toss) return;
+    const d = c.Bf.clone().sub(c.Af).setY(0).normalize(), p = c.A.clone().add(d.multiplyScalar(0.55)).add(V(0, 0.42, 0)), T = c.toss;
+    spr({ tex: TEX.glow(), pos: p, color: col, s0: [0.15, 0.15], s1: [size, size], life: T, a0: 0.95, fn: (q, k) => { q.mat.opacity = 0.95 * Math.min(1, k * 5) * (0.85 + 0.15 * Math.sin(k * 40)); } });
+    spr({ tex: TEX.glow(), pos: p.clone(), color: core, add: core !== C.ashDark, s0: [0.08, 0.08], s1: [size * 0.5, size * 0.5], life: T, a0: 1, fn: (q) => { q.mat.opacity = 1; } });
+    for (let i = 0; i < 8; i++) { const a = rand(0, 6.28), f = V(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0); spr({ tex: TEX.spark(), pos: p.clone().add(f), color: col, size: [0.2, 0.2], life: T * 0.5, delay: i * T * 0.06, vel: f.multiplyScalar(-1.8 / T), a0: 0.9 }); }
+  }
   // 灰燼（ヴァレン）: 黒い炎の玉が飛び、着いた所で紫黒の炎が噴き上がり、灰が舞い上がる
   R.kaijin = {
     cast(c) {
       burst(c.A, 8, { tex: TEX.smoke, color: C.ashDark, size: 0.5, speed: 1, life: 0.5, add: false, shrink: 1.4 });
+      gather(c, C.ash, C.ashDark, 1.1);
       const s = c.launch({ kind: 'orb', color: C.ash, core: C.ashDark, size: 0.85, speed: 7, trail: 6 }, () => R.kaijin.boom(c));
       return { mode: 'delay', t: s ? s.dur : 0 };
     },
@@ -347,6 +356,7 @@
   // 火球: 燃える球が飛んで、オレンジの爆発と火の粉
   R.kaen = {
     cast(c) {
+      gather(c, C.fire, 0xffe080, 1);
       const s = c.launch({ kind: 'fire', big: true }, () => R.kaen.boom(c));
       return { mode: 'delay', t: s ? s.dur : 0 };
     },
@@ -364,8 +374,9 @@
   // 雷撃: 手に電気がたまり、空から稲妻が落ちる
   R.raigeki = {
     cast(c) {
-      burst(c.A.clone().add(V(0, 0.4, 0)), 8, { tex: TEX.spark, color: [C.bolt, C.boltY], size: 0.2, speed: 1.6, life: 0.3 });
-      glow(c.A.clone().add(V(0, 0.4, 0)), C.bolt, 1.2, 0.3);
+      const hand = c.A.clone().add(V(0, 0.95, 0));   // 第103版: 上げた手
+      burst(hand, 10, { tex: TEX.spark, color: [C.bolt, C.boltY], size: 0.2, speed: 1.6, life: 0.3 });
+      glow(hand, C.bolt, 1, 0.3);
       return { mode: 'delay', t: 0.2 };
     },
     hit(c) {
@@ -472,8 +483,8 @@
       for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2 + rand(-0.15, 0.15); spr({ tex: TEX.streak(), pos: c.B.clone(), color: i % 2 ? C.orange : 0xffffff, center: [0, 0.5], s0: [0.4, 0.18], s1: [1.9, 0.06], life: 0.3, rot: a }); }
       spr({ tex: TEX.cross(), pos: c.B, color: C.orange, s0: [0.8, 0.8], s1: [2.6, 2.6], life: 0.3, rot: Math.PI / 4 });
       spr({ tex: TEX.ring(), pos: c.B, color: 0xffe0a0, s0: [0.4, 0.4], s1: [2.4, 2.4], life: 0.35 });
-      glow(c.B, C.orange, 2.2, 0.3);
-      c.flash(c.B, C.orange, 4, 0.4);
+      glow(c.B, C.orange, 1.1, 0.2);
+      c.flash(c.B, C.orange, 2, 0.3);
       c.shake && c.shake(0.18);
     },
   };
@@ -570,6 +581,7 @@
     cast(c, e) {
       if (!e.pulse) {
         burst(c.A, 10, { tex: TEX.smoke, color: C.ashDark, size: 0.6, speed: 1.2, life: 0.5, add: false, shrink: 1.4 });
+        gather(c, C.ash, C.ashDark, 1.4);
         const s = c.launch({ kind: 'orb', color: C.ash, core: C.ashDark, size: 1.1, speed: 8, trail: 7 }, () => {
           R.kaijin.boom(c);
           flat({ tex: TEX.disc(), pos: c.Bf.clone().add(V(0, 0.03, 0)), color: C.ashDark, s0: [4, 4], s1: [5.4, 5.4], life: 3.6, add: false, a0: 0.8 });
