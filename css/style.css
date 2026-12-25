@@ -871,7 +871,7 @@ body.in-tower .dbg-panel, body.in-tower .base-info { display: none; }
 @media (prefers-reduced-motion: reduce) { .bm-cloud, .bm-rock, .ch-pop, .bm-ship, .bm-ring, .bm-ring2 { animation: none; } }
 
 /* 第20版: 待機所の英雄は前のモデルの絵（ドットをくっきり） */
-.bm-hero .ch-img { image-rendering: pixelated; image-rendering: crisp-edges; }
+.bm-hero .ch-img { image-rendering: pixelated; image-rendering: crisp-edges; pointer-events: none; }   /* 触れる広さは .ch-hit だけで決める（武器の余白で隣の英雄をふさがない） */
 .bm-hero.sel .ch-shadow { fill: #ffe27a; opacity: .9; }
 .x-cam .fx-btn[data-style="old"] { color: #8a94b0; }
 

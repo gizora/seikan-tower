@@ -400,15 +400,15 @@
   function heroUrl(id, pose) {
     const c = SP.heroCanvasWide(defId(id), pose);
     let u = urlCache.get(c);
-    if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height }; urlCache.set(c, u); }
+    if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height, fit: c.fit || 1 }; urlCache.set(c, u); }
     return u;
   }
   function demoLine(id) { return ['……訓練の時間だ。', '魔力の流れが、きれい。', '風が気持ちいいね。', '今日もみんな無事でありますように。'][Number(id.slice(4)) % 4]; }
   function makeHero(id) {
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
-    e.innerHTML = `<ellipse class="ch-shadow" cx="0" cy="0" rx="13" ry="4.5" fill="rgba(0,0,0,.3)"/><g class="ch-flip"><image class="ch-img" preserveAspectRatio="none"/></g><g class="ch-icon"></g><rect class="ch-hit" x="-16" y="${-HERO_H + 6}" width="32" height="${HERO_H - 6}" fill="transparent"/>`;
-    const n = N.P;
-    const h = { id, el: e, x: n[0] + rnd(-60, 60), y: n[1] + rnd(-30, 30), node: 'P', route: [], act: 'wander', dest: null, wait: rnd(0, 2), face: 1, moving: false, arrived: null, iconKey: '', popT: rnd(3, 6), phase: Math.random() * 4 };
+    e.innerHTML = `<ellipse class="ch-shadow" cx="0" cy="0" rx="13" ry="4.5" fill="rgba(0,0,0,.3)"/><g class="ch-flip"><image class="ch-img" preserveAspectRatio="none"/></g><g class="ch-icon"></g><rect class="ch-hit" x="${-HERO_H / 2}" y="${-HERO_H}" width="${HERO_H}" height="${HERO_H}" fill="transparent"/>`;
+    const n = plazaSpot({ id });
+    const h = { id, el: e, x: n.x, y: n.y, node: 'P', route: [], act: 'wander', dest: null, wait: rnd(0, 2), face: 1, moving: false, arrived: null, iconKey: '', popT: rnd(3, 6), phase: Math.random() * 4 };
     return h;
   }
   function nearestNode(x, y) { let best = 'P', bd = 1e9; for (const [k, v] of Object.entries(N)) { const d = Math.hypot(v[0] - x, v[1] - y); if (d < bd) { bd = d; best = k; } } return best; }
@@ -421,20 +421,63 @@
     return out[0] === from ? out : [to];
   }
   const built = (k) => (levels[k] || 0) > 0;
+  // ---------- 第104版: 英雄同士が重ならないようにする ----------
+  const ROOM_X = 32, ROOM_Y = 56;                      // 立っている 2 人のあいだ（横か縦のどちらかが、これだけ離れていればよい）
+  const SEATS = [[0, -18], [0, 18], [1, -18], [1, 18], [2, 0], [3, 0]].map(([i, dx]) => ({ x: BENCHES[i].x + dx, y: BENCHES[i].y - 2 }));
+  const clash = (ax, ay, bx, by) => Math.abs(ax - bx) < ROOM_X && Math.abs(ay - by) < ROOM_Y;
+  const inside = (o) => o.bornT > 0 || o.inState === 'in' || o.inState === 'enter' || (!!ENTER_ACTS[o.dest] && !o.inState);
+  /** (x, y) に、ほかの英雄がいない（向かってもいない）か */
+  const isFree = (h, x, y) => !Object.values(heroes).some(o => o !== h && !inside(o) && clash(x, y, o.tx != null ? o.tx : o.x, o.ty != null ? o.ty : o.y));
+  const seatFor = (h) => SEATS.find(s => Math.abs(s.x - h.x) < 2 && Math.abs(s.y - h.y) < 2 && isFree(h, s.x, s.y)) || SEATS.filter(s => isFree(h, s.x, s.y)).sort(() => Math.random() - 0.5)[0] || plazaSpot(h);
+  /** 広場の空いている所（真ん中の噴水はよける） */
+  function plazaSpot(h) {
+    let p = null;
+    for (let i = 0; i < 40; i++) { const a = rnd(0, Math.PI * 2), r = rnd(0.62, 1); p = { x: PLAZA.x + Math.cos(a) * 150 * r, y: PLAZA.y + 10 + Math.sin(a) * 80 * r }; if (isFree(h, p.x, p.y)) return p; }
+    return p;
+  }
   function spotFor(h, info) {
+    let sp = spotOf(h, info);
+    if (!sp || info.quarrel || ENTER_ACTS[sp.act]) return sp;
+    for (let i = 0; i < 12 && !isFree(h, sp.x, sp.y); i++) sp = spotOf(h, info);
+    if (ENTER_ACTS[sp.act] || isFree(h, sp.x, sp.y)) return sp;
+    for (let i = 1; i <= 4; i++) for (const s of [1, -1]) if (isFree(h, sp.x + s * i * (ROOM_X + 2), sp.y)) return Object.assign(sp, { x: sp.x + s * i * (ROOM_X + 2) });
+    return Object.assign(sp, plazaSpot(h), { node: 'P', act: sp.act === 'work' ? 'plaza' : sp.act });
+  }
+  /** 前を行く英雄（同じ向き・戸口の順番待ち）に近づきすぎたら、少し待つ。長くは待たない */
+  function mustWait(h, ux, uy, dt) {
+    const near = Object.values(heroes).some(o => {
+      if (o === h || o.inState === 'in' || o.el.style.display === 'none') return false;
+      const dx = o.x - h.x, dy = o.y - h.y;
+      if (Math.abs(dx) >= ROOM_X || Math.abs(dy) >= ROOM_Y * 0.75) return false;
+      if (o.inState) return dx * ux + dy * uy > 0;                                     // 戸口で入る・出る人
+      if (!o.route.length || !(o.ux * ux + o.uy * uy > 0.3)) return false;               // すれ違いと、立っている人は、よけて通る
+      const f = dx * ux + dy * uy; return f > 1 || (Math.abs(f) <= 1 && o.id < h.id);
+    });
+    if (!near) { h.hold = Math.max(0, (h.hold || 0) - dt * 2); return false; }
+    h.hold = (h.hold || 0) + dt; if (h.hold > 6) h.hold = -3;
+    return h.hold > 0;
+  }
+  /** 立っている 2 人が重なっていたら、片方が別の所へ移る */
+  function keepApart() {
+    const L = Object.values(heroes).filter(o => !o.moving && !o.route.length && !o.inState);
+    for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) {
+      if (!clash(L[i].x, L[i].y, L[k].x, L[k].y)) continue;
+      const m = [L[k], L[i]].find(o => !(o.info && o.info.quarrel)); if (m && m.wait > 0.2) m.wait = 0.1;
+    }
+  }
+  function spotOf(h, info) {
     const ids = Object.keys(heroes);
-    const me = Math.max(0, ids.indexOf(h.id));
-    if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; return { x: (h.x + o.x) / 2 + (h.x < o.x ? -16 : 16), y: (h.y + o.y) / 2, act: 'quarrel', node: nearestNode(o.x, o.y) }; }
+    if (info.quarrel && heroes[info.quarrel]) { const o = heroes[info.quarrel]; return { x: (h.x + o.x) / 2 + (h.x < o.x || (h.x === o.x && h.id < o.id) ? -18 : 18), y: (h.y + o.y) / 2, act: 'quarrel', node: nearestNode(o.x, o.y) }; }
     const r = routine(h);
     const P = PLOTS;
     if (r === 'sleep' && !info.injured) { const d = dormDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act: 'sleep', node: 'DM' }; }   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る（第58版: 絵の扉の前）
     if (info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: 'sit', node: 'DM' };
-    if (r === 'meal') { const b = BENCHES[me % BENCHES.length]; return { x: b.x + (me >= 4 ? 10 : 0), y: b.y - 2, act: 'eat', node: 'P' }; }
+    if (r === 'meal') { const b = seatFor(h); return { x: b.x, y: b.y, act: 'eat', node: 'P' }; }
     if (info.activity === 'social') {
       const mate = ids.find(id => id !== h.id && heroes[id].info && heroes[id].info.activity === 'social' && (!heroes[id].partner || heroes[id].partner === h.id));
-      if (mate) { h.partner = mate; heroes[mate].partner = h.id; const o = heroes[mate]; const ox = o.tx != null ? o.tx : o.x, oy = o.ty != null ? o.ty : o.y; return { x: ox + 26, y: oy + 4, act: 'talk', node: 'P' }; }
-      const b = BENCHES[(me + 1) % BENCHES.length];
-      return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' };
+      if (mate) { h.partner = mate; heroes[mate].partner = h.id; const o = heroes[mate]; const ox = o.tx != null ? o.tx : o.x, oy = o.ty != null ? o.ty : o.y; const sd = h.x < ox ? -1 : 1, s = isFree(h, ox + sd * 34, oy + 4) ? sd : -sd; return { x: ox + s * 34, y: oy + 4, act: 'talk', node: 'P' }; }
+      const b = seatFor(h);
+      return { x: b.x, y: b.y, act: 'sit', node: 'P' };
     }
     if (info.activity === 'work' && info.work && built(info.work)) {
       const w = P[info.work];
@@ -444,7 +487,7 @@
       if (info.work === 'armory') return { x: w.x + rnd(-60, 60), y: w.y + rnd(84, 104), act: 'work', node: 'A' };   // 第67版: 鍛冶場の前で槌を振る（火花が散る）
     }
     if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-140, 140), y: P.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
-    if (info.activity === 'rest') { if (chance(0.5)) { const b = BENCHES[(me + 2) % BENCHES.length]; return { x: b.x, y: b.y - 2, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
+    if (info.activity === 'rest') { if (chance(0.5)) { const b = seatFor(h); return { x: b.x, y: b.y, act: 'sit', node: 'P' }; } return { x: N.DM[0] + rnd(-40, 40), y: N.DM[1] + rnd(0, 12), act: 'rest', node: 'DM' }; }
     // ふだん: 建っている施設をのぞいて回る
     const opts2 = [['plaza', 3]];
     for (const k of ['armory', 'alchemy', 'storage', 'dock', 'gate', 'training', 'farm', 'lumber', 'mine', 'dorm']) if (built(k)) opts2.push([k, 1]);
@@ -454,7 +497,7 @@
     let pick = Math.random() * tot, key = 'plaza';
     for (const [k, w] of opts2) { pick -= w; if (pick <= 0) { key = k; break; } }
     const nd = N[NODE_OF[key]];
-    if (key === 'plaza') { const a = rnd(0, Math.PI * 2); return { x: PLAZA.x + Math.cos(a) * rnd(90, 150), y: PLAZA.y + 10 + Math.sin(a) * rnd(50, 80), act: 'plaza', node: 'P' }; }
+    if (key === 'plaza') { return Object.assign(plazaSpot(h), { act: 'plaza', node: 'P' }); }
     if (key === 'memorial') return { x: MEMORIAL.x, y: MEMORIAL.y + 12, act: 'mourn', node: 'M' };
     if (key === 'gate') return { x: N.G[0] + rnd(-40, 30), y: N.G[1] + rnd(0, 20), act: 'visit-gate', node: 'G' };
     if (key === 'dock') return { x: N.DK[0] + rnd(-50, 40), y: N.DK[1] + rnd(-10, 10), act: 'visit-dock', node: 'DK' };
@@ -466,7 +509,7 @@
   function planRoute(h, sp) {
     const from = h.node && N[h.node] ? h.node : nearestNode(h.x, h.y);     // 第48版: 最後に通った点から歩き出す
     const nodes = routeTo(from, sp.node || nearestNode(sp.x, sp.y));
-    h.route = nodes.map(k => ({ x: N[k][0] + rnd(-6, 6), y: N[k][1] + rnd(-4, 4), k }));
+    h.route = nodes.map((k, i) => { const a = N[nodes[Math.max(0, i - 1)]], b = N[nodes[Math.min(nodes.length - 1, i + 1)]], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return { x: N[k][0] - (b[1] - a[1]) / L * 13 + rnd(-3, 3), y: N[k][1] + (b[0] - a[0]) / L * 9 + rnd(-2, 2), k }; });      // 第104版: 右側を歩く（すれ違うときに重なりにくい）
     if (h.route.length && Math.hypot(h.route[0].x - h.x, h.route[0].y - h.y) < 30) h.route.shift();
     h.route.push({ x: sp.x, y: sp.y });
     h.dest = sp.act; h.tx = sp.x; h.ty = sp.y;
@@ -728,7 +771,7 @@
     for (const info of list) {
       if (!heroes[info.id]) {
         heroes[info.id] = makeHero(info.id);
-        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = N.G[0]; h.y = N.G[1]; h.node = 'G'; h.el.classList.add('bm-arrive'); h.wait = 1.2; }   // 召喚所に現れる
+        if (sync.done && !info.demo) { const h = heroes[info.id]; h.x = N.G[0]; h.y = N.G[1]; h.node = 'G'; h.el.classList.add('bm-arrive'); h.wait = 0.6; h.bornT = Object.values(heroes).filter(o => o !== h && o.bornT != null && o.bornT > -1).length * 1.1; if (h.bornT) h.el.style.display = 'none'; }   // 召喚所に現れる
       }
       const h = heroes[info.id];
       h.info = info;
@@ -767,7 +810,7 @@
     stepLife(dt);
     // 奥から手前へ並べ直す（手前の物が上に重なる）
     frame.sortT = (frame.sortT || 0) - dt;
-    if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); }
+    if (frame.sortT <= 0) { frame.sortT = 0.2; sortObjs(); keepApart(); }
     updateBubbles(dt);
     frame.nightT = (frame.nightT || 0) - dt;
     frame.zT = (frame.zT || 0) - dt;
@@ -796,6 +839,7 @@
   const DOOR_T = 0.8, DOOR_STEP = 12;   // 入る・出るのにかかる秒数と、そのあいだに奥へ進む距離
   function stepHero(h, dt) {
     const info = h.info || {};
+    if (h.bornT > -1) { h.bornT -= dt; if (h.bornT > 0) return; }      // 第104版: 何人も一度に来たときは、1 人ずつ順に現れる
     if (h.wait > 0) h.wait -= dt;
     // 第60版: 寝る時刻になったら今の作業を切り上げて宿舎へ、起きる時刻になったら出てくる
     if (!info.injured && !info.quarrel && h.wait > 4 && !h.route.length) {
@@ -818,6 +862,7 @@
       const dx = p.x - h.x, dy = p.y - h.y, d = Math.hypot(dx, dy);
       const speed = 80;
       if (d < 2) { const done = h.route.shift(); if (done.k) h.node = done.k; if (!h.route.length) arrive(h, info); }
+      else if ((h.ux = dx / d, h.uy = dy / d, mustWait(h, h.ux, h.uy, dt))) h.arrived = null;
       else { const s = Math.min(d, speed * dt); h.x += dx / d * s; h.y += dy / d * s; h.moving = true; h.arrived = null; if (Math.abs(dx) > 0.5) h.face = dx >= 0 ? 1 : -1; const th = Math.atan2(dy, Math.abs(dx)) * 180 / Math.PI; h.dir = th > 55 ? 'f' : th >= -12 ? '' : th >= -58 ? 'bd' : 'b'; }   // 第44版: 歩く向き
     }
     if (info.quarrel && heroes[info.quarrel]) h.face = heroes[info.quarrel].x >= h.x ? 1 : -1;
@@ -856,10 +901,10 @@
     if (h.pose !== pose) {
       h.pose = pose;
       const u = heroUrl(h.id, pose);
-      const w = HERO_H * u.w / u.h;
+      const H = HERO_H * u.fit, w = H * u.w / u.h;       // 第104版: 枠の広い絵は、そのぶん大きく貼る（体の大きさと足もとは同じ）
       const img = h.el.querySelector('.ch-img');
       img.setAttribute('href', u.url);
-      img.setAttribute('x', (-w / 2).toFixed(1)); img.setAttribute('y', -HERO_H); img.setAttribute('width', w.toFixed(1)); img.setAttribute('height', HERO_H);
+      img.setAttribute('x', (-w / 2).toFixed(1)); img.setAttribute('y', (-H).toFixed(1)); img.setAttribute('width', w.toFixed(1)); img.setAttribute('height', H.toFixed(1));
     }
     h.el.classList.toggle('sel', !!h.selected);
     // 第58版: 建物の中にいるあいだは見えず、タップもできない（入る・出るときは薄くなりながら奥へ／手前へ）
@@ -945,7 +990,7 @@
     setDemo(on) { demo = !!on; sync(); },
     // テスト用
     camInfo() { return { x: cam.x, y: cam.y, z: cam.z }; },
-    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null, inState: h.inState || null, pose: h.pose || null })); },
+    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null, inState: h.bornT > 0 ? 'in' : h.inState || null, pose: h.pose || null })); },
     /** テスト用: 英雄の画面の位置（隠れていれば、寄ってそこを真ん中に） */
     screenPos(id) {
       const h = heroes[id];

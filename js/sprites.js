@@ -507,13 +507,13 @@
     const M = animData(A, set), J = I && I.sets && I.sets[set];
     const c = document.createElement('canvas');
     c.width = c.height = M ? M.frame : 96;
-    const wideReact = /^(guard|parry|dodge|charge|t[a-z]+)_/.test(pose) && set !== 'dir';
+    // 第104版: 絵の枠の余白（ドット）。武器の先が切れない広さを、武器と動きで決める（調べ方は tests/clip-audit.js）
+    const wt = w ? w.type : '', long = wt === 'spear' || wt === 'fork', pad = set === 'dir' ? 0 : /^ttsuranuki_/.test(pose) ? 112 : /^t(tsuranuki|senpu)_/.test(pose) ? 96 : /^(idle|walk|run)_/.test(pose) ? (long ? 48 : wt === 'staff' ? 8 : 0) : 64, wideReact = pad > 0;
     if (!M || !J || !J.sheet || !artReady) return c;
     { const m = /^(guard|parry|dodge|charge)_([0-9])$/.exec(pose); if (m && M.poses.indexOf(pose) < 0) pose = m[1] === 'charge' ? 'run_' + m[2] * 2 : OLD_POSE[m[1]]; }
     if (/run_/.test(pose) && M.poses.indexOf(pose) < 0) pose = pose.replace('run_', 'walk_');   // 第75版: 小走りの絵がない組は歩きの絵
     const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose];
     if (k < 0 || !g) return c;
-    const pad = /^t(tsuranuki|senpu)_/.test(pose) ? 96 : /^tkaiten_/.test(pose) ? 64 : 32;                         // 第102版: 突き出した槍は、もっと広く
     if (wideReact) { c.width = c.height = F + pad; c.fit = (F + pad) / F; }        // 第93版: 掲げた武器の先が切れないよう、受けの動きは枠を広くする（足もとの位置は同じ。field.js が fit 倍の板に貼る）
     const ctx = c.getContext('2d');
     ctx.imageSmoothingEnabled = false;
@@ -569,9 +569,10 @@
     c.width = c.height = F;
     if (!I || !artReady) return c;
     const i = Math.max(0, A.poses.indexOf(pose) >= 0 ? A.poses.indexOf(pose) : A.poses.indexOf(pose.replace(/\d$/, '0')));
+    const name = A.poses[i], pad = !w ? 0 : /^(atk|cast|hurt)/.test(name) ? 64 : /^(spear|fork|staff|greatsword)$/.test(w.type) && !NO_WEAPON_POSES.has(name) ? 24 : 0;       // 第104版: 待機室の訓練なども、武器の先が切れない広さに
+    if (pad) { c.width = c.height = F + pad; c.fit = (F + pad) / F; }
     const g = c.getContext('2d');
-    g.imageSmoothingEnabled = false;
-    const name = A.poses[i];
+    g.imageSmoothingEnabled = false; if (pad) g.translate(pad / 2, pad);
     let gp = A.grips[name];
     if (gp && gp.away && w && w.type === 'shield' && ART && ART.big && !NO_WEAPON_POSES.has(name)) putPlated(g, w, 'shieldBody', gp.bx, gp.by - 1, gp.sh, 2, ART.big, bigImg);
     g.drawImage(I.sheet, i * F, 0, F, F, 0, 0, F, F);
@@ -887,7 +888,11 @@
     heroCanvas(id, pose) {
       pose = pose || 'idle0';
       if (typeof pose === 'number') pose = pose ? 'walk0' : 'idle0';
-      if (D.heroById[id] && D.heroById[id].art && HART[D.heroById[id].art]) return this.heroCanvasWide(id, pose);
+      if (D.heroById[id] && D.heroById[id].art && HART[D.heroById[id].art]) {
+        const c = this.heroCanvasWide(id, pose); if (!c.fit) return c;
+        if (!c.small) { const n = Math.round(c.width / c.fit), o = c.small = document.createElement('canvas'); o.width = o.height = n; o.getContext('2d').drawImage(c, (n - c.width) / 2, n - c.height); }      // 第104版: 一覧などの絵は、元の枠の大きさで出す
+        return c.small;
+      }
       if (!weaponSource) {                         // 武器の持ち主がわからないときは、見た目の武器をコードで描く
         const k0 = 'h:' + id + ':' + pose;
         if (!cache[k0]) cache[k0] = toCanvas(heroGrid(D.heroById[id].look, pose));

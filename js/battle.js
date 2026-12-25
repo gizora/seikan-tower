@@ -2367,6 +2367,24 @@
     }
     return true;
   };
+  /** 第104版: 近づきすぎた英雄同士は、少しずつ離れる（壁・段差・城壁はまたがない。足を使っている英雄は動かさない） */
+  const ROOM = 0.75, ROOM_SP = 1.8;
+  P.spreadHeroes = function (dt) {
+    const L = this.aliveHeroes();
+    for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) {
+      const a = L[i], b = L[k], d = Math.hypot(b.x - a.x, b.y - a.y);
+      if (d >= ROOM) continue;
+      const w = (i * 2 + k) * 1.3, same = d < 0.05, dx = same ? Math.cos(w) : (b.x - a.x) / d, dy = same ? Math.sin(w) : (b.y - a.y) / d;      // まったく同じ所なら、決まった向きへ
+      const go = Math.min(ROOM - d, ROOM_SP * dt), A = !a.dash && !a.charging, B = !b.dash && !b.charging, n = A && B ? go / 2 : go;
+      const ok = (A && this.shiftHero(a, -dx, -dy, n)) | (B && this.shiftHero(b, dx, dy, n));
+      if (!ok) { if (B) this.shiftHero(b, -dy, dx, go) || this.shiftHero(b, dy, -dx, go); else if (A) this.shiftHero(a, -dy, dx, go) || this.shiftHero(a, dy, -dx, go); }      // 細い道では横へ
+    }
+  };
+  P.shiftHero = function (u, dx, dy, n) {
+    const x = u.x + dx * n, y = u.y + dy * n;
+    if (!this.flatLine(u, x, y) || (this.fort && this.fort.castle && this.inCastleHold(u) !== this.inCastleHold({ x, y }))) return false;
+    u.x = x; u.y = y; return true;
+  };
   P.stepDash = function (u, dt) {
     const d = u.dash, L = Math.hypot(d.x - u.x, d.y - u.y), s = d.sp * dt;
     d.t -= dt;
@@ -3337,6 +3355,7 @@
       if (this.region && u.side === 'enemy' && !u.target && !u.raid && this.heroes.every(h => !h.alive || Math.abs(h.x - u.x) + Math.abs(h.y - u.y) > 26)) continue;
       if (u.side === 'hero') this.heroThink(u, dt); else this.enemyThink(u, dt);
     }
+    this.spreadHeroes(dt);
     if (this.fields.length) this.fieldsStep(dt);
     this.updateNpc(dt);
     this.updateMission(dt);
