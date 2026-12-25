@@ -393,8 +393,8 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 .gauge i { position: absolute; inset: 0; transform-origin: left; transform: scaleX(var(--p, 1)); background: var(--violet); }
 .gauge.ready i { background: linear-gradient(90deg, var(--cyan), #fff); box-shadow: 0 0 8px var(--cyan); }
 .x-list { position: absolute; left: 0; right: 0; bottom: calc(80px + var(--safe-b)); padding: 0 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; pointer-events: none; }
-.hrow { pointer-events: auto; display: grid; grid-template-columns: 28px 1fr auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); min-height: 40px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
-.hrow img.px { grid-row: span 2; width: 28px; height: 28px; border-radius: 6px; background: var(--bg2); }
+.hrow { pointer-events: auto; display: grid; grid-template-columns: 48px 1fr auto; grid-template-rows: auto auto; column-gap: 6px; align-items: center; text-align: left; padding: 3px 6px; border-radius: 8px; border: 1px solid var(--edge); background: var(--glass); min-height: 40px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08); }
+.hrow img.px { grid-row: span 2; width: 48px; height: 48px; border-radius: 6px; background: var(--bg2); }
 .hrow .hn { font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hrow .ha { font-size: 10px; font-weight: 800; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, .35); color: var(--muted); white-space: nowrap; }
 .hrow .ha.a-attack, .hrow .ha.a-skill { color: #ffb08a; }
@@ -488,7 +488,8 @@ img.px.body.art { object-fit: cover; object-position: 50% 100%; }
 }
 @media (orientation: landscape) and (max-height: 500px) {
   .hrow { min-height: 34px; padding: 2px 6px; }
-  .hrow img.px { width: 24px; height: 24px; }
+  .hrow { grid-template-columns: 36px 1fr auto; }
+  .hrow img.px { width: 36px; height: 36px; }
   .cam-tools button { width: 36px; height: 36px; font-size: 15px; }
   .result-title { font-size: 22px; }
   .mvp { margin: 4px auto; padding: 4px 12px; }
@@ -1507,3 +1508,24 @@ i.si-fused i.si:last-child { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 10
 .x-fuse.calm .fz-old, .x-fuse.calm .fz-flash, .x-fuse.calm .fz-ring { display: none; }
 .x-fuse.calm .fz-new, .x-fuse.calm .fz-name, .x-fuse.calm .fz-aura { animation: fz-in .3s both; }
 @media (orientation: landscape) and (max-height: 500px) { .fz-stage { top: 42%; } .fz-name { top: calc(42% + 112px); } }
+/* 第100版: 画面下の英雄の顔を大きく。視点のボタンは、一覧の段数に合わせて上へよける */
+@media (orientation: portrait) {
+  .hrow { padding: 1px 6px 1px 2px; }
+  .x-cam { bottom: calc(max(260px, 118px + var(--rows, 2) * 56px) + var(--safe-b)); }
+}
+@media (orientation: portrait) and (max-height: 819px) {
+  .x-cam { bottom: calc(118px + var(--rows, 2) * 56px + var(--safe-b)); }
+}
+@media (orientation: portrait) and (max-height: 700px) {
+  [data-rows="3"] .x-cam { grid-template-rows: repeat(3, auto); }
+}
+/* 第100版: サブマスターの報告。手に入れたものは、絵の下に名前を小さく */
+.sub-report h4 { margin: 12px 0 5px; font-size: 13px; color: #ffe3a6; }
+.got-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 5px; }
+.got-it { display: flex; flex-direction: column; align-items: center; padding: 6px 2px 5px; border-radius: 8px; border: 1px solid var(--edge); background: rgba(255, 255, 255, .05); text-align: center; }
+.sub-report .got-it i.ii { width: 34px; height: 34px; vertical-align: 0; }
+.got-it em { margin-top: auto; font-style: normal; font-family: var(--mono); font-weight: 800; font-size: 13px; line-height: 1.3; color: #fff; }
+.got-it small { font-size: 10px; line-height: 1.25; color: #c6d0e6; word-break: keep-all; overflow-wrap: anywhere; }
+.sub-report .sr-runs { gap: 0; }
+.sr-runs li { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; border-top: 1px solid rgba(255, 255, 255, .12); }
+.sr-runs li b { flex: none; } .sr-runs li span { margin-left: auto; font-size: 12px; text-align: right; color: #c6d0e6; }

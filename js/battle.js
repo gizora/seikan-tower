@@ -3484,6 +3484,8 @@
   P.heroThink = function (u, dt) {
     u.moving = false;
     u.pace = 1;
+    // 第100版: 突撃の途中で相手が倒れた・見失った・逃げ出したら、突撃をやめる（前は低い姿勢のまま、土ぼこりを上げて歩き続けた）
+    if (u.charging && ((u.chargeT -= dt) <= 0 || !u.target || !u.target.alive || u.fleeT > 0)) u.charging = false;
     if (u.dash) {                                                                       // 第92版
       const d0 = u.dash;
       if (d0.foot && this.heavies && this.heavies.length && this.reactHeavy(u)) { if (u.dash === d0) u.dash = null; return; }   // 足を使っている途中でも、大技には備える
@@ -3618,7 +3620,7 @@
     const range = u.range + ((this.tileAt(u.x, u.y) === T.HIGH || elev(this.map, u.x, u.y) > elev(this.map, target.x, target.y)) && u.range > 2 ? 1 : 0);   // 第80版: 段の上からも
     // 第40版: 突撃（近接の英雄が、少し離れた敵へ駆け寄る。最初の一撃が強い）
     if (u.range <= 1.6 && !u.charging && (u.chargeCd || 0) <= 0 && d > 2.6 && d < 5.5 && (u.cls === 'swordsman' || u.cls === 'warrior') && lineOfSight(this.map, u.x, u.y, target.x, target.y)) {
-      u.charging = true; u.chargeCd = 7;
+      u.charging = true; u.chargeCd = 7; u.chargeT = 3;
       this.emit({ type: 'charge', id: u.id, to: target.id });
     }
     if (u.charging) { u.pace = 2.3; if (d <= range) { u.charging = false; u.chargeBonus = 1.35; u.pace = 1; } }
@@ -4038,6 +4040,7 @@
       this.emit({ type: 'fortHit', id: o.id, from: u.id, amount, hp: o.hp, maxHp: o.maxHp });
       return;
     }
+    if (u.rushing && (!t || (u.rushT -= dt) <= 0)) u.rushing = false;                 // 第100版: 突進も、相手を失うか長引いたらやめる
     if (!t) {
       if (u.home && this.dist(u, u.home) > 0.8) { this.moveToward(u, u.home.x, u.home.y, dt, 0.5); u.hp = Math.min(u.maxHp, u.hp + u.maxHp * 0.05 * dt); }
       u.action = 'wait';
@@ -4046,7 +4049,7 @@
     const d = this.dist(u, t);
     // 第40版: 突進（重い魔物が体当たり。当たると英雄を吹き飛ばし、ひるませる）
     if (tpl.rush && !u.rushing && (u.chargeCd || 0) <= 0 && d > 2.5 && d < 6.5 && lineOfSight(this.map, u.x, u.y, t.x, t.y)) {
-      u.rushing = true; u.chargeCd = 9; u.rushW = 0.55;                                // 第93版: 地面をかいて身がまえてから走り出す
+      u.rushing = true; u.chargeCd = 9; u.rushT = 4.5; u.rushW = 0.55;                                // 第93版: 地面をかいて身がまえてから走り出す
       this.emit({ type: 'rush', id: u.id, to: t.id });
     }
     if (u.rushing && d <= u.range + 0.1) {

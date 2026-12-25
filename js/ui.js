@@ -1126,6 +1126,7 @@
   /** 第57版: 術の説明（どの武器で伸びて、何に効くか） */
   function artDesc(art) {
     if (art === 'smith') return '武器と防具を作る腕。鍛冶場で作るほど伸び、上がるほど質のよい装備ができる';
+    if (art === 'alchemy') return 'ポーションを作る腕。錬金場で作るほど伸び、上がるほど等級の高いポーションができる';
     const ws = Object.keys(D.WEAPON_ART).filter(w => D.WEAPON_ART[w] === art && D.WEAPONS[w]).map(w => D.WEAPONS[w].name);
     if (art === 'fist') return '素手・' + ws.join('・') + 'で戦うと伸びる。上がるほど攻撃が強くなる';
     return (ws.length ? ws.join('・') + 'で' : '') + '戦うと伸びる。上がるほど攻撃が強くなる';
@@ -1140,7 +1141,7 @@
       ? `<li class="sk art learning" ${TAP}>${D.skillIcon(a.art)}<span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv muted">覚えかけ ${Math.floor(a.exp)}/${a.next}</span>${desc(artDesc(a.art))}${bar(a.exp / a.next)}</li>`
       : `<li class="sk art" ${TAP}>${D.skillIcon(a.art)}<span class="sk-n">${esc(a.name)}${gift(a.art)}</span><span class="sk-lv">Lv${a.lv}${a.max ? '<em>MAX</em>' : ''}</span>${desc(artDesc(a.art))}${a.max && !a.top ? bar(a.over, 'over') + `<small class="sk-note">修行を続けるか、極限の戦いで覚醒すると進化</small>` : bar(a.max ? 1 : a.p)}</li>`).join('');
     const techs = Game.techs(id).map(t => `<li class="sk tech" ${TAP}>${D.skillIcon(t.id)}<span class="sk-r r${t.rank}">${t.rank}</span><span class="sk-n">${esc(t.name)}</span><span class="sk-lv">Lv${t.lv}${t.max ? '<em>MAX</em>' : ''}</span>${desc(t.desc)}${t.max && !t.top ? bar(t.over, 'over') + `<small class="sk-note">使い続けるか、極限の戦いで覚醒するとランクが上がる</small>` : bar(t.max ? 1 : t.p)}</li>`).join('');
-    return `<ul class="skill-list">${arts}${techs || '<li class="sk none muted">技はまだない</li>'}</ul>`;
+    return `<ul class="skill-list">${arts}${techs}</ul>`;
   }
   /** 第39版: 英雄をタップしたときの画面（イラスト・レベル・能力値・保有スキルだけ。ほかは「くわしく」） */
   function heroCard(id, note) {
@@ -1358,24 +1359,28 @@
   /** マスターが見ていないあいだにサブマスターがしたことの報告 */
   function subReportHTML(r) {
     const nm = (id) => esc(nameOf(id) || '（もういない英雄）');
+    // 第100版: 手に入れたものは、全部の探索の合計を上にまとめ、絵の下に名前を小さく出す
+    const sumUp = (list) => { const o = {}; for (const q of list) for (const [k, v] of Object.entries(q || {})) if (v) o[k] = (o[k] || 0) + v; return o; };
+    const itemName = (k) => k === 'gold' ? '金貨' : k === 'shards' ? '星のかけら' : (D.RESOURCES[k] || D.MATERIALS[k] || {}).name || k;
+    const grid = (o) => `<div class="got-grid">${Object.entries(o).map(([k, v]) => `<span class="got-it">${ic(k)}<small>${esc(itemName(k))}</small><em>×${num(Math.round(v))}</em></span>`).join('')}</div>`;
+    const runs = r.runs || [], out = [];
+    const got = sumUp([...runs.map(x => ({ gold: x.gold, shards: x.shards })), ...runs.map(x => x.supplies), ...runs.map(x => x.drops)]);
+    if (Object.keys(got).length) out.push(`<h4>手に入れたもの</h4>${grid(got)}`);
+    if (runs.length) out.push(`<h4>探索 ${runs.length}回</h4><ul class="sr-runs">${runs.map(x => {
+      const note = [x.levelUps ? `レベルアップ ${x.levelUps}人` : '', x.injured && x.injured.length ? `けが ${x.injured.map(nm).join('・')}` : ''].filter(Boolean).join('、');
+      return `<li><b>${esc(x.label)}</b><b class="${x.win ? 'win' : 'lose'}">${x.win ? '勝利' : '撤退'}</b><span>${note}</span></li>`;
+    }).join('')}</ul>`);
+    const work = Object.fromEntries(Object.entries(r.work || {}).filter(([, v]) => v >= 1));
+    if (Object.keys(work).length) out.push(`<h4>仕事の割り振りで増えた物資</h4>${grid(work)}`);
     const rows = [];
     if (r.mediated && r.mediated.length) rows.push(`喧嘩を仲裁した: ${r.mediated.map(m => `${nm(m.a)}と${nm(m.b)}`).join('、')}`);
     if (r.guarded && r.guarded.length) rows.push(`ひどくなった喧嘩に割って入った: ${r.guarded.map(m => `${nm(m.a)}と${nm(m.b)}（${nm(m.loser)}がけが）`).join('、')}`);
     if (r.nursed) rows.push(`看病で、けがが のべ ${r.nursed}分 早く治った`);
-    const wk = Object.entries(r.work || {}).filter(([, v]) => v >= 1);
-    if (wk.length) rows.push(`仕事の割り振りで物資が増えた: ${wk.map(([k, v]) => `${ic(k)}+${num(Math.round(v))}`).join(' ')}`);
     if (r.fed) rows.push(`食料が少ないので、英雄を のべ ${r.fed}分 農場で働かせた`);
-    for (const x of r.runs || []) {
-      const got = [];
-      if (x.gold) got.push(`${ic('gold')}${num(x.gold)}`);
-      if (x.shards) got.push(`${ic('shards')}${num(x.shards)}`);
-      for (const [k, v] of Object.entries(x.supplies || {})) if (v) got.push(`${ic(k)}${num(v)}`);
-      for (const [k, v] of Object.entries(x.drops || {})) got.push(`${esc((D.MATERIALS[k] || {}).name || k)}×${v}`);
-      rows.push(`${esc(x.label)}へ探索: <b class="${x.win ? 'win' : 'lose'}">${x.win ? '勝利' : '撤退'}</b>（${x.party.map(nm).join('・')}）${got.length ? '<br>' + got.join(' ') : ''}${x.levelUps ? `・レベルアップ ${x.levelUps}人` : ''}${x.injured && x.injured.length ? `<br>けが: ${x.injured.map(nm).join('・')}（連れ帰った）` : ''}`);
-    }
-    if (!rows.length) return '';
+    if (rows.length) out.push(`${out.length ? '<h4>そのほか</h4>' : ''}<ul>${rows.map(x => `<li>${x}</li>`).join('')}</ul>`);
+    if (!out.length) return '';
     const by = r.by && S().heroes[r.by] ? r.by : S().sub.id;
-    return `<div class="sub-report"><h3>${by ? SP.faceImg(by) : ''}サブマスター${by ? esc(nameOf(by)) : ''}の報告</h3><ul>${rows.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+    return `<div class="sub-report"><h3>${by ? SP.faceImg(by) : ''}サブマスター${by ? esc(nameOf(by)) : ''}の報告</h3>${out.join('')}</div>`;
   }
   function showSubReport(r) {
     r = r || Game.takeSubReport();
@@ -1712,6 +1717,8 @@
     renderList() {
       $('#x-list').innerHTML = this.ex.heroes.map(u => `<button type="button" class="hrow r${u.star}" id="hr-${u.id}" data-action="x-unit" data-uid="${u.id}" aria-label="${esc(u.name)}">
         ${SP.faceImg(u.heroId)}<span class="hn">${esc(u.name)}</span><span class="ha"></span><span class="hs"></span><i class="hb"><b></b></i></button>`).join('');
+      const rows = Math.ceil(this.ex.heroes.length / 2);
+      $('#expedition').style.setProperty('--rows', rows); $('#expedition').dataset.rows = rows;   // 第100版: 視点のボタンを、一覧の上に置くため
       this.updateList();
     },
     updateList() {
