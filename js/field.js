@@ -1413,7 +1413,8 @@
       else if (b.cut > 0) sv.pose = anim ? 'atk_4' : hasPose(u, 'atk_2') ? 'atk_2' : 'atk1';
       else if (b.i < b.pts.length - 1 || b.away) sv.pose = anim ? (b.far ? 'atk_2' : 'atk_5') : hasPose(u, 'atk_1') ? 'atk_1' : 'atk0';
       rec.lean = (left ? -1 : 1) * (b.go ? 0.2 : 0.06); rec.hop = 0;
-    } else if (rec.blinkHold && anim && !(rec.hitT > 0.1) && !(rec.boutPose > 0)) sv.pose = 'charge_0';                 // 踏み込む前のひと呼吸は、低く構えて待つ
+    } else if ((rec.lowT = rec.blink || rec.blinkHold ? 0.16 : (rec.lowT || 0) - dt) > 0 && !rec.blinkHold && (rec.blink || /^(walk|run)_/.test(sv.pose)) && anim && !(rec.hitT > 0.1) && !(rec.boutPose > 0) && !(u.dash && !u.dash.foot)) sv.pose = 'charge_1';     // 第102版: 踏み込むあいだも、ためと同じ低い構え（走りと交互になって、せわしなかった）
+    else if (rec.blinkHold && anim && !(rec.hitT > 0.1) && !(rec.boutPose > 0)) sv.pose = 'charge_0';                 // 踏み込む前のひと呼吸は、低く構えて待つ
     else if (rec.boutPose > 0) {                             // 打ちこまれた側は、相手のほうを向いて受ける
       rec.boutPose -= dt * Field.rate;
       const o = rec.boutBy; if (o && u.alive && !(u.stunT > 0) && !u.dash && !(rec.hitT > 0.1) && !(u.wind && u.wind.heavy)) {
@@ -1442,6 +1443,97 @@
   function hitStop(a, b, sec) {
     if (calmed || Field.rate >= 4) return;
     for (const r of [a, b]) if (r && !(t - (r.stopAt || -9) < 0.6)) { r.stop = sec; r.stopAt = t; r.mesh.visible = true; }
+  }
+  // ---------- 第102版: 技ごとの専用の動き。見た目だけで、戦闘の計算は変えない ----------
+  //   cut = 各コマの終わり（秒）/ seq = コマの順（書かなければ 0 から順に）/ hit = 技が出てから当たるまで
+  //   plan = 矢・続けて当てる技の時間 / step = 踏み込む幅（マス）と、その始まり・終わり・戻り・相手との間に残す距離 / leap = 跳ぶ高さ（体の高さに対する割合）と、跳ぶ・下りる時刻
+  const MOVES = {
+    //   shadow = 影に沈んで敵の影から出る（沈み始め・沈みきる・出始め・斬る瞬間）。戦闘の 'sink' → 'rise' → 'skill' の出来事に合わせて進む
+    kagenui: { cut: [0.13, 0.4, 0.58, 0.76, 1.0, 1.14], hit: 0.03, shadow: [0.05, 0.2, 0.4, 0.6] },
+    kaiten: { cut: [0.15, 0.22, 0.29, 0.36, 0.55, 0.7], hit: 0.26 },
+    shippu: { cut: [0.09, 0.17, 0.26, 0.4, 0.54, 0.68], hit: 0.19, step: [0.5, 0.07, 0.18, 0.5, 0.95] },
+    chikage: { cut: [0.19, 0.34, 0.49, 0.64, 0.86, 1.06, 1.2], plan: { t: 0.1, gap: 0.15 }, warp: 0.83 },   // warp = ここまでは、斬る相手のそばに現れる
+    tsuranuki: { cut: [0.09, 0.2, 0.28, 0.42, 0.56, 0.7], hit: 0.22, step: [0.4, 0.17, 0.23, 0.44, 1.45] },
+    senpu: { cut: [0.09, 0.18, 0.27, 0.36, 0.52, 0.66], hit: 0.2 },
+    akabane: { seq: [0, 1, 2, 3, 0, 1, 2, 3, 4, 5], cut: [0.12, 0.19, 0.27, 0.34, 0.42, 0.49, 0.57, 0.66, 0.8, 0.94], plan: { delay: 0.12, gap: 0.15 } },
+    nerai: { cut: [0.12, 0.25, 0.44, 0.56, 0.76, 0.9], plan: { delay: 0.44 } },
+    ame: { cut: [0.1, 0.2, 0.32, 0.46, 0.64, 0.78], plan: { delay: 0.32 } },
+    hiyoku: { cut: [0.12, 0.25, 0.46, 0.64, 0.82, 0.96], plan: { delay: 0.46 }, leap: [0.6, 0.12, 0.72] },
+  };
+  function moveBegin(e, rec) {
+    const M = MOVES[e.tech], u = rec.u;
+    if (!M || u.side !== 'hero' || !S.hasMove || !S.hasMove(u.heroId, e.tech)) return null;
+    if (M.shadow && rec.move && rec.move.id === e.tech) { rec.move.struck = true; rec.move.t = Math.max(rec.move.t, M.shadow[3]); return M; }
+    moveEnd(rec); boutEnd(rec); rec.blink = null; rec.gesture = null;
+    const q = units[e.to], m = rec.move = { M, id: e.tech, t: 0, q, dx: 0, dy: 0 };
+    if (M.shadow) {
+      if (e.type !== 'sink') { m.t = M.shadow[3]; m.risen = m.struck = true; return M; }
+      if (q) {                                                 // すぐ前にいるときは、下がりながら沈む
+        const dx = u.x - q.u.x, dy = u.y - q.u.y, d = Math.hypot(dx, dy) || 1, back = 2 - d, x = u.x + dx / d * back, y = u.y + dy / d * back;
+        if (back > 0.2 && ex.flatLine(u, x, y)) { m.dx = x - u.x; m.dy = y - u.y; }
+      }
+      m.pool = shadowPool(rec);
+    }
+    return M;
+  }
+  /** 影縫い: 床をすべる影 */
+  function shadowPool(rec) {
+    const g = new THREE.Group(), mk = (geo, color, op) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false })); m.rotation.x = -Math.PI / 2; g.add(m); return m; };
+    mk(new THREE.CircleGeometry(0.62, 28), 0x0a0416, 0.86); mk(new THREE.RingGeometry(0.58, 0.68, 28), 0x8a4cff, 0.75).position.y = 0.005;
+    g.position.copy(rec.mesh.position); g.scale.setScalar(0.01); world.scene.add(g); return g;
+  }
+  function moveEnd(rec) {
+    const m = rec.move; rec.move = null; if (!m || !m.pool) return;
+    m.pool.parent && m.pool.parent.remove(m.pool); m.pool.children.forEach(c => { c.geometry.dispose(); c.material.dispose(); });
+  }
+  /** 影縫いの 1 コマ: 沈む深さ（体の高さに対する割合）と、床の影の場所 */
+  function shadowMove(u, rec, m) {
+    const [a, b, c, d] = m.M.shadow, sm = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
+    if (!m.risen) m.t = Math.min(m.t, c - 0.001); else if (!m.struck) m.t = Math.min(m.t, d - 0.001);      // 戦闘の計算を追いこさない
+    m.sink = m.t < c ? sm((m.t - a) / (b - a)) : 1 - sm((m.t - c) / (d - c - 0.04));
+    const f = m.t < b ? sm(m.t / b) : 1, to = m.q ? m.q.mesh.position : null, P = m.pool;
+    if (P) {
+      const s0 = toWorld(m.ox + m.dx, m.oy + m.dy, ex.map), y0 = heightAt(m.ox, m.oy), k = sm((m.t - b) / (c - b)), here = toWorld(u.x, u.y, ex.map);
+      let x = s0.x, z = s0.z, y = y0;
+      if (to && k > 0) { x += (to.x - x) * k; z += (to.z - z) * k; y += (heightAt(m.q.u.x, m.q.u.y) - y) * k; }
+      if (m.risen) { x = (here.x + (to ? to.x : here.x)) / 2; z = (here.z + (to ? to.z : here.z)) / 2; y = heightAt(u.x, u.y); }
+      const out = 1 - sm((m.t - d) / 0.3);
+      P.position.set(x, y + 0.07, z); P.scale.setScalar(Math.max(0.01, f * (m.risen ? 1.35 : 1) * out)); P.visible = ex.explored[Math.round(u.y) * ex.map.w + Math.round(u.x)] === 1;
+    }
+    const g = m.risen ? 0 : sm(m.t / b); return { x: m.dx * g, y: m.dy * g };
+  }
+  /** 技の動きを進め、体をずらす量（マス）を返す */
+  function moveStep(u, rec, az, dt) {
+    const m = rec.move; if (!m) return null;
+    m.t += dt * Field.rate;
+    if (!u.alive || rec.tr || (u.dash && !u.dash.foot) || m.t >= m.M.cut[m.M.cut.length - 1]) { moveEnd(rec); return null; }
+    rec.swing = null; rec.atkT = 0;
+    if (m.ox == null) { m.ox = u.x; m.oy = u.y; }
+    if (m.M.shadow) return shadowMove(u, rec, m);
+    const S1 = m.M.step, sm = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
+    if (S1 && m.q) {                                           // 踏み込んで、戻る
+      const dx = m.q.u.x - u.x, dy = m.q.u.y - u.y, d = Math.hypot(dx, dy) || 1, w = Math.min(S1[0], Math.max(0, d - S1[4])), g = sm((m.t - S1[1]) / (S1[2] - S1[1])) * (1 - sm((m.t - S1[3]) / 0.18));
+      return { x: dx / d * w * g, y: dy / d * w * g };
+    }
+    if (m.M.warp && m.at) { const g = 1 - sm((m.t - m.M.warp) / 0.1); return g > 0 ? { x: (m.at.x - u.x) * g, y: (m.at.y - u.y) * g } : null; }
+    return null;
+  }
+  /** 影疾風・千影: 斬る相手のそばへ、影になって移る（1 回ごとに反対側から） */
+  function moveWarp(rec, q, i) {
+    const m = rec.move; if (!m || !m.M.warp || !q || !rec.u.alive) return;
+    const az = world.cam.az, side = i % 2 ? 1 : -1, u = rec.u, at = (s) => ({ x: q.u.x + Math.cos(az) * s, y: q.u.y - Math.sin(az) * s });
+    const to = [at(side * 0.95), at(-side * 0.95)].find(p => ex.flatLine(u, p.x, p.y));
+    if (!to || Math.hypot(to.x - u.x, to.y - u.y) > 6) return;
+    if (rec.mesh.visible) addGhost(u, rec, az, false, 0.35);
+    m.at = to; m.q = q; m.flip = null; m.side = (to.x - q.u.x) * Math.cos(az) - (to.y - q.u.y) * Math.sin(az) > 0;
+  }
+  function movePose(u, rec, sv) {
+    const m = rec.move; if (!m) return;
+    if (m.flip == null) m.flip = m.side != null ? m.side : m.q ? leftOf(m.q, rec) : sv.flip;
+    const k = m.M.cut.findIndex(c => m.t < c); sv.flip = m.flip; sv.pose = 't' + m.id + '_' + (m.M.seq ? m.M.seq[k] : k);
+    rec.lean = rec.hop = rec.ox = rec.oz = 0; rec.mesh.scale.set(1, 1, 1);
+    const J = m.M.leap; if (J && m.t > J[1] && m.t < J[2]) { const j = (m.t - J[1]) / (J[2] - J[1]); rec.hop = (1 - Math.pow(Math.abs(2 * j - 1), 2.6)) * J[0] * rec.h; }   // 頂点で長くとどまる
+    if (m.sink > 0) { rec.hop = -m.sink * rec.h * 1.08; rec.hitT = 0; if (m.sink > 0.97) rec.mesh.visible = false; }
   }
   function stance(u, rec, pose, flip, az, dt) {
     const fw = flip ? -1 : 1, anim = u.side === 'hero' && S.hasAnim && S.hasAnim(u.heroId), P3 = (n, i, old) => (anim ? n + '_' + i : old);
@@ -1670,7 +1762,8 @@
         if (from && !e.pulse) from.castT = 0.6;
         // 第71版: 技ごとの見た目（TechFX）。前のエフェクト（✦）を選んでいるときは前のまま
         if (!e.enemy && from && from.u.side === 'hero' && root.TechFX && TechFX.has(e.tech) && sheetStyle() !== 'old') {
-          const plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
+          let plan = TechFX.cast(e.tech, techCtx(e, e.to), e);
+          const mv = moveBegin(e, from); if (mv) plan = Object.assign({}, plan, mv.plan || (plan.mode === 'delay' ? { t: mv.hit } : null));   // 第102版: 刃が届く瞬間に当てる
           if (e.skill === 'aoe') bigShock[e.from] = true;   // 第78版: 当たったときに大きい波紋
           volley[e.from] = { frame: frameNo, n: 0, aoe: 0, plan, tech: e.tech, to0: e.to };
           if (e.skill === 'heal_all' || e.skill === 'taunt') delete volley[e.from];
@@ -1808,7 +1901,11 @@
       if (launchShot(units[e.from], units[e.to], go, o)) return;
       go();
     } else if (plan.mode === 'delay') later(plan.t + i * 0.02, go);
-    else if (plan.mode === 'stagger') later(plan.t + i * plan.gap, go);
+    else if (plan.mode === 'stagger') {
+      const r = units[e.from], w = r && r.move && r.move.M.warp ? r.move : null;
+      if (w) later(Math.max(0, plan.t + i * plan.gap - 0.05), () => { if (r.move === w) moveWarp(r, units[e.to], i); });
+      later(plan.t + i * plan.gap, go);
+    }
     else go();
   }
   /** そのほかの出来事の演出 */
@@ -1825,6 +1922,12 @@
         r.mesh.visible = ex.explored[Math.round(r.u.y) * ex.map.w + Math.round(r.u.x)] === 1; addGhost(r.u, r, world.cam.az, false, e.type === 'vanish' ? 0.45 : 0.25); shadeRing(r, e.type === 'appear'); break;
       }
       case 'dive': { const r = units[e.id]; if (r) r.diveT = 0; break; }
+      case 'sink': { const r = units[e.id]; if (r && !moveBegin({ type: 'sink', tech: 'kagenui', to: e.to }, r)) { addGhost(r.u, r, world.cam.az, false, 0.45); shadeRing(r, false); } break; }   // 第102版: 影縫い
+      case 'rise': {
+        const r = units[e.id]; if (!r) break; r.vx = r.u.x; r.vy = r.u.y; r.blink = null; r.glide = 0;
+        const m = r.move; if (m && m.M.shadow) { m.risen = true; m.flip = null; m.t = Math.max(m.t, m.M.shadow[2]); if (units[e.to]) m.q = units[e.to]; else m.struck = true; const p = toWorld(r.u.x, r.u.y, ex.map); r.mesh.position.x = p.x; r.mesh.position.z = p.z; } else shadeRing(r, true);
+        break;
+      }
       case 'slam': { const r = units[e.id], q = units[e.to]; if (!r || !q) break; r.slam = 0.24; const p = q.mesh.position; for (const d of [-0.5, 0.5]) dustBehind(q, { x: d, y: -d }, 1, 1 / 70); world.kick(0.016, 0.03); flash(p.x, p.y + 0.4, p.z, 0xffd9a0, 1.2, 0.2); break; }
       case 'ward': { const r = units[e.id], q = r && r.u.target && units[r.u.target.id]; if (q) { r.guardL = leftOf(q, r); guardArc(r, q); } break; }
       case 'warded': { const r = units[e.id], q = units[e.from]; if (r && q && !(t - (r.wardAt || -9) < 0.15)) { r.wardAt = t; r.guardL = leftOf(q, r); guardArc(r, q, true); } break; }
@@ -2039,7 +2142,7 @@
     list.forEach((rec, i) => {
       if (rec.tr && rec.tr.fx) rec.tr.fx.dispose();
       rec.tr = { out, t: -i * TR_GAP, first: !i };
-      rec.hitT = rec.atkT = rec.castT = 0; rec.gesture = rec.bout = rec.blink = rec.shove = null; rec.stop = 0;
+      rec.hitT = rec.atkT = rec.castT = 0; moveEnd(rec); rec.gesture = rec.bout = rec.blink = rec.shove = null; rec.stop = 0;
       if (!out) rec.mesh.userData.tr.uCut.value = 2;
     });
     const sec = list.length ? (out ? root.Transfer.TOTAL : root.Transfer.IN) + (list.length - 1) * TR_GAP : 0;
@@ -2077,7 +2180,7 @@
       if (rec.glide > 0 && rec.vx != null && Math.hypot(u.x - rec.vx, u.y - rec.vy) < 2.5) { const k = 1 - Math.exp(-16 * dt); vx = rec.vx + (u.x - rec.vx) * k; vy = rec.vy + (u.y - rec.vy) * k; }
       const bl = blinkMove(u, rec, az, dt); if (bl) { vx = bl.x; vy = bl.y; }
       rec.vx = vx; rec.vy = vy;
-      boutBegin(u, rec); const bt = boutStep(u, rec, az, dt); const p0 = toWorld(vx, vy, map); if (bt) { vx += bt.x; vy += bt.y; }
+      if (!rec.move) boutBegin(u, rec); const bt = moveStep(u, rec, az, dt) || boutStep(u, rec, az, dt); const p0 = toWorld(vx, vy, map); if (bt) { vx += bt.x; vy += bt.y; }
       const p = toWorld(vx, vy, map);
       const y = heightAt(vx, vy);
       const visible = u.side === 'hero' || (!u.hidden && ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1);   // 第40版: 待ち伏せ中は見えない
@@ -2104,16 +2207,17 @@
       if (isArtEnemy(u)) pose = enemyFrames(u, rec, pose);
       // 第51版: なめらかな動きのある英雄は、待機・歩き・攻撃を 8 コマで（第53版: 武器の種類ごと・向きの絵も）
       if (u.side === 'hero' && u.alive && S.hasAnim && (S.hasAnim(u.heroId) || (S.hasDirAnim && S.hasDirAnim(u.heroId))) && !(rec.hitT > 0.1) && !(rec.gesture && rec.gesture.t > 0)) pose = animPose(u, rec, pose, dt);
-      const sv = stance(u, rec, pose, flip, az, dt); boutPose(u, rec, sv, az, dt); pose = sv.pose; flip = sv.flip;     // 第92版
+      const sv = stance(u, rec, pose, flip, az, dt); boutPose(u, rec, sv, az, dt); movePose(u, rec, sv); if (/^(walk|run)_/.test(sv.pose) && u.side === 'hero' && S.hasMove && S.animSet(u.heroId) === 'blade' && S.hasMove(u.heroId, 'walk')) sv.pose = 't' + sv.pose; pose = sv.pose;     // 第102版: 塔の中では剣をしまわず、下げて持って移動する
+      flip = sv.flip;     // 第92版
       if (u.side === 'enemy' && u.alive && !(rec.hitT > 0.1)) {        // 第97版: 位置を変えているあいだの足・盾の構え
         if (u.dash) pose = hasPose(u, 'leap_1') && u.dash.kind ? 'leap_1' : hasPose(u, 'walk_0') ? 'walk_' + (Math.floor(t * 13) % 4) : 'walk' + (Math.floor(t * 13) % 4);
         else if (u.wardT > 0 && !u.wind && !(u.stunT > 0) && !(rec.atkT > 0)) pose = hasPose(u, 'atk_0') ? 'atk_0' : 'atk0';
         rec.pose = pose;
       }
-      if (u.fadeT > 0) rec.mesh.visible = false;                         // 消えている
+      if (u.fadeT > 0 || (u.shadow && !rec.move)) rec.mesh.visible = false;                         // 消えている
       if (rec.bout && rec.bout.T >= 4 && rec.bout.go && !strained()) rec.mesh.visible = false;          // 第96版: いちばん速い段は、移動中の姿が見えない
       if (rec.tr) { if (!rec.tr.fx) { rec.tr.pose = pose; rec.tr.flip = flip; } pose = rec.tr.pose; flip = rec.tr.flip; rec.mesh.scale.set(1, 1, 1); rec.lean = rec.hop = rec.ox = rec.oz = 0; }     // 第99版: 転送のあいだは姿を止める
-      rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
+      rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout || rec.move ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
       const uc = unitCanvas(u, pose); W3.setBillboardCanvas(rec.mesh, uc, u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (uc.fit) { rec.mesh.scale.x *= uc.fit; rec.mesh.scale.y *= uc.fit; }
       if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
@@ -2156,8 +2260,8 @@
       if (rec.mesh.userData.halo && u.side === 'enemy') { const hu = rec.mesh.userData.halo.material.uniforms, on = u.alive && ((u.wind && u.wind.heavy) || u.rushW > 0); if (!rec.halo0) rec.halo0 = { c: hu.color.value.clone(), o: hu.opacity.value }; if (on) { hu.color.value.setRGB(1, 0.32, 0.16); hu.opacity.value = 1; } else if (rec.haloOn) { hu.color.value.copy(rec.halo0.c); hu.opacity.value = rec.halo0.o; } rec.haloOn = on; }
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
-      if (u.fadeT > 0) rec.shadow.visible = false;
-      const show = !!(u.alive && visible && !(u.fadeT > 0) && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
+      const under = !!(rec.move && rec.move.sink > 0.5); if (u.fadeT > 0 || under) rec.shadow.visible = false;
+      const show = !!(u.alive && visible && !(u.fadeT > 0) && !under && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;

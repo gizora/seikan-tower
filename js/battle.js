@@ -2712,6 +2712,7 @@
     return { ok: true, moved: n };
   };
   P.damage = function (a, t, mult, forceCrit, noCounter, kind, how) {
+    if (t.shadow) { this.emit({ type: 'hit', from: a.id, to: t.id, amount: 0, miss: true, kind: kind || 'attack' }); return { from: a.id, to: t.id, amount: 0, miss: true, dead: false }; }   // 第102版: 影の中には当たらない
     const T0 = this.tactics;
     // 第40版: かばう（戦士は、HP の低い仲間への攻撃を前に出て受け止める）
     if (a.side === 'enemy' && t.side === 'hero' && t.hp / t.maxHp < 0.35 && !noCounter) {
@@ -3481,9 +3482,58 @@
     this.emit({ type: 'rally', id: u.id });
     this.note(`${u.name}が仲間を鼓舞した（恐怖が消え、攻撃が上がる）`, 'order', u);
   };
+  // ---------- 第102版: 影縫い。少し離れた所で影に沈み、敵の影から出て斬る ----------
+  //   reach = 沈める距離 / sink = 沈みきるまで / glide = 影で進む / rise = 敵の影から出て斬るまで（秒）。影のあいだは攻撃が当たらない
+  const SHADOW = { tech: 'kagenui', reach: 4.6, sink: 0.2, glide: 0.2, rise: 0.2 };
+  /** いま技を使ってよいか（作戦・ボス・体力・命令） */
+  P.skillAllowed = function (u) {
+    const tac = Object.assign({}, this.tactics, u.tacOverride || {});
+    return u.skillT <= 0 && ((u.order && u.order.type === 'skill') || u.fuseCast || tac.skill === 'now' || this.aliveEnemies().some(e => e.boss && this.dist(e, u) < 10) || u.hp / u.maxHp < 0.35);
+  };
+  P.shadowBegin = function (u, target) {
+    u.shadow = { t: 0, to: target, sk: u.skill, risen: false }; u.charging = false; u.path = null; u.action = 'skill';
+    this.emit({ type: 'sink', id: u.id, to: target.id });
+  };
+  P.shadowStep = function (u, dt) {
+    const s = u.shadow; s.t += dt; u.action = 'skill';
+    if (!s.to.alive) {                                       // 影で進むあいだに倒れたら、近くの別の敵へ。いなければ、その場に出る
+      const near = this.aliveEnemies().filter(e => !e.hidden && this.dist(e, u) < SHADOW.reach + 1 && this.flatLine(u, e.x, e.y)).sort((a, b) => this.dist(a, u) - this.dist(b, u))[0];
+      if (near && !s.risen) s.to = near;
+      else { if (!s.risen) this.emit({ type: 'rise', id: u.id }); u.shadow = null; u.skillT = Math.min(u.skillT, 1); return; }
+    }
+    const e = s.to;
+    if (!s.risen && s.t >= SHADOW.sink + SHADOW.glide - 1e-6) {
+      s.risen = true;
+      const [fx, fy] = this.facingOf(e), r = Math.min(1.05, u.range - 0.1);
+      for (const a of [Math.PI, 2.3, -2.3, 1.5, -1.5, 0]) {    // 背中の側から順に、立てる場所を探す
+        const x = e.x + (fx * Math.cos(a) - fy * Math.sin(a)) * r, y = e.y + (fx * Math.sin(a) + fy * Math.cos(a)) * r;
+        if (this.flatLine(e, x, y) && this.roomAt(u, x, y)) { u.x = x; u.y = y; break; }
+      }
+      u.face = e.x < u.x ? -1 : 1;
+      this.emit({ type: 'rise', id: u.id, to: e.id });
+    }
+    if (s.risen && s.t >= SHADOW.sink + SHADOW.glide + SHADOW.rise - 1e-6) {
+      u.shadow = null; u.target = e;
+      this.emit({ type: 'skill', from: u.id, to: e.id, name: s.sk.name, skill: s.sk.type, tech: s.sk.id, x: e.x, y: e.y });
+      this.usedSkill(u, s.sk);
+      this.damage(u, e, s.sk.mult, s.sk.sure, false, 'skill');
+    }
+  };
+
+  /** 第102版: 見えていても、段差や壁を大きく回り込まないと届かない相手か（1.5 秒ごとに調べ直す） */
+  P.detour = function (u, t) {
+    const d = this.dist(u, t);
+    if (d <= u.range + 0.2 || this.flatLine(u, t.x, t.y)) return false;
+    const m = u.far || (u.far = {}), k = m[t.id];
+    if (k && this.time < k.until) return k.v;
+    const p = findPath(this.map, u.x, u.y, t.x, t.y, this.fort ? this.fort.solid : null), v = !p || p.length > d + 3;
+    m[t.id] = { v, until: this.time + 1.5 };
+    return v;
+  };
   P.heroThink = function (u, dt) {
     u.moving = false;
     u.pace = 1;
+    if (u.shadow) { this.shadowStep(u, dt); return; }
     // 第100版: 突撃の途中で相手が倒れた・見失った・逃げ出したら、突撃をやめる（前は低い姿勢のまま、土ぼこりを上げて歩き続けた）
     if (u.charging && ((u.chargeT -= dt) <= 0 || !u.target || !u.target.alive || u.fleeT > 0)) u.charging = false;
     if (u.dash) {                                                                       // 第92版
@@ -3527,8 +3577,12 @@
     // 自分の判断で逃げる（HP が少ないとき）
     const foesNear = this.visibleEnemies(u, AGGRO + 1);
     const fleeLine = STANCE[T0.stance].flee + (u.pers === 'careful' ? 0.1 : 0) - (u.pers === 'brave' ? 0.1 : 0);
-    if (u.fleeT > 0 || (foesNear.length && u.hp / u.maxHp < fleeLine && !u.healer && !(u.order && u.order.type === 'target') && !(u.fuseCast || (u.skillT <= 1.5 && this.fusionReady(u))))) {   // 第94版: 合成が起きそうなときは、踏みとどまって技を出す
-      if (u.fleeT <= 0) { u.fleeT = 3; this.summary.fled++; this.emit({ type: 'flee', id: u.id }); }
+    if (u.fleeT > 0 || (foesNear.length && !(u.braceT > this.time) && u.hp / u.maxHp < fleeLine && !u.healer && !(u.order && u.order.type === 'target') && !(u.fuseCast || (u.skillT <= 1.5 && this.fusionReady(u))))) {   // 第94版: 合成が起きそうなときは、踏みとどまって技を出す
+      if (u.fleeT <= 0) {
+        // 第102版: だれにも傷つけられていないのに「逃げる → 戻る」をくり返すときは、覚悟を決めて 20 秒は戦う
+        u.fleeN = u.fleeHp === u.hp ? (u.fleeN || 0) + 1 : 1; u.fleeHp = u.hp;
+        if (u.fleeN > 3) { u.fleeN = 0; u.braceT = this.time + 20; }
+        u.fleeT = 3; this.summary.fled++; this.emit({ type: 'flee', id: u.id }); }
       u.fleeT -= dt;
       this.flee(u, dt);
       return;
@@ -3584,8 +3638,22 @@
     }
     // 戦う
     if (foesNear.length || (u.order && u.order.type === 'target')) {
-      const target = this.pickTarget(u, foesNear);
-      if (target) { this.engage(u, target, dt); return; }
+      // 第102版: 遠回りして追っている間と、先頭についていく仲間は、回り込まないと届かない敵に気を取られない（襲ってきた敵とは戦う）
+      const c = u.chase && u.chase.t.alive && !u.chase.t.hidden && this.time < u.chase.until ? u.chase : null;
+      const near = (f) => this.dist(f, u) <= u.range + 0.2 || this.flatLine(u, f.x, f.y);
+      const target = this.pickTarget(u, c ? foesNear.filter(f => f === c.t || f.target || near(f)) : this.groupLeader(u) !== u ? foesNear.filter(f => f.target || !this.detour(u, f)) : foesNear);
+      if (target) {
+        this.engage(u, target, dt);
+        // 第102版: 段差や壁を回り込んで向かう相手は覚えておく（途中で見えなくなっても引き返さない）
+        const far = u.action === 'move' && u.path && !this.flatLine(u, target.x, target.y);
+        u.chase = far ? { t: target, until: this.time + 6 + u.path.length * 1.2 } : null;
+        return;
+      }
+    }
+    if (u.chase) {
+      const c = u.chase;
+      if (c.t.alive && !c.t.hidden && this.time < c.until) { this.engage(u, c.t, dt); return; }
+      u.chase = null;
     }
     // 仲間が戦っていれば加勢する
     const busy = this.aliveHeroes().find(h => h !== u && h.target && h.target.alive && h.target.side === 'enemy' && this.dist(h, u) < 10);
@@ -3618,6 +3686,8 @@
     u.target = target;
     const d = this.dist(u, target);
     const range = u.range + ((this.tileAt(u.x, u.y) === T.HIGH || elev(this.map, u.x, u.y) > elev(this.map, target.x, target.y)) && u.range > 2 ? 1 : 0);   // 第80版: 段の上からも
+    // 第102版: 影縫いは、少し離れた所から使う
+    if (u.skill && u.skill.id === SHADOW.tech && u.atkT <= 0 && d > range && d <= SHADOW.reach && !target.hidden && this.skillAllowed(u) && this.flatLine(u, target.x, target.y)) { this.attack(u, target); return; }
     // 第40版: 突撃（近接の英雄が、少し離れた敵へ駆け寄る。最初の一撃が強い）
     if (u.range <= 1.6 && !u.charging && (u.chargeCd || 0) <= 0 && d > 2.6 && d < 5.5 && (u.cls === 'swordsman' || u.cls === 'warrior') && lineOfSight(this.map, u.x, u.y, target.x, target.y)) {
       u.charging = true; u.chargeCd = 7; u.chargeT = 3;
@@ -3640,10 +3710,8 @@
 
   P.attack = function (u, target) {
     const sk = u.skill;
-    const tac = Object.assign({}, this.tactics, u.tacOverride || {});
-    const bossPresent = this.aliveEnemies().some(e => e.boss && this.dist(e, u) < 10);
     const force = u.order && u.order.type === 'skill';
-    const allow = u.skillT <= 0 && (force || u.fuseCast || tac.skill === 'now' || bossPresent || u.hp / u.maxHp < 0.35);
+    const allow = this.skillAllowed(u);
     u.atkT = u.atkGap = 1.6 * CD * 100 / u.spd;
     u.stats.acts++;
     u.face = target.x < u.x ? -1 : 1;
@@ -3666,6 +3734,12 @@
       this.emit({ type: 'skill', from: u.id, name: sk.name, skill: 'taunt', tech: sk.id, x: u.x, y: u.y });
       this.usedSkill(u, sk);
       u.action = 'skill'; if (force) u.order = null;
+      return;
+    }
+    if (sk && allow && sk.id === SHADOW.tech) {
+      u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
+      if (force) u.order = null;
+      this.shadowBegin(u, target); u.shadow.sk = sk;
       return;
     }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe' || sk.type === 'chain' || sk.type === 'storm')) {
@@ -3838,7 +3912,8 @@
     // 先頭: 行き先を決める
     const known = (p) => this.explored[Math.round(p.y) * this.map.w + Math.round(p.x)] === 1;
     const seenClue = (c) => { if (c.found) return false; if (!c.seen && known(c) && this.dist(c, u) < SIGHT + 1 && lineOfSight(this.map, u.x, u.y, c.x, c.y)) c.seen = true; return c.seen; };
-    const nearest = (list) => list.sort((a, b) => this.dist(a, u) - this.dist(b, u))[0] || null;
+    // 第102版: いちど決めた行き先は、着くまで変えない（同じくらい遠い 2 つのあいだで迷い続けていた）
+    const nearest = (list) => { if (!list.includes(u.aim)) u.aim = list.sort((a, b) => this.dist(a, u) - this.dist(b, u))[0] || null; return u.aim; };
     let goal = null;
     if (m.exitOpen) { u.action = 'wait'; return; }                 // 第99版: その場で転送を待つ
     if (!m.revealed) goal = nearest(this.clues.filter(seenClue));
@@ -3870,7 +3945,7 @@
   /** まだ見ていない場所のうち近いところ */
   P.frontier = function (u, avoid) {
     if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0 && (!avoid || Math.hypot(u.explore.x - avoid.x, u.explore.y - avoid.y) > 6)) return u.explore;
-    if (this.region) return (u.explore = this.frontierBfs(u, avoid));
+    if (this.region || this.map.lv) { const f = this.frontierBfs(u, avoid); if (f || this.region) return (u.explore = f); }   // 第102版: 段差のある階も、歩いて近い順に回る（直線では近くても、回り込みで遠いことがある）
     const { w, h, tiles } = this.map;
     let best = null, bd = Infinity;
     for (let i = 0; i < 160; i++) {
