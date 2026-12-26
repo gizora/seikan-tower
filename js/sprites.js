@@ -468,12 +468,16 @@
   const NO_WEAPON_POSES = new Set(['sit', 'eat0', 'eat1', 'sleep', 'wave0', 'wave1', 'cheer', 'talk0', 'talk1', 'fallen']);
   // 第51版: なめらかな動き（待機・歩き・攻撃 8 コマずつ。Blender作業用/06_星喚の塔の英雄/scripts/export_anim.py）。
   //   剣をこぶしで握り、剣の上に手（指）を重ねる。剣は背中のさやに収める（歩くときは剣ごと、構えているときは空のさや）
-  const ANIM_POSE = /^(idle|walk|atk|run|rest|stroll|guard|parry|dodge|charge|t[a-z]+)_[0-9]$/;     // 第102版: t＋技の id = 技ごとの動き（6 コマ）。 第75版: run = 小走り（8 コマ）。第93版: 受けの動きと突撃（4 コマずつ）
+  const ANIM_POSE = /^(idle|walk|atk|run|rest|stroll|gest|guard|parry|dodge|charge|t[a-z]+)_[0-9]$/;     // 第102版: t＋技の id = 技ごとの動き（6 コマ）。 第75版: run = 小走り（8 コマ）。第93版: 受けの動きと突撃（4 コマずつ）
   const OLD_POSE = { guard: 'atk_1', parry: 'atk_4', dodge: 'run_2', charge: 'run_' };   // 第93版の絵がないとき
   // 第105版: 待機室のくつろいだ動き（rest = 武器を下ろした待機・stroll = 武器を下げて歩く）。絵がない組（弓・杖）は、もともと下げた形なので、いつもの待機と歩き
   const calmOld = (pose) => pose.replace(/^rest_/, 'idle_').replace(/^stroll_/, 'walk_');
   // 第105版: コマの長さ（秒）。吸いきった所と吐ききった所を長くする。敵は、重いものほどゆっくり（ガーゴイルは羽ばたきなので、打ち下ろしを速く）
   const IDLE_BEAT = [.16, .2, .34, .2, .16, .2, .4, .2];
+  // 第106版: 英雄ごとの待機の速さと、しぐさ（gest・10 コマ）の長さ。シエル = 刃を確かめる・アイリス = 騎士の礼・ヴァレン = 火をともす・カリナ = 伸び
+  const REST_BEAT = { shiel: IDLE_BEAT.map(v => v * 1.25), valen: IDLE_BEAT.map(v => v * 1.15), karina: [.1, .12, .24, .12, .1, .12, .26, .12] };
+  const GEST_BEAT = { shiel: [.1, .1, .35, .15, .5, .5, .07, .28, .15, .15], iris: [.1, .1, .3, .14, .5, .45, .16, .35, .14, .14],
+    valen: [.14, .25, .3, .2, .45, .4, .2, .35, .16, .16], karina: [.16, .1, .25, .5, .35, .35, .08, .3, .15, .15] };
   const ENEMY_BEAT = { skeleton: [.36, .14, .34, .2], deathKnight: [.5, .2, .5, .26], golem: [.62, .24, .6, .3], orc: [.46, .2, .46, .24], goblin: [.26, .12, .26, .14], shaman: [.4, .16, .4, .2],
     imp: [.24, .12, .26, .12], ghost: [.34, .26, .42, .26], wolf: [.24, .12, .28, .14], gargoyle: [.2, .1, .14, .2] }, FLAT_BEAT = [.3125, .3125, .3125, .3125];
   const total = (B) => B.reduce((a, b) => a + b, 0);
@@ -521,7 +525,7 @@
     { const m = /^(guard|parry|dodge|charge)_([0-9])$/.exec(pose); if (m && M.poses.indexOf(pose) < 0) pose = m[1] === 'charge' ? 'run_' + m[2] * 2 : OLD_POSE[m[1]]; }
     if (/run_/.test(pose) && M.poses.indexOf(pose) < 0) pose = pose.replace('run_', 'walk_');   // 第75版: 小走りの絵がない組は歩きの絵
     if (M.poses.indexOf(pose) < 0) pose = calmOld(pose);
-    const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose], calm = /^(rest|stroll)_/.test(pose);
+    const F = M.frame, k = M.poses.indexOf(pose), g = M.grips[pose], calm = /^(rest|stroll|gest)_/.test(pose);
     if (k < 0 || !g) return c;
     if (wideReact) { c.width = c.height = F + pad; c.fit = (F + pad) / F; }        // 第93版: 掲げた武器の先が切れないよう、受けの動きは枠を広くする（足もとの位置は同じ。field.js が fit 倍の板に貼る）
     const ctx = c.getContext('2d');
@@ -710,6 +714,24 @@
     if (!m || !imgs[type]) return putWeapon(ctx, w, type, x, y, 0, set, imgs);
     if (type === 'shieldBody') { const s = shieldCanvas(w, m, set, imgs); ctx.drawImage(s, Math.round(x - s.width / 2), Math.round(y - s.height / 2)); return; }
     const c = platedCanvas(w, type, m, thick, set, imgs), H = c.width / 2; ctx.drawImage(c, Math.round(x + (thick ? m[4] * 2 : 0) - H), Math.round(y + (thick ? m[5] * 2 : 0) - H));
+  }
+  // 第106版: しぐさの光（ヴァレンの手の火と、消したあとの煙・シエルの刃先の光）。v = 火のゆらぎ 0〜2。絵の上に描き足す
+  const FLAMES = [['...r...', '...ro..', '..roo..', '..oyor.', '.royyo.', '.oywyo.', '..oyo..'], ['....r..', '..r.o..', '..oor..', '.royo..', '.oyyor.', '.oywyo.', '..oyo..'], ['..r....', '..or...', '.roo.r.', '..oyoo.', '.royyo.', '.oywyo.', '..oyo..']];
+  const FX_PAL = { r: '#c8321e', o: '#ff8a2a', y: '#ffd34a', w: '#fff6d0', s: '#b9b9c6', W: '#ffffff' };
+  const FIRE_FRAME = /^gest_[2-6]$/;
+  function gestFx(ctx, art, g, w, n, v) {
+    const paint = (x, y, rows) => rows.forEach((r, j) => [...r].forEach((q, i) => { if (FX_PAL[q]) { ctx.fillStyle = FX_PAL[q]; ctx.fillRect(Math.round(x) + i - (r.length >> 1), Math.round(y) + j - rows.length + 1, 1, 1); } }));
+    const type = w ? w.type : '', edge = (d) => { const a = Math.round(g.a / 22.5) * 22.5 * Math.PI / 180;      // 武器の絵は 22.5° 刻み
+      return [g.x + Math.cos(a) * d, g.y + Math.sin(a) * d]; };
+    if (art === 'valen') {
+      const right = type === 'bow' || type === 'crossbow', p = type === 'shield' ? edge(26) : right ? [g.x + 1, g.y - 2] : [g.bx + 2, g.by - 2];      // 弓は右手・剣と盾は立てた刃・ほかは左手
+      if (n >= 2 && n <= 6) {
+        ctx.fillStyle = 'rgba(255,150,50,.18)'; ctx.beginPath(); ctx.arc(p[0], p[1] - 3, n === 2 || n === 6 ? 6 : 9 + v, 0, 7); ctx.fill();
+        paint(p[0], p[1], n === 2 || n === 6 ? FLAMES[v].slice(3) : FLAMES[v]);
+      } else if (n === 7) paint(p[0], p[1] - 2, ['..s..', '.s.s.', '..s..', '.s...']);
+    } else if (art === 'shiel' && n === 5 && /^(sword|katana|greatsword|shield|daggers)$/.test(type)) {
+      const p = edge(type === 'daggers' ? 12 : 23); paint(p[0], p[1] + 3, ['...W...', '...W...', '..WWW..', 'WWWWWWW', '..WWW..', '...W...', '...W...']);
+    }
   }
   const tiltOf = (deg) => { if (!deg || Math.abs(deg) < 4) return null; const r = deg * Math.PI / 180, c = +Math.cos(r).toFixed(2), s = +Math.sin(r).toFixed(2); return [c, s, s, -c, 0, 0, 1]; };
   /** 武器の絵を、英雄の絵（canvas）の手の位置に重ねる */
@@ -926,6 +948,17 @@
       const w = weaponSource ? weaponSource(id) : null;
       const k = 'hw:' + id + ':' + pose + ':' + (w ? w.type + w.tier + (w.mat || '') : '-') + (artReady ? '' : '?');
       const def = D.heroById[id];
+      const fx = /^(gest_([0-9]))\.([0-2])$/.exec(pose);      // 第106版: 'gest_3.1' = しぐさの 3 コマめ・火のゆらぎ 1
+      if (fx) {
+        const b = this.heroCanvasWide(id, fx[1]), M = def && animData(HART[def.art], animSetFor(def, w)), g = M && M.grips[fx[1]];
+        if (!g || !artReady) return b;
+        if (!cache[k]) {
+          const o = cache[k] = document.createElement('canvas'), pad = b.width - M.frame, x = (o.width = o.height = b.width, o.getContext('2d'));
+          if (b.fit) o.fit = b.fit;
+          x.drawImage(b, 0, 0); x.translate(pad / 2, pad); gestFx(x, def.art, g, w, +fx[2], +fx[3]);
+        }
+        return cache[k];
+      }
       if (def && def.art && HART[def.art]) { if (!cache[k]) cache[k] = artCanvas(def, pose, w); return cache[k]; }
       if (!cache[k]) {
         const grid = heroGrid(D.heroById[id].look, pose, { noWeapon: !!weaponSource });
@@ -948,6 +981,12 @@
     animSet(id) { const def = D.heroById[id]; return animSetFor(def, weaponSource ? weaponSource(id) : null); },
     /** 第105版: 待機の呼吸の、時刻 t（秒）のコマ（0〜7）。敵は種類ごとの長さ（ph = 1 周のうちのずれ 0〜1） */
     idleFrame(t) { return beatAt(IDLE_BEAT, t); },
+    /** 第106版: 待機室の待機のコマ（英雄ごとの速さ） */
+    restFrame(id, t) { const def = D.heroById[id]; return beatAt((def && REST_BEAT[def.art]) || IDLE_BEAT, t); },
+    /** 第106版: しぐさの長さ（秒）。いまの武器の組にしぐさの絵がなければ 0 */
+    gestTime(id) { const def = D.heroById[id], M = def && GEST_BEAT[def.art] && animData(HART[def.art], animSetFor(def, weaponSource ? weaponSource(id) : null)); return M && M.poses.indexOf('gest_9') >= 0 ? total(GEST_BEAT[def.art]) : 0; },
+    /** 第106版: しぐさの、始めから e 秒のポーズ名 */
+    gestPose(id, e) { const art = D.heroById[id].art, p = 'gest_' + beatAt(GEST_BEAT[art], Math.min(e, total(GEST_BEAT[art]) - 0.001)); return p + (art === 'valen' && FIRE_FRAME.test(p) ? '.' + Math.floor(e * 9) % 3 : '.0'); },
     enemyIdleFrame(key, t, ph) { const tpl = D.ENEMIES[key], B = (tpl && ENEMY_BEAT[artKeyOf(tpl)]) || FLAT_BEAT; return beatAt(B, t + (ph || 0) * total(B)); },
     /** 第53版: 正面・後ろ・斜め後ろの 8 コマがあるか */
     hasDirAnim(id) { return dirOk(D.heroById[id]); },

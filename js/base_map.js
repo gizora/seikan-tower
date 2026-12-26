@@ -894,7 +894,7 @@
     const ap = (name, fallback) => (art ? name : fallback);
     const ph = h.phase;
     const step = Math.floor(t / 0.07 + ph * 2) % 8, turns = fine && SP.hasDirAnim(defId(h.id));      // 第105版: 歩きは 8 コマ（1 周 0.56 秒 = 歩幅と合う）
-    let pose = fine ? 'rest_' + SP.idleFrame(t + ph) : 'idle' + (Math.floor(t * 1.6 + ph) % 2);
+    let pose = fine ? 'rest_' + SP.restFrame(defId(h.id), t + ph) : 'idle' + (Math.floor(t * 1.6 + ph) % 2);
     if (h.moving && fine) pose = h.dir && turns ? h.dir + 'walk_' + step : 'stroll_' + step;
     else if (h.moving) { pose = 'walk' + (Math.floor(t * 8 + ph) % 4); if (art && h.dir && SP.artPoses(defId(h.id)).indexOf(h.dir + pose) >= 0) pose = h.dir + pose; }
     else if (h.gesture && h.gesture.t > 0) pose = h.gesture.kind === 'wave' ? ap('wave' + (Math.floor(t * 4) % 2), 'cast') : ap('cheer', 'cast');
@@ -910,6 +910,14 @@
       const wk = 'walk' + (Math.floor(t * 8 + ph) % 4), want = (h.inState === 'enter' ? 'b' : 'f') + wk;
       pose = turns ? (h.inState === 'enter' ? 'b' : 'f') + 'walk_' + step : art && SP.artPoses(defId(h.id)).indexOf(want) >= 0 ? want : wk;
     }
+    // 第106版: 立ち止まってくつろいでいるとき、15〜30 秒に 1 回ほど、その英雄らしいしぐさをする（一度に 1 人だけ。終わるまでは歩き出さない）
+    if (h.gestT == null) h.gestT = rnd(6, 20);
+    if (h.gest == null) h.gestT -= dt;
+    if (/^rest_/.test(pose) && !h.inState && !h.selected && !info.injured) {
+      const len = SP.gestTime(defId(h.id));
+      if (h.gest == null && h.gestT <= 0 && len && !h.route.length && h.wait > 0 && !Object.values(heroes).some(o => o.gest != null)) { h.gest = 0; h.wait = Math.max(h.wait, len + 0.5); }
+      if (h.gest != null) { if (h.gest < len) pose = SP.gestPose(defId(h.id), h.gest); else { h.gest = null; h.gestT = rnd(15, 30); } if (h.gest != null) h.gest += dt; }
+    } else if (h.gest != null) { h.gest = null; h.gestT = rnd(15, 30); }
     const u = h.pose !== pose ? heroUrl(h.id, pose) : null;
     if (u && (u.im.complete || !h.pose)) {               // 第105版: 絵の準備ができるまでは前のコマのまま（ちらつかないように）
       h.pose = pose;
