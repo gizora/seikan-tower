@@ -559,7 +559,8 @@
         put(w.type, (g.x + g.bx) / 2, (g.y + g.by) / 2, g.wa != null ? g.wa : g.a); hand(); break;              // 両手で柄を持つ
       case 'bow': case 'crossbow': plate(w.type, g.bx, g.by, tiltOf(g.bowa), 0); hand(); break;                             // 左手で持つ（第102版: 空へ向けるときは傾ける）
       case 'staff': case 'wand': {       // 手が高いときは柄の上のほうを握る（杖の先が絵の上で切れないように）
-        const wa = g.wa != null ? g.wa : -90, r = wa * Math.PI / 180, k = w.type === 'staff' ? Math.max(0, Math.min(26, 40 - g.y)) : 0;
+        const wa = g.wa != null ? g.wa : -90, r = wa * Math.PI / 180, lie = /^gest_/.test(pose) ? Math.max(0, Math.min(1, (Math.abs(Math.sin(r)) - 0.4) / 0.5)) : 1,      // しぐさで横に寝かせて持つときは、握る所をずらさない
+          k = w.type === 'staff' ? Math.max(0, Math.min(26, 40 - g.y)) * lie : 0;
         put(w.type, g.x - Math.cos(r) * k, g.y - Math.sin(r) * k, wa); hand(); break;
       }
       case 'orb': hand(); put('orb', g.x + 7, g.y + 1, 0); break;
