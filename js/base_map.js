@@ -400,9 +400,13 @@
   function heroUrl(id, pose) {
     const c = SP.heroCanvasWide(defId(id), pose);
     let u = urlCache.get(c);
-    if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height, fit: c.fit || 1 }; urlCache.set(c, u); }
+    if (!u) { u = { url: c.toDataURL(), w: c.width, h: c.height, fit: c.fit || 1, im: new Image() }; u.im.src = u.url; urlCache.set(c, u); }
     return u;
   }
+  // 第105版: 訓練の 1 回（秒とコマ）。構えてため、すばやく振って戻る。slash のコマで斬撃を出す
+  const TRAIN = [[.2, 'atk_0'], [.12, 'atk_1'], [.24, 'atk_2'], [.05, 'atk_3'], [.2, 'atk_4'], [.12, 'atk_5'], [.12, 'atk_6'], [.15, 'atk_7'], [.3, 'idle_0']];
+  const TRAIN_T = TRAIN.reduce((a, q) => a + q[0], 0), TRAIN_HIT = 0.56;
+  function trainPose(e) { for (const q of TRAIN) { if (e < q[0]) return q[1]; e -= q[0]; } return 'idle_0'; }
   function demoLine(id) { return ['……訓練の時間だ。', '魔力の流れが、きれい。', '風が気持ちいいね。', '今日もみんな無事でありますように。'][Number(id.slice(4)) % 4]; }
   function makeHero(id) {
     const e = mk('g', { class: 'bm-hero bm-obj', 'data-hero': id }, layers.objs);
@@ -871,7 +875,13 @@
       h.popT -= dt;
       if (h.popT <= 0) { h.popT = rnd(4, 7); const w = info.work || (h.id.startsWith('demo') ? 'farm' : null); if (PROD_TEXT[w]) popup(h.x, h.y, PROD_TEXT[w]); }
     }
-    if (!h.moving && h.arrived === 'train') { h.slashT = (h.slashT || 0) - dt; if (h.slashT <= 0) { h.slashT = 0.8; slash(h.x, h.y, h.face); } }
+    const fine = !!(SP.isArt && SP.isArt(defId(h.id)) && SP.hasAnim(defId(h.id)));      // 第105版: 8 コマの絵がある英雄
+    if (h.moving || h.arrived !== 'train') h.trainT = null;
+    else if (fine) {                                                                          // 振った瞬間に斬撃を出す
+      const a = h.trainT == null ? h.phase % 1 * 0.3 : h.trainT, b = a + dt;
+      if (a < TRAIN_HIT && b >= TRAIN_HIT) slash(h.x, h.y, h.face);
+      h.trainT = b % TRAIN_T;
+    } else { h.slashT = (h.slashT || 0) - dt; if (h.slashT <= 0) { h.slashT = 0.8; slash(h.x, h.y, h.face); } }
     // 手を振る
     if (!h.moving && !info.quarrel && h.arrived !== 'sleep' && (!h.gesture || h.gesture.t <= 0) && chance(dt * 0.12)) {
       const o = Object.values(heroes).find(x => x !== h && x.moving && Math.hypot(x.x - h.x, x.y - h.y) < 70);
@@ -883,11 +893,13 @@
     const art = SP.isArt && SP.isArt(defId(h.id));
     const ap = (name, fallback) => (art ? name : fallback);
     const ph = h.phase;
-    let pose = 'idle' + (Math.floor(t * 1.6 + ph) % 2);
-    if (h.moving) { pose = 'walk' + (Math.floor(t * 8 + ph) % 4); if (art && h.dir && SP.artPoses(defId(h.id)).indexOf(h.dir + pose) >= 0) pose = h.dir + pose; }
+    const step = Math.floor(t / 0.07 + ph * 2) % 8, turns = fine && SP.hasDirAnim(defId(h.id));      // 第105版: 歩きは 8 コマ（1 周 0.56 秒 = 歩幅と合う）
+    let pose = fine ? 'rest_' + SP.idleFrame(t + ph) : 'idle' + (Math.floor(t * 1.6 + ph) % 2);
+    if (h.moving && fine) pose = h.dir && turns ? h.dir + 'walk_' + step : 'stroll_' + step;
+    else if (h.moving) { pose = 'walk' + (Math.floor(t * 8 + ph) % 4); if (art && h.dir && SP.artPoses(defId(h.id)).indexOf(h.dir + pose) >= 0) pose = h.dir + pose; }
     else if (h.gesture && h.gesture.t > 0) pose = h.gesture.kind === 'wave' ? ap('wave' + (Math.floor(t * 4) % 2), 'cast') : ap('cheer', 'cast');
     else if (info.quarrel) pose = Math.floor(t * 3) % 2 ? 'atk0' : 'hurt';
-    else if (h.arrived === 'train') pose = Math.floor(t * 2.5 + ph) % 2 ? 'atk1' : 'atk0';
+    else if (h.arrived === 'train') pose = fine ? trainPose(h.trainT || 0) : Math.floor(t * 2.5 + ph) % 2 ? 'atk1' : 'atk0';
     else if (h.arrived === 'work') pose = Math.floor(t * 1.8 + ph) % 2 ? 'atk0' : 'idle0';
     else if (h.arrived === 'sleep') pose = ap('sleep', 'idle1');
     else if (h.arrived === 'eat') pose = ap(Math.floor(t * 0.9 + ph) % 3 === 0 ? 'eat1' : 'eat0', 'idle0');
@@ -896,11 +908,11 @@
     else if (h.arrived === 'talk') pose = ap(Math.floor(t * 1.3 + ph) % 2 ? 'talk1' : 'talk0', 'idle0');
     if (h.inState === 'enter' || h.inState === 'out') {            // 第58版: 戸口で後ろを向いて入る／前を向いて出てくる
       const wk = 'walk' + (Math.floor(t * 8 + ph) % 4), want = (h.inState === 'enter' ? 'b' : 'f') + wk;
-      pose = art && SP.artPoses(defId(h.id)).indexOf(want) >= 0 ? want : wk;
+      pose = turns ? (h.inState === 'enter' ? 'b' : 'f') + 'walk_' + step : art && SP.artPoses(defId(h.id)).indexOf(want) >= 0 ? want : wk;
     }
-    if (h.pose !== pose) {
+    const u = h.pose !== pose ? heroUrl(h.id, pose) : null;
+    if (u && (u.im.complete || !h.pose)) {               // 第105版: 絵の準備ができるまでは前のコマのまま（ちらつかないように）
       h.pose = pose;
-      const u = heroUrl(h.id, pose);
       const H = HERO_H * u.fit, w = H * u.w / u.h;       // 第104版: 枠の広い絵は、そのぶん大きく貼る（体の大きさと足もとは同じ）
       const img = h.el.querySelector('.ch-img');
       img.setAttribute('href', u.url);
@@ -990,7 +1002,7 @@
     setDemo(on) { demo = !!on; sync(); },
     // テスト用
     camInfo() { return { x: cam.x, y: cam.y, z: cam.z }; },
-    debug() { return Object.values(heroes).map(h => ({ id: h.id, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null, inState: h.bornT > 0 ? 'in' : h.inState || null, pose: h.pose || null })); },
+    debug() { return Object.values(heroes).map(h => ({ id: h.id, pose: h.pose, x: Math.round(h.x), y: Math.round(h.y), act: h.act, moving: h.moving, arrived: h.arrived || null, dest: h.dest || null, inState: h.bornT > 0 ? 'in' : h.inState || null, pose: h.pose || null })); },
     /** テスト用: 英雄の画面の位置（隠れていれば、寄ってそこを真ん中に） */
     screenPos(id) {
       const h = heroes[id];

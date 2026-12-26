@@ -2070,7 +2070,7 @@
     if (dm) {
       if (!S.hasDirAnim || !S.hasDirAnim(u.heroId)) return pose;
       if (dm[2] === 'walk' && u.running) return dm[1] + 'run_' + (Math.floor(t / 0.06 + u.uid * 3) % 8);   // 第75版: 駆けるときは小走り
-      return dm[2] === 'walk' ? dm[1] + 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8) : dm[1] + 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
+      return dm[2] === 'walk' ? dm[1] + 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8) : dm[1] + 'idle_' + S.idleFrame(t + u.uid * 0.77);
     }
     if (!set) return pose;
     if (pose === 'cast' && set === 'magic' && rec.castT > 0) { const e = 0.6 - rec.castT, s = CAST.find(q => e < q[0]); return 'atk_' + (s ? s[1] : 7); }
@@ -2084,7 +2084,7 @@
     if (u.action === 'attack' && u.atkT > 0 && u.atkT < 0.44) return 'atk_' + (u.atkT > 0.32 ? 0 : u.atkT > 0.24 ? 1 : 2);
     if (/^walk/.test(pose)) return u.running ? 'run_' + (Math.floor(t / 0.06 + u.uid * 3) % 8) : 'walk_' + (Math.floor(t / 0.08 + u.uid * 3) % 8);   // 第75版: 駆けるとき（敵へ向かう・突撃・逃げる・遅れを取り戻す）は小走り
     if (/^atk/.test(pose)) return 'idle_0';
-    return 'idle_' + (Math.floor(t / 0.2 + u.uid * 5) % 8);
+    return 'idle_' + S.idleFrame(t + u.uid * 0.77);                    // 第105版: 吸いきった所と吐ききった所を長く
   }
   /** 第57版: 動きが 4 コマずつの魔物（Gemini の絵の新しい並び）。待機・歩く・攻撃・技・向きの歩き・特別な動き・崩れ落ちる */
   function enemyFrames(u, rec, pose) {
@@ -2100,7 +2100,7 @@
     }
     if (u.stunT > 0 && hasPose(u, 'hurt')) return 'hurt';
     if (/^idle[0-9]$/.test(pose)) {
-      return hasPose(u, 'idle_0') ? 'idle_' + (Math.floor(t * 3.2 + ph * 4) % 4) : pose;
+      return hasPose(u, 'idle_0') ? 'idle_' + S.enemyIdleFrame(u.key, t, ph) : pose;                       // 第105版: 種類ごとの緩急
     }
     if (/^atk[01]$/.test(pose) && hasPose(u, 'atk_2')) return rec.atkT > 0.22 ? 'atk_2' : 'atk_3';                              // 当たる瞬間 → 振り抜いたあと
     if (pose === 'cast' && hasPose(u, 'cast_0')) { const e = 0.6 - rec.castT; return 'cast_' + (e < 0.1 ? 0 : e < 0.28 ? 1 : e < 0.45 ? 2 : 3); }
