@@ -88,6 +88,13 @@
       </section>
     </div>
 
+    <!-- 第109版: 宿舎の中 -->
+    <section id="dorm" class="dorm" aria-labelledby="dorm-title" hidden>
+      <header class="dorm-top"><button type="button" class="dorm-back" data-action="dorm-close">‹ 外へ出る</button><h2 id="dorm-title">宿舎</h2><span id="dorm-clock" class="dorm-clock"></span></header>
+      <div class="dorm-stage"><canvas id="dorm-cv" role="img" aria-label="宿舎の中"></canvas><p id="dorm-load" class="dorm-load">読みこみ中…</p></div>
+      <footer class="dorm-foot"><div id="dorm-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="dorm">英雄の一覧と宿舎の強化</button></footer>
+    </section>
+
     <div id="modal" class="modal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="sw-frame" aria-hidden="true"><i class="sw-c tl"></i><i class="sw-c tr"></i><i class="sw-c bl"></i><i class="sw-c br"></i><i class="sw-crest"></i><i class="sw-foot"></i></div>
@@ -136,6 +143,7 @@
   <script src="js/scenery.js"></script>
   <script src="js/base_art.js"></script>
   <script src="js/base_map.js"></script>
+  <script src="js/dorm.js"></script>
   <script src="js/kenney_graveyard.js"></script>
   <script src="js/field_necro.js"></script>
   <script src="js/field_stage.js"></script>

@@ -597,9 +597,36 @@
     }
     return c;
   }
+  // 第109版: 待機室と宿舎のくつろいだ動き。絵は細かい絵の「room」の組だけにある（sit 座る・sitg 座ったしぐさ・meal 食べる・nap 寝る。f = 正面・r = 横向き）
+  const ROOM_POSE = /^(sit|sitg|meal)(f|r)_[0-9]+$|^nap_[0-9]$/;
+  const SITG_BEAT = { shiel: [.3, .35, .7, .3, .8, .3, .3, .5, .2, .2], iris: [.12, .12, .3, .5, .12, .25, .3, .3, .2, .2], valen: [.15, .3, .2, .5, .5, .4, .2, .3, .2, .15], karina: [.15, .2, .1, .3, .3, .3, .3, .12, .3, .2] };
+  const MEAL_BEAT = [.4, .3, .12, .2, .25, .16, .24, .24, .24, .24, .3, .2], SIT_CYCLE = 15;
+  // 手に持つ食べ物（細かい絵の 1 ドットずつ）。シエル = パン（両手）・アイリス = サンドイッチ・ヴァレン = りんご・カリナ = 骨つき肉
+  const FOOD_COL = { k: '#2a1712', a: '#8a5226', b: '#c98d4c', c: '#e9bd78', w: '#f4ead2', g: '#6f9a3c', r: '#b8322c', R: '#e2604e', d: '#7a1c20', m: '#8d4424', M: '#b9683a', s: '#5a3a1e' };
+  const FOOD = {
+    shiel: ['..kkkkkkk..', '.kccbbbbbk.', 'kcwcbcbbcbk', 'kcbbbbbbbak', '.kbaaaaaak.', '..kkkkkkk..'],
+    iris: ['.kkkkkkkkk', 'kwwcccccck', 'kbbbbbbbbk', 'kggwggwggk', 'krrRrrRrrk', 'kbbbbbbbak', '.kkkkkkkk.'],
+    valen: ['....ks..', '..kkskk.', '.krRrrrk', 'krRRrrrk', 'krRrrrdk', 'krrrrrdk', '.krrrdk.', '..kkkk..'],
+    karina: ['.kk.......', 'kwwk......', 'kwwwkkkkk.', '.kkwMMmmmk', '..kMMmmmmk', '..kMmmmmak', '...kmmaak.', '....kkkk..'],
+  };
+  function roomCanvas(A, I, art, pose) {
+    const hd = hdOf(art, 'room'), at = hd && hd.at[pose]; if (!at || !artReady) return null;
+    const c = document.createElement('canvas'), g = hd.grips[pose], ctx = (c.width = c.height = A.frame * 2, c.hd = true, c.getContext('2d'));
+    ctx.imageSmoothingEnabled = false;
+    const put = (b) => ctx.drawImage(hd.im, b[0], b[1], b[2], b[3], b[4], b[5], b[2], b[3]);
+    put(at);
+    const F = pose[0] === 'm' && FOOD[art];
+    if (F) {
+      const both = art === 'shiel', x = Math.round((both ? g.x + g.bx : g.x * 2) - F[0].length / 2), y = Math.round((both ? g.y + g.by : g.y * 2) - F.length / 2 - 2);
+      F.forEach((row, j) => [...row].forEach((ch, i) => { if (ch !== '.') { ctx.fillStyle = FOOD_COL[ch]; ctx.fillRect(x + i, y + j, 1, 1); } }));
+      if (hd.hand[pose] && !both) { ctx.save(); ctx.beginPath(); ctx.rect(0, y + Math.ceil(F.length * .6), c.width, c.height); ctx.clip(); put(hd.hand[pose]); ctx.restore(); }      // 指は、食べ物の下半分にかける
+    }
+    return c;
+  }
   /** 手作りの英雄の1枚（F×F）。武器は手の位置に大きい武器の絵を重ねる */
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
+    if (ROOM_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose); if (c) return c; pose = pose[0] === 'n' ? 'sleep' : pose[0] === 'm' ? (/_(3|4)$/.test(pose) ? 'eat1' : 'eat0') : 'sit'; }      // 届くまでは今までの絵
     if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
     if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');
     { const m = /^(guard|parry|dodge|charge)_([0-9])$/.exec(pose); if (m) pose = m[1] === 'charge' ? 'run_' + m[2] : OLD_POSE[m[1]]; }
@@ -999,6 +1026,24 @@
       }
       return cache[k];
     },
+    /** 第109版: 宿舎の中の絵（武器を持たない） */
+    heroCanvasBare(id, pose) {
+      const def = D.heroById[id]; if (!(def && def.art && HART[def.art])) return this.heroCanvasWide(id, pose);
+      const k = 'hw:' + id + ':' + pose + ':bare' + (artReady ? '' : '?'); if (!cache[k]) cache[k] = artCanvas(def, pose, null); return cache[k];
+    },
+    /** くつろぎの絵がある英雄か・もう届いているか */
+    hasRoomAnim(id) { const def = D.heroById[id], A = def && HART[def.art]; return !!(A && A.hd && A.hd.includes('room')); },
+    roomReady(id) { return this.hasRoomAnim(id) && !!hdOf(D.heroById[id].art, 'room'); },
+    /** くつろぎのポーズ名。kind = sit / meal / nap、dir = f / r、t = 秒。座っているときは、ときどきしぐさをする */
+    roomPose(id, kind, dir, t) {
+      const art = D.heroById[id].art; t = Math.max(0, t);
+      if (kind === 'nap') return 'nap_' + Math.floor(t / .55) % 8;
+      if (kind === 'meal') return 'meal' + dir + '_' + beatAt(MEAL_BEAT, t);
+      const G = SITG_BEAT[art] || SITG_BEAT.shiel, u = t % SIT_CYCLE - (SIT_CYCLE - total(G));
+      return u >= 0 ? 'sitg' + dir + '_' + beatAt(G, Math.min(u, total(G) - .001)) : 'sit' + dir + '_' + this.restFrame(id, t);
+    },
+    /** くつろぎの絵の、手と腰の位置（96 の目盛り） */
+    roomGrip(id, pose) { const J = hdJob[D.heroById[id].art + '_room']; return (J && J.ok && J.grips && J.grips[pose]) || null; },
     /** 英雄が持っている武器を返す関数（id → { type, tier } か null）を決める */
     setWeaponSource(fn) { weaponSource = fn; },
     /** 第51版: なめらかな動き（待機・歩き・攻撃 8 コマ）を使えるか（その英雄の絵があり、剣を持っているとき） */

@@ -189,11 +189,13 @@
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
       onHero: (id) => heroCard(id),
-      onBuilding: (key) => (key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
+      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
     syncViewBtn();
   }
+  /** 第109版: 宿舎の中の画面 */
+  function openDorm() { if (window.Dorm) window.Dorm.open({ title: () => '宿舎 <small>Lv' + Game.buildingLv('dorm') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
   function renderNotices() {
     const s = S();
     const list = [];
@@ -1462,6 +1464,7 @@
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
       this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
+      if (window.Dorm) window.Dorm.close(true);
       Room.stop(); unwatched = true;   // 第72版: 塔の中にいるあいだ、待機室はサブマスターに任せる
       $('#scene').hidden = true;
       $('#hud').hidden = true;
@@ -2119,6 +2122,7 @@
       // 第34版: 塔の中の見え方（2D風 ⇔ 3D）
       case 'quality': { const order = ['low', 'mid', 'high']; const q = Field.setQuality(order[(order.indexOf(Field.quality()) + 1) % 3]); syncFieldViewBtn(); toast('画質: ' + Field.qualityName(q) + (q === 'low' ? '（軽い・影とぼかしなし）' : q === 'high' ? '（きれい・重い）' : '')); break; }
       case 'building': buildingModal(el.dataset.key); break;
+      case 'dorm-close': window.Dorm.close(); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;
       case 'mediate': { const r = Game.mediate(Number(el.dataset.qid), el.dataset.side); if (r.ok) { closeModal(); toast(r.text); refreshHome(); } break; }
@@ -2295,6 +2299,7 @@
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('[data-action=sk-toggle]')) { e.preventDefault(); e.target.click(); return; }   // 第58版: スキルの説明を開く
     if (e.key === 'Escape' && EX.cmd && $('#modal').hidden) { e.preventDefault(); EX.closeCmd(); return; }
+    if (e.key === 'Escape' && $('#modal').hidden && window.Dorm && window.Dorm.isOpen()) { e.preventDefault(); window.Dorm.close(); return; }
     if (e.key === 'Escape' && !$('#modal').hidden) { if ($('#modal').dataset.locked) return; e.preventDefault(); closeModal(); }
   });
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !$('#modal').dataset.locked) closeModal(); });
