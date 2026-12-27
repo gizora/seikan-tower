@@ -88,6 +88,13 @@
       </section>
     </div>
 
+    <!-- 第110版: 鍛冶場の中 -->
+    <section id="smithy" class="dorm" aria-labelledby="smithy-title" hidden>
+      <header class="dorm-top"><button type="button" class="dorm-back" data-action="smithy-close">‹ 外へ出る</button><h2 id="smithy-title">鍛冶場</h2><span id="smithy-clock" class="dorm-clock"></span></header>
+      <div class="dorm-stage"><canvas id="smithy-cv" role="img" aria-label="鍛冶場の中"></canvas><p id="smithy-load" class="dorm-load">読みこみ中…</p></div>
+      <footer class="dorm-foot"><div id="smithy-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="armory">武器・防具を作る／鍛冶場の強化</button></footer>
+    </section>
+
     <!-- 第109版: 宿舎の中 -->
     <section id="dorm" class="dorm" aria-labelledby="dorm-title" hidden>
       <header class="dorm-top"><button type="button" class="dorm-back" data-action="dorm-close">‹ 外へ出る</button><h2 id="dorm-title">宿舎</h2><span id="dorm-clock" class="dorm-clock"></span></header>
@@ -143,7 +150,9 @@
   <script src="js/scenery.js"></script>
   <script src="js/base_art.js"></script>
   <script src="js/base_map.js"></script>
+  <script src="js/interior.js"></script>
   <script src="js/dorm.js"></script>
+  <script src="js/smithy.js"></script>
   <script src="js/kenney_graveyard.js"></script>
   <script src="js/field_necro.js"></script>
   <script src="js/field_stage.js"></script>

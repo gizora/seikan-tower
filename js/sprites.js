@@ -599,6 +599,9 @@
   }
   // 第109版: 待機室と宿舎のくつろいだ動き。絵は細かい絵の「room」の組だけにある（sit 座る・sitg 座ったしぐさ・meal 食べる・nap 寝る。f = 正面・r = 横向き）
   const ROOM_POSE = /^(sit|sitg|meal)(f|r)_[0-9]+$|^nap_[0-9]$/;
+  // 第110版: 鍛冶場の動き（細かい絵の「forge」の組）。hammer 槌を打つ・bellow ふいごを引く・quench 焼き入れ。道具は絵の中に描いてある
+  const FORGE_POSE = /^(hammer|bellow|quench)_[0-9]+$/, FORGE_PACE = { shiel: 1.1, iris: 1, valen: 1.16, karina: .86 };
+  const FORGE_BEAT = { hammer: [.12, .1, .1, .1, .14, .05, .07, .1, .1, .12, .09, .11], bellow: [.2, .1, .1, .1, .2, .25, .12, .12, .12, .15], quench: [.25, .9, .15, .13, .35, .08, .28, .28, .28, .28, .18, .1, .8, .6, .1, .2] };
   const SITG_BEAT = { shiel: [.3, .35, .7, .3, .8, .3, .3, .5, .2, .2], iris: [.12, .12, .3, .5, .12, .25, .3, .3, .2, .2], valen: [.15, .3, .2, .5, .5, .4, .2, .3, .2, .15], karina: [.15, .2, .1, .3, .3, .3, .3, .12, .3, .2] };
   const MEAL_BEAT = [.4, .3, .12, .2, .25, .16, .24, .24, .24, .24, .3, .2], SIT_CYCLE = 15;
   // 手に持つ食べ物（細かい絵の 1 ドットずつ）。シエル = パン（両手）・アイリス = サンドイッチ・ヴァレン = りんご・カリナ = 骨つき肉
@@ -609,8 +612,8 @@
     valen: ['....ks..', '..kkskk.', '.krRrrrk', 'krRRrrrk', 'krRrrrdk', 'krrrrrdk', '.krrrdk.', '..kkkk..'],
     karina: ['.kk.......', 'kwwk......', 'kwwwkkkkk.', '.kkwMMmmmk', '..kMMmmmmk', '..kMmmmmak', '...kmmaak.', '....kkkk..'],
   };
-  function roomCanvas(A, I, art, pose) {
-    const hd = hdOf(art, 'room'), at = hd && hd.at[pose]; if (!at || !artReady) return null;
+  function roomCanvas(A, I, art, pose, set) {
+    const hd = hdOf(art, set || 'room'), at = hd && hd.at[pose]; if (!at || !artReady) return null;
     const c = document.createElement('canvas'), g = hd.grips[pose], ctx = (c.width = c.height = A.frame * 2, c.hd = true, c.getContext('2d'));
     ctx.imageSmoothingEnabled = false;
     const put = (b) => ctx.drawImage(hd.im, b[0], b[1], b[2], b[3], b[4], b[5], b[2], b[3]);
@@ -626,6 +629,7 @@
   /** 手作りの英雄の1枚（F×F）。武器は手の位置に大きい武器の絵を重ねる */
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
+    if (FORGE_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose, 'forge'); if (c) return c; pose = 'idle0'; }
     if (ROOM_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose); if (c) return c; pose = pose[0] === 'n' ? 'sleep' : pose[0] === 'm' ? (/_(3|4)$/.test(pose) ? 'eat1' : 'eat0') : 'sit'; }      // 届くまでは今までの絵
     if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
     if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');
@@ -1042,6 +1046,12 @@
       const G = SITG_BEAT[art] || SITG_BEAT.shiel, u = t % SIT_CYCLE - (SIT_CYCLE - total(G));
       return u >= 0 ? 'sitg' + dir + '_' + beatAt(G, Math.min(u, total(G) - .001)) : 'sit' + dir + '_' + this.restFrame(id, t);
     },
+    /** 第110版: 鍛冶場の動き。kind = hammer / bellow / quench、t = 秒 */
+    hasForgeAnim(id) { const def = D.heroById[id], A = def && HART[def.art]; return !!(A && A.hd && A.hd.includes('forge')); },
+    forgeReady(id) { return this.hasForgeAnim(id) && !!hdOf(D.heroById[id].art, 'forge'); },
+    forgePose(id, kind, t) { return kind + '_' + beatAt(FORGE_BEAT[kind], Math.max(0, t) / (FORGE_PACE[D.heroById[id].art] || 1)); },
+    /** 鍛冶場の絵の、道具の先（tip）と足もと（floor）の位置（96 の目盛り）。まだ届いていなければ null */
+    forgeGrip(id, pose) { const J = this.hasForgeAnim(id) && hdOf(D.heroById[id].art, 'forge'); return (J && J.grips && J.grips[pose]) || null; },
     /** くつろぎの絵の、手と腰の位置（96 の目盛り） */
     roomGrip(id, pose) { const J = hdJob[D.heroById[id].art + '_room']; return (J && J.ok && J.grips && J.grips[pose]) || null; },
     /** 英雄が持っている武器を返す関数（id → { type, tier } か null）を決める */

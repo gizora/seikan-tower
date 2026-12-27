@@ -189,13 +189,21 @@
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
       onHero: (id) => heroCard(id),
-      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
+      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'armory' && Game.buildingLv('armory') ? openSmithy() : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
     syncViewBtn();
   }
+  /** 第110版: 鍛冶場の中の画面 */
+  function openSmithy() { if (window.Smithy) window.Smithy.open({ title: () => '鍛冶場 <small>Lv' + Game.buildingLv('armory') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
   /** 第109版: 宿舎の中の画面 */
-  function openDorm() { if (window.Dorm) window.Dorm.open({ title: () => '宿舎 <small>Lv' + Game.buildingLv('dorm') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
+  function openDorm() { if (window.Dorm) window.Dorm.open({ title: () => '宿舎 <small>Lv' + Game.buildingLv('dorm') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard, heal: healState }); }
+  /** 第110版: けがの治りぐあい { k: 0〜1 }。けがをしていなければ null */
+  function healState(id) {
+    const s = S(), h = s.heroes[id]; if (!h || !(h.injured > 0)) return null;
+    const left = Math.max(0, h.injured - Math.max(0, Math.min(1, (Date.now() - s.clock.last) / D.TICK_MS)));
+    return { k: Math.max(0, Math.min(.99, 1 - left / D.INJURY_TICKS)) };
+  }
   function renderNotices() {
     const s = S();
     const list = [];
@@ -1464,7 +1472,7 @@
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
       this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
-      if (window.Dorm) window.Dorm.close(true);
+      for (const v of [window.Dorm, window.Smithy]) if (v) v.close(true);
       Room.stop(); unwatched = true;   // 第72版: 塔の中にいるあいだ、待機室はサブマスターに任せる
       $('#scene').hidden = true;
       $('#hud').hidden = true;
@@ -2123,6 +2131,7 @@
       case 'quality': { const order = ['low', 'mid', 'high']; const q = Field.setQuality(order[(order.indexOf(Field.quality()) + 1) % 3]); syncFieldViewBtn(); toast('画質: ' + Field.qualityName(q) + (q === 'low' ? '（軽い・影とぼかしなし）' : q === 'high' ? '（きれい・重い）' : '')); break; }
       case 'building': buildingModal(el.dataset.key); break;
       case 'dorm-close': window.Dorm.close(); break;
+      case 'smithy-close': window.Smithy.close(); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;
       case 'mediate': { const r = Game.mediate(Number(el.dataset.qid), el.dataset.side); if (r.ok) { closeModal(); toast(r.text); refreshHome(); } break; }
@@ -2299,7 +2308,7 @@
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('[data-action=sk-toggle]')) { e.preventDefault(); e.target.click(); return; }   // 第58版: スキルの説明を開く
     if (e.key === 'Escape' && EX.cmd && $('#modal').hidden) { e.preventDefault(); EX.closeCmd(); return; }
-    if (e.key === 'Escape' && $('#modal').hidden && window.Dorm && window.Dorm.isOpen()) { e.preventDefault(); window.Dorm.close(); return; }
+    if (e.key === 'Escape' && $('#modal').hidden) { const v = [window.Dorm, window.Smithy].find(o => o && o.isOpen()); if (v) { e.preventDefault(); v.close(); return; } }
     if (e.key === 'Escape' && !$('#modal').hidden) { if ($('#modal').dataset.locked) return; e.preventDefault(); closeModal(); }
   });
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !$('#modal').dataset.locked) closeModal(); });

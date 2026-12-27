@@ -438,6 +438,8 @@
   function seatSpot(h, act) { const b = seatFor(h); return b ? { x: b.x, y: b.y, act, node: 'P', seat: b } : Object.assign(plazaSpot(h), { act: 'plaza', node: 'P' }); }
   /** 宿舎の戸口（act: sleep 寝る・dorm-eat 食卓で食べる・dorm-rest くつろぐ・visit-dorm のぞく） */
   function dormSpot(act) { const d = dormDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act, node: 'DM' }; }
+  /** 第110版: 鍛冶場の入り口（act: smith 鍛冶をする・visit-armory 見学する） */
+  function armorySpot(act) { const d = armoryDoor(); return { x: d.x + rnd(-3, 3), y: d.y, act, node: 'A' }; }
   const DORM_TABLE = 4;      // 食卓の席の数
   /** 広場の空いている所（真ん中の噴水はよける） */
   function plazaSpot(h) {
@@ -481,7 +483,7 @@
     const r = routine(h);
     const P = PLOTS;
     if (r === 'sleep' && !info.injured) return dormSpot('sleep');   // 第56版: 宿舎の戸口まで歩いて、中へ入って寝る（第58版: 絵の扉の前）
-    if (info.injured) return { x: N.DM[0] + rnd(-30, 30), y: N.DM[1] - 4, act: 'sit', node: 'DM' };
+    if (info.injured) return built('dorm') ? dormSpot('dorm-heal') : Object.assign(plazaSpot(h), { act: 'plaza', node: 'P' });      // 第110版: けがのあいだは、宿舎のベッドで休む
     if (r === 'meal') {                                       // 第109版: 食事は、宿舎の食卓か広場のベンチ
       const n = Object.values(heroes).filter(o => o !== h && o.dest === 'dorm-eat').length;
       return built('dorm') && n < DORM_TABLE && (h.dest === 'dorm-eat' || chance(0.6) || !seatFor(h)) ? dormSpot('dorm-eat') : seatSpot(h, 'eat');
@@ -496,7 +498,7 @@
       if (info.work === 'farm') return { x: w.x + rnd(-170, 150), y: w.y + rnd(-90, 80), act: 'work', node: 'FA' };
       if (info.work === 'lumber') return { x: w.x + rnd(-90, 80), y: w.y + rnd(20, 70), act: 'work', node: 'L' };
       if (info.work === 'mine') return { x: w.x + rnd(-150, 120), y: w.y + rnd(20, 110), act: 'work', node: 'MI' };
-      if (info.work === 'armory') return { x: w.x + rnd(-60, 60), y: w.y + rnd(84, 104), act: 'work', node: 'A' };   // 第67版: 鍛冶場の前で槌を振る（火花が散る）
+      if (info.work === 'armory') return h.id.startsWith('demo') ? { x: w.x + rnd(-60, 60), y: w.y + rnd(84, 104), act: 'work', node: 'A' } : armorySpot('smith');   // 第110版: 鍛冶場の中で働く（中の画面 js/smithy.js で見える）
     }
     if (info.activity === 'train' && built('training')) return { x: P.training.x + rnd(-140, 140), y: P.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (info.activity === 'rest') { if (chance(0.5) || !built('dorm')) return seatSpot(h, 'sit'); return dormSpot('dorm-rest'); }
@@ -516,6 +518,7 @@
     if (key === 'training') return { x: PLOTS.training.x + rnd(-140, 140), y: PLOTS.training.y + rnd(-60, 60), act: 'train', node: 'TR' };
     if (key === 'farm' || key === 'lumber' || key === 'mine') return Object.assign(spotFor(h, { activity: 'work', work: key }), {});
     if (key === 'dorm') return dormSpot('visit-dorm');   // 第58版: 家に入る
+    if (key === 'armory') return armorySpot('visit-armory');   // 第110版: 鍛冶場の中を見学する
     return { x: nd[0] + rnd(-36, 36), y: nd[1] + rnd(-4, 8), act: 'visit-' + key, node: NODE_OF[key] };
   }
   function planRoute(h, sp) {
@@ -643,7 +646,7 @@
     if (Math.abs(L.shadeV - day) > 0.01 || L.shadeV == null) { L.shadeV = day; for (const c of L.shades) c.e.setAttribute('opacity', day.toFixed(2)); }
     // 煙: 鍛冶場はいつも（鍛冶をしている英雄がいると多く）、宿舎は朝と夕方（ご飯の支度）
     const hr = clockHour();
-    const smiths = Object.values(heroes).filter(x => x.arrived === 'work' && !x.moving && x.info && x.info.work === 'armory');
+    const smiths = Object.values(heroes).filter(x => x.inState === 'in' && x.arrived === 'smith');
     const src = [['armory', smiths.length ? 0.45 : 0.9, smiths.length > 0]];
     if ((hr >= 6 && hr < 9) || (hr >= 17 && hr < 20.5)) src.push(['dorm', 1.1, false]);
     for (const [key, every, big] of src) {
@@ -661,10 +664,11 @@
       p.e.setAttribute('r', (p.r0 + (p.r1 - p.r0) * u).toFixed(1));
       p.e.setAttribute('opacity', (Math.min(1, u * 6) * (1 - u) * 0.75).toFixed(2));
     }
-    // 火花: 鍛冶場の前で槌を振る英雄から
+    // 火花: 鍛冶をしている英雄がいると、入り口からときどき散る
     for (const hh of smiths) {
       hh.sparkT = (hh.sparkT || 0) - dt;
-      if (hh.sparkT <= 0) { hh.sparkT = rnd(0.5, 1.1); const n = 3 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) spark(hh.x + (hh.face || 1) * 14, hh.y - 22); }
+      if (hh.sparkT <= 0) { hh.sparkT = rnd(0.5, 1.1); const n = 3 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) spark(hh.x, hh.y - 22); }
+      hh.popT -= dt; if (hh.popT <= 0) { hh.popT = rnd(4, 7); popup(hh.x, hh.y, PROD_TEXT.armory); }
     }
     for (const p of L.sparks.slice()) {
       p.t += dt;
@@ -799,6 +803,9 @@
   // 第58版: 宿舎の絵（Lv1〜5）の扉の前。宿舎の中心からのずれ（マップの単位 = 絵の 1 ドット）。英雄はここまで歩き、後ろを向いて中へ入る
   const DORM_DOORS = [[24, 26], [33, 23], [-2, 4], [22, 9], [22, 12]];
   function dormDoor() { const n = Math.max(1, Math.min(5, levels.dorm || 1)), o = DORM_DOORS[n - 1]; return { x: PLOTS.dorm.x + o[0], y: PLOTS.dorm.y + o[1] }; }
+  // 第110版: 鍛冶場の絵（Lv1〜5）の入り口。鍛冶場の中心からのずれ
+  const ARMORY_DOORS = [[36, 4], [24, -4], [36, -10], [30, -14], [50, 0]];
+  function armoryDoor() { const o = ARMORY_DOORS[Math.max(1, Math.min(5, levels.armory || 1)) - 1]; return { x: PLOTS.armory.x + o[0], y: PLOTS.armory.y + o[1] }; }
   let zzzEl = null;
   /** 第56版: 宿舎の中で誰かが寝ていれば、屋根の上に Zzz */
   function updateZzz() {
@@ -847,7 +854,8 @@
     }
   }
   // 第58版: 宿舎（家）には、扉の前で後ろを向いて中へ入る。中にいるあいだは見えず、タップもできない。出るときは前を向いて出てくる
-  const ENTER_ACTS = { sleep: 1, 'visit-dorm': 1, 'dorm-eat': 1, 'dorm-rest': 1 };
+  const ENTER_ACTS = { sleep: 'dorm', 'visit-dorm': 'dorm', 'dorm-eat': 'dorm', 'dorm-rest': 'dorm', 'dorm-heal': 'dorm', smith: 'armory', 'visit-armory': 'armory' };      // 中へ入ってすること → 建物
+  const insideOf = (key) => Object.values(heroes).filter(h => h.inState === 'in' && !h.id.startsWith('demo') && ENTER_ACTS[h.arrived || h.dest] === key).map(h => ({ id: h.id, act: h.arrived || h.dest }));
   const DOOR_T = 0.8, DOOR_STEP = 12;   // 入る・出るのにかかる秒数と、そのあいだに奥へ進む距離
   function stepHero(h, dt) {
     const info = h.info || {};
@@ -860,7 +868,7 @@
     }
     if (!h.route.length && h.tx == null && h.wait <= 0) {
       const sp = spotFor(h, info);
-      if (sp && h.inState === 'in' && ENTER_ACTS[sp.act]) { h.dest = h.arrived = sp.act; h.wait = rnd(14, 26); }          // 同じ建物にいるなら、中にいたまま
+      if (sp && h.inState === 'in' && ENTER_ACTS[sp.act] && ENTER_ACTS[sp.act] === ENTER_ACTS[h.arrived || h.dest]) { h.dest = h.arrived = sp.act; h.wait = rnd(14, 26); }          // 同じ建物にいるなら、中にいたまま
       else if (sp) { planRoute(h, sp); if (h.inState === 'in') { h.inState = 'out'; h.doorT = 0; } }
       else h.wait = rnd(2, 4);
     }
@@ -950,15 +958,15 @@
     const fs = h.face < 0 ? 'scale(-1,1)' : '';
     if (flip.__f !== fs) { flip.setAttribute('transform', fs); flip.__f = fs; }
     const ik = info.quarrel ? 'quarrel' : info.proposal ? 'proposal' : info.injured ? 'injured' : (!h.moving && h.arrived ? h.arrived : '');
-    setIcon(h, ik === 'work' || ik === 'train' ? '' : ik);
+    setIcon(h, ik === 'work' || ik === 'train' || bubbles.some(b => b.id === h.id) ? '' : ik);      // 第110版: 話しているあいだは、頭の上の印を出さない（吹き出しと重なる）
   }
   function arrive(h, info) {
     h.tx = null; h.sitT = heroJitter(h.id) * 9;
     h.arrived = h.dest;
     if (ENTER_ACTS[h.dest]) { h.inState = 'enter'; h.doorT = 0; }   // 第58版
     h.wait = info.quarrel ? 1 : rnd(6, 12);
-    if (['sleep', 'eat', 'talk', 'sit', 'work', 'train', 'dorm-eat', 'dorm-rest'].includes(h.dest)) h.wait = rnd(14, 26);
-    const k = { eat: 'eat', train: 'train', work: 'work', sit: 'rest', sleep: 'night' }[h.dest];
+    if (['sleep', 'eat', 'talk', 'sit', 'work', 'train', 'dorm-eat', 'dorm-rest', 'dorm-heal', 'smith'].includes(h.dest)) h.wait = rnd(14, 26);
+    const k = { eat: 'eat', train: 'train', work: 'work', smith: 'work', sit: 'rest', sleep: 'night' }[h.dest];
     if (k && chance(h.dest === 'sleep' ? 0.35 : 0.3)) say(h.id, k);
     if (h.dest === 'talk') h.talkT = rnd(1, 3);
     if (h.dest === 'talk' && h.partner && heroes[h.partner]) h.face = heroes[h.partner].x >= h.x ? 1 : -1;
@@ -1043,9 +1051,11 @@
       return toScreen(q.x, q.y);
     },
     levels() { return Object.assign({}, levels); },
-    /** 第109版: いま宿舎の中にいる英雄と、していること（sleep / dorm-eat / dorm-rest / visit-dorm） */
-    inDorm() { return Object.values(heroes).filter(h => h.inState === 'in' && !h.id.startsWith('demo') && ENTER_ACTS[h.dest || h.arrived]).map(h => ({ id: h.id, act: h.arrived || h.dest })); },
-    /** 宿舎の中の画面を出しているあいだ、下の待機室は描かない（動きは続ける） */
+    /** 第109版: いま宿舎の中にいる英雄と、していること（sleep / dorm-eat / dorm-rest / dorm-heal / visit-dorm） */
+    inDorm() { return insideOf('dorm'); },
+    /** 第110版: いま鍛冶場の中にいる英雄と、していること（smith / visit-armory） */
+    inSmithy() { return insideOf('armory'); },
+    /** 施設の中の画面を出しているあいだ、下の待機室は描かない（動きは続ける） */
     cover(on) { if (svg) svg.style.visibility = on ? 'hidden' : ''; if (bubbleLayer) bubbleLayer.style.visibility = on ? 'hidden' : ''; },
     /** 第60版: 今の時間帯（表示用の文字・空の色など） */
     clockText() { return clockText(); },
