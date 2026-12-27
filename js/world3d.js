@@ -64,7 +64,7 @@
     let t = spriteTex.get(canvas);
     if (t) return t;
     t = new THREE.CanvasTexture(canvas);
-    t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false;
+    t.magFilter = THREE.NearestFilter; t.minFilter = canvas.hd ? THREE.LinearFilter : THREE.NearestFilter; t.generateMipmaps = false;
     if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; else t.encoding = THREE.sRGBEncoding;
     spriteTex.set(canvas, t);
     return t;

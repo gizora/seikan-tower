@@ -993,7 +993,7 @@
     daichi:   { name: '大地割り', art: 'axe',    type: 'aoe',    mult: 1.4, cd: 4, desc: '地面ごと叩き割る' },
     teppeki:  { name: '鉄壁',     art: 'shield', type: 'taunt',  cd: 5, partyDef: true, desc: '敵を引きつけ、仲間の守りも固める' },
     hyouka:   { name: '氷華の一閃', art: 'shield', type: 'single', mult: 2.4, cd: 4, partyAtk: true, desc: '凍てつく盾で打ち払い、仲間を奮い立たせる一撃', signature: true },   // 第43版: アイリスの技
-    kaijin:   { name: '灰燼',     art: 'magic',  type: 'aoe',    mult: 1.5, cd: 4, desc: '黒い炎で、まわりの敵をまとめて灰にする', signature: true },        // 第70版: ヴァレンの技
+    kaijin:   { name: '灰燼',     art: 'magic',  type: 'aoe',    mult: 2.3, cd: 4, desc: '詠唱のあと、黒い炎でまわりの敵をまとめて灰にする', signature: true, chant: 2.4 },        // 第70版: ヴァレンの技
     akabane:  { name: '赤羽の連射', art: 'bow',  type: 'multi',  mult: 0.8, hits: 4, cd: 3, desc: '赤い羽根の矢を、続けざまに射ちこむ', signature: true },   // 第70版: カリナの技
     midare:   { name: '乱れ突き', art: 'dagger', type: 'multi',  mult: 0.75, hits: 4, cd: 3, desc: 'すばやく何度も突く' },
     nerai:    { name: '狙い撃ち', art: 'bow',    type: 'single', mult: 2.4, cd: 3, sure: true, desc: '急所を狙って射る' },

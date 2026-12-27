@@ -19,7 +19,7 @@
   const THREE = root.THREE;
   let scene = null, CRISP = 1;
   let parts = [];
-  const MAX_PARTS = 260;
+  const MAX_PARTS = 620;
 
   // ---------- 形（白で描いて、色は材質でつける） ----------
   const texCache = {};
@@ -93,6 +93,17 @@
     smoke: () => canvasTex('smoke', 24, 24, (g) => { const rnd = mulberry(5); for (let i = 0; i < 9; i++) { const x = 6 + rnd() * 12, y = 6 + rnd() * 12, r = 4 + rnd() * 5; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, W + '0.7)'); gr.addColorStop(1, W + '0)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); } }, true),
     // 小石
     rock: () => canvasTex('rock', 5, 5, (g) => { g.fillStyle = W + '1)'; g.fillRect(1, 0, 3, 5); g.fillRect(0, 1, 5, 3); g.fillStyle = 'rgba(160,160,160,1)'; g.fillRect(2, 3, 3, 2); }),
+    // 魔法陣（二重の輪・六芒星・文字の目盛り）。inner = 内側の小さい陣
+    circle: (inner) => canvasTex('circle' + (inner ? 1 : 0), 128, 128, (g) => {
+      const R = (r, w, a) => { g.strokeStyle = W + a + ')'; g.lineWidth = w; g.beginPath(); g.arc(64, 64, r, 0, 7); g.stroke(); };
+      const star = (r, n, k, o, w) => { g.strokeStyle = W + '0.95)'; g.lineWidth = w; for (let s = 0; s < k; s++) { g.beginPath(); for (let i = 0; i <= n; i++) { const a = o + (i / n + s / (n * k)) * Math.PI * 2; g[i ? 'lineTo' : 'moveTo'](64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.stroke(); } };
+      if (inner) { R(40, 2, 1); R(20, 2, 0.9); star(40, 4, 2, 0, 1.5); for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; g.fillStyle = W + '1)'; g.fillRect(Math.round(64 + Math.cos(a) * 30) - 1, Math.round(64 + Math.sin(a) * 30) - 1, 3, 3); } return; }
+      R(61, 2.5, 1); R(48, 1.5, 0.95); star(48, 3, 2, -Math.PI / 2, 1.8);
+      const rnd = mulberry(77);
+      for (let i = 0; i < 24; i++) { g.save(); g.translate(64, 64); g.rotate(i * Math.PI / 12); g.fillStyle = W + '1)'; for (let k = 0; k < 4; k++) g.fillRect(-3 + Math.floor(rnd() * 6), -58 + k * 2, 1 + Math.floor(rnd() * 4), 1.4); g.restore(); }
+    }, true),
+    // ドットの炎（下がふくらみ、先がとがる）
+    flame: () => canvasTex('flame', 9, 14, (g) => { g.fillStyle = W + '1)'; ['....#....', '....#....', '...##....', '...##.#..', '...####..', '..#####..', '..######.', '.#######.', '.########', '#########', '#########', '#########', '.#######.', '..#####..'].forEach((l, y) => [...l].forEach((c, x) => { if (c === '#') g.fillRect(x, y, 1, 1); })); }),
     // 渦（風）
     swirl: () => canvasTex('swirl', 40, 40, (g) => { for (let i = 0; i < 260; i++) { const a = i / 260 * Math.PI * 3.2, r = 4 + i / 260 * 15; const x = Math.round(20 + Math.cos(a) * r), y = Math.round(20 + Math.sin(a) * r * 0.9); g.fillStyle = W + (0.25 + 0.75 * i / 260) + ')'; g.fillRect(x, y, 2, 2); } }),
   };
@@ -326,6 +337,46 @@
     spr({ tex: TEX.glow(), pos: p.clone(), color: core, add: core !== C.ashDark, s0: [0.08, 0.08], s1: [size * 0.5, size * 0.5], life: T, a0: 1, fn: (q) => { q.mat.opacity = 1; } });
     for (let i = 0; i < 8; i++) { const a = rand(0, 6.28), f = V(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0); spr({ tex: TEX.spark(), pos: p.clone().add(f), color: col, size: [0.2, 0.2], life: T * 0.5, delay: i * T * 0.06, vel: f.multiplyScalar(-1.8 / T), a0: 0.9 }); }
   }
+  /** 詠唱: 足もとに魔法陣、手のひらに育つ炎、まわりから吸いこまれる灰。hand() = いまの手の場所、on() = まだ唱えているか */
+  function chant(tech, c, dur, hand, on) {
+    const at = c.Af.clone().add(V(0, 0.05, 0)), col = C.ash, ink = 0x7a2cff, dark = C.ashDark, life = dur + 0.35;
+    // 出る（0.35 秒）→ 回る → 唱え終わりに光って広がり、消える
+    const wheel = (tex, size, rot, add, a, dl) => flat({ tex, pos: at, color: add ? ink : dark, add, size: [size, size], life, rotV: rot, order: add ? 5 : 4, fn: (p) => {
+      const t = p.age - dl, i = Math.max(0, Math.min(1, t / 0.35)), o = Math.max(0, Math.min(1, (p.age - dur) / 0.35)), e = 1 - Math.pow(1 - i, 3);
+      if (!on() && p.age < dur - 0.15) p.age = dur;
+      const z = size * e * (1 + o * 0.45); p.obj.scale.set(z || 0.001, z || 0.001, 1); p.mat.opacity = a * i * (1 - o) * (0.82 + 0.18 * Math.sin(p.age * 9)) * (1 + 0.5 * Math.max(0, 1 - Math.abs(p.age - dur) / 0.12));
+    } });
+    wheel(TEX.disc(), 3.6, 0, false, 0.75, 0);
+    wheel(TEX.circle(false), 3.5, 0.9, true, 1, 0); wheel(TEX.circle(true), 2.4, -1.5, true, 0.85, 0.12);
+    // 手のひらの黒い炎（芯は黒、ふちは紫）
+    const big = (p) => 0.25 + 0.75 * Math.min(1, p.age / dur), quit = (p) => { if (!on() && p.age < p.life - 0.02) p.age = p.life; };
+    const orb = (color, s, add, up) => spr({ tex: TEX.glow(), pos: hand(), color, add, life: dur + 0.05, order: add ? 8 : 9, fn: (p) => { const z = s * big(p) * (1 + 0.08 * Math.sin(p.age * 31)); p.obj.position.copy(hand()).add(V(0, up * big(p), 0)); p.obj.scale.set(z, z, 1); p.mat.opacity = Math.min(1, p.age * 6); quit(p); } });
+    orb(col, 1.5, true, 0.2); const core = orb(dark, 0.7, false, 0.2); let n = 0, m = 0;
+    if (core) { const f0 = core.fn; core.fn = (p, k, dt) => {
+      f0(p); if (!on()) return; const b = big(p), h = hand();
+      for (n += dt * (16 + 22 * b); n > 1; n--) {                               // 炎の舌
+        const w = rand(0.16, 0.3) * b, v = Math.random();
+        spr({ tex: TEX.shard(), pos: h.clone().add(V(rand(-0.16, 0.16) * b, 0.02, 0)), center: [0.5, 0.1], color: v < 0.55 ? col : v < 0.75 ? 0xe8c8ff : 0x12001e, add: v < 0.75, s0: [w * 1.5, 0.35 * b], s1: [w * 0.3, rand(0.7, 1.25) * b], life: rand(0.22, 0.38), vel: V(rand(-0.25, 0.25), rand(0.5, 1.1), 0), order: 9, a0: 1 });
+      }
+      for (m += dt * 26; m > 1; m--) {                                         // 陣のふちから立ちのぼる灰と、手へ吸いこまれる粒
+        const a = rand(0, 6.28), e = V(Math.cos(a) * 1.65, 0.05, Math.sin(a) * 1.65);
+        spr({ tex: TEX.px(), pos: at.clone().add(e), color: [col, 0x9a9aa4, 0xd8b8ff][m * 3 % 3 | 0], size: [0.085, 0.085], life: rand(0.8, 1.3), vel: V(-e.z * 0.5, rand(1.2, 2.4), e.x * 0.5), a0: 1 });
+        if (Math.random() < 0.55) { const from = h.clone().add(V(rand(-1.3, 1.3), rand(-0.7, 1.1), 0)); spr({ tex: TEX.spark(), pos: from, color: col, s0: [0.2, 0.2], s1: [0.07, 0.07], life: 0.36, vel: h.clone().sub(from).multiplyScalar(2.5), drag: 0.01, a0: 0.9, a1: 0.7 }); }
+      }
+    }; }
+    for (let i = 0; i < 5; i++) ring(at, col, 1.7, 0.7, { delay: i * dur / 5, a0: 0.45, from: 0.9 });
+    // 陣のふちの炎: 一節ごとに、外の輪へ燃え広がる
+    let fl = 0; const ember = flat({ tex: TEX.disc(), pos: at, color: dark, add: false, size: [0.01, 0.01], life: dur, order: 1, fn: (p, k) => {
+      p.mat.opacity = 0; if (!on() && p.age < dur - 0.15) { p.age = p.life; return; }
+      const stage = Math.min(2, Math.floor(k * 3)), dt = Math.min(0.05, p.age - (p.last || 0)); p.last = p.age;
+      for (fl += dt * (26 + stage * 22); fl > 1; fl--) {
+        const a = rand(0, 6.28), r0 = [0.95, 1.35, 1.75][Math.random() < 0.65 ? stage : Math.floor(rand(0, stage + 0.99))], hh = rand(0.32, 0.55) * (1 + stage * 0.35), v = at.clone().add(V(Math.cos(a) * r0, 0, Math.sin(a) * r0));
+        const lay = (c1, w, h, add, o) => spr({ tex: TEX.flame(), pos: v, center: [0.5, 0], color: c1, add, s0: [w * 0.7, h * 0.35], s1: [w, h], life: 0.42, a0: 1, order: o, fn: (q, u) => { q.mat.opacity = u < 0.6 ? 1 : (1 - u) / 0.4; } });
+        lay(0x3a0f78, 0.34, hh, false, 6); lay(0x8a3cff, 0.24, hh * 0.72, false, 7); lay(0xe9d2ff, 0.13, hh * 0.4, false, 8);
+      }
+    } });
+    for (let i = 0; i < Math.floor(dur / 0.4); i++) c.later(i * 0.4, () => { if (on()) c.flash(hand(), col, 1.2 + i * 0.5, 0.5, 7); });
+  }
   // 灰燼（ヴァレン）: 黒い炎の玉が飛び、着いた所で紫黒の炎が噴き上がり、灰が舞い上がる
   R.kaijin = {
     cast(c) {
@@ -345,11 +396,15 @@
       }
       for (let i = 0; i < 6; i++) spr({ tex: TEX.shard(), pos: at.clone().add(V(rand(-0.8, 0.8), 0.1, rand(-0.8, 0.8))), center: [0.5, 0], color: 0x12001e, add: false, s0: [0.5, 0.4], s1: [0.9, rand(1.4, 2.2)], life: 0.7, delay: 0.05 + i * 0.03, a0: 0.8 });
       flat({ tex: TEX.disc(), pos: at.clone().add(V(0, 0.03, 0)), color: C.ashDark, s0: [1.2, 1.2], s1: [3.6, 3.6], life: 1.2, add: false, a0: 0.75 });
-      ring(at, C.ash, 2.8, 0.6);
+      ring(at, 0x7a2cff, 2.8, 0.6, { a0: 0.55 });
       for (let i = 0; i < 7; i++) spr({ tex: TEX.smoke(), pos: at.clone().add(V(rand(-1.2, 1.2), 0.3, rand(-1.2, 1.2))), color: i % 2 ? C.ashDark : 0x4a1a6a, add: false, s0: [0.5, 0.7], s1: [1.1, 2.2], life: 0.9, vel: V(0, 2.2, 0), delay: i * 0.04, a0: 0.85 });
       burst(at.clone().add(V(0, 0.4, 0)), 24, { tex: TEX.px, color: [0x8a8a92, 0x5a5a62, C.ash, 0xd0d0d8], size: 0.1, speed: 2.2, lift: 1.4, up: 0.6, grav: -0.6, drag: 1, life: 1.6, shrink: 1, jitter: 0.4 });
-      glow(at.clone().add(V(0, 0.6, 0)), C.ash, 4, 0.5);
-      c.flash(at.clone().add(V(0, 1, 0)), C.ash, 7, 0.75, 10);
+      glow(at.clone().add(V(0, 0.6, 0)), 0x7a2cff, 3, 0.4);
+      c.flash(at.clone().add(V(0, 1, 0)), C.ash, 2.6, 0.9, 9);
+      // 詠唱つき: 黒い火柱が立ちのぼり、遅れて灰が降る
+      for (let i = 0; i < 16; i++) { const x = rand(-0.55, 0.55), v = i % 4; spr({ tex: TEX.shard(), pos: at.clone().add(V(x, 0.05, rand(-0.3, 0.3))), center: [0.5, 0], color: v === 0 ? 0x12001e : v === 1 ? 0x9a58ff : v === 2 ? 0x5a1cc8 : 0x3a0a78, add: v === 1, s0: [0.7, 0.6], s1: [0.35, rand(3.4, 5) * (1 - Math.abs(x) * 0.7)], life: rand(0.55, 0.85), delay: i * 0.022, a0: 1, fn: (p, k) => { p.mat.opacity = k < 0.55 ? 1 : (1 - k) / 0.45; } }); }
+      
+      for (let i = 0; i < 40; i++) spr({ tex: TEX.px(), pos: at.clone().add(V(rand(-2.6, 2.6), rand(2.2, 4), rand(-1.6, 1.6))), color: [0x8a8a92, 0x6a6a72, 0xc8b0e0][i % 3], add: false, size: [0.09, 0.09], life: rand(1, 1.8), delay: 0.35 + rand(0, 0.6), vel: V(rand(-0.3, 0.3), rand(-1.6, -0.9), 0), drag: 0.01, a0: 0.95 });
     },
     hit(c) { burst(c.B, 6, { tex: TEX.px, color: [0x8a8a92, C.ash], size: 0.12, speed: 1.5, lift: 1, life: 0.8, shrink: 1 }); },
   };
@@ -622,7 +677,7 @@
     has: (id) => !!(id && R[id]),
     cast(id, c, e) { const r = R[id]; return r ? (r.cast(c, e) || { mode: 'now' }) : null; },
     hit(id, c, e, i) { const r = R[id]; if (r && r.hit) r.hit(c, e, i || 0); },
-    update, clear, setScene,
+    chant, update, clear, setScene,
     count: () => parts.length,
     // 確かめる用: 技の演出を出す
     _spr: spr, _flat: flat,

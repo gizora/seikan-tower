@@ -41,7 +41,7 @@
   }
   let t = 0, targeting = false, picked = null, followAll = true;
   // 第9版: 吹き出し（口調つきの台詞）と、出来事に合わせた動き
-  const bubbles = [];
+  const bubbles = [], incants = [];      // incants = 頭の上に光る詠唱の文字
   const lastSay = {};
   function say(uid, key, force) {
     const rec = units[uid];
@@ -89,8 +89,8 @@
     if (root.TechFX) TechFX.clear();
     for (const n of numbers) n.el.remove();
     numbers = [];
-    for (const b of bubbles) b.el.remove();
-    bubbles.length = 0;
+    for (const b of bubbles.concat(incants.map(i => i.I))) b.el.remove();
+    bubbles.length = incants.length = 0;
     const keep = new Set([world.sun, world.sun.target, world.hemi]);
     for (const o of world.scene.children.slice()) if (!keep.has(o)) world.scene.remove(o);
     units = {};
@@ -1447,6 +1447,19 @@
   // ---------- 第102版: 技ごとの専用の動き。見た目だけで、戦闘の計算は変えない ----------
   //   cut = 各コマの終わり（秒）/ seq = コマの順（書かなければ 0 から順に）/ hit = 技が出てから当たるまで
   //   plan = 矢・続けて当てる技の時間 / step = 踏み込む幅（マス）と、その始まり・終わり・戻り・相手との間に残す距離 / leap = 跳ぶ高さ（体の高さに対する割合）と、跳ぶ・下りる時刻
+  /** 左手（術をあやつる手）の、世界の中の場所 */
+  function handOf(rec) {
+    const p = rec.mesh.position, g = S.gripOf(rec.u.heroId, rec.pose);
+    if (!g) return new THREE.Vector3(p.x, p.y + rec.h * 0.6, p.z);
+    const az = world.cam.az, d = (g.bx / 96 - 0.5) * rec.h * (rec.move && rec.move.flip ? -1 : 1);
+    return new THREE.Vector3(p.x + Math.cos(az) * d + Math.sin(az) * 0.06, p.y + (1 - g.by / 96) * rec.h, p.z - Math.sin(az) * d + Math.cos(az) * 0.06);
+  }
+  /** 詠唱の動き: 長さに合わせて、くり返しの回数を決める */
+  function chantMove(dur) {
+    const cut = [0.12, 0.26], seq = [0, 1], end = dur - 0.36; let q = 0.26, i = 0;
+    while (q < end - 0.05) { q = Math.min(end, q + 0.09); cut.push(q); seq.push(2 + i++ % 8); }
+    cut.push(dur - 0.24, dur + 0.25); seq.push(10, 11); return { cut, seq, hit: 9 };
+  }
   const MOVES = {
     //   shadow = 影に沈んで敵の影から出る（沈み始め・沈みきる・出始め・斬る瞬間）。戦闘の 'sink' → 'rise' → 'skill' の出来事に合わせて進む
     kagenui: { cut: [0.13, 0.4, 0.58, 0.76, 1.0, 1.14], hit: 0.03, shadow: [0.05, 0.2, 0.4, 0.6] },
@@ -1778,6 +1791,16 @@
           }
         }
         hitFx(e);
+        break;
+      }
+      case 'chantBreak': { const r = units[e.id]; if (r && r.move && r.move.id === 'chant') moveEnd(r); break; }
+      case 'chant': {      // 第108版
+        const from = units[e.from]; if (!from) break;
+        const M = chantMove(e.dur); moveEnd(from); boutEnd(from); from.blink = null; from.gesture = null;
+        if (S.hasMove && S.hasMove(e.from in units ? from.u.heroId : '', e.tech)) from.move = { M, id: 'chant', t: 0, q: units[e.to], dx: 0, dy: 0 };
+        TechFX.chant(e.tech, techCtx(e, e.to), e.dur, () => handOf(from), () => from.u.alive && !!from.u.chant);
+        for (const b of bubbles.filter(b => b.id === e.from)) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
+        if (layer) { const I = root.Incant.make(e.tech, e.dur); I.el.className = 'incant'; I.el.style.cssText += ';position:absolute;left:0;top:0;pointer-events:none'; layer.appendChild(I.el); incants.push({ I, id: e.from, t: 0, life: e.dur + 0.5 }); }
         break;
       }
       case 'skill': {
@@ -2383,6 +2406,13 @@
     }
     // 吹き出しを頭の上に
     const crect = container.getBoundingClientRect();
+    for (const b of incants.slice()) {
+      b.t += dt; const rec = units[b.id];
+      if (!rec || !rec.u.alive || b.t > b.life || (!rec.u.chant && b.t < b.life - 0.7)) { b.I.el.remove(); incants.splice(incants.indexOf(b), 1); continue; }
+      const p = rec.mesh.position.clone(); p.y += rec.h + 0.42; const sp = world.toScreen(p);
+      b.I.el.style.transform = 'translate(' + (sp.x - crect.left) + 'px, ' + (sp.y - crect.top) + 'px) translate(-50%, -100%)';
+      b.I.draw(b.t);
+    }
     for (const b of bubbles.slice()) {
       b.t += dt;
       const rec = units[b.id];

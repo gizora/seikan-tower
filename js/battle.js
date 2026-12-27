@@ -2657,7 +2657,7 @@
           const dx = h.x - (s.kind === 'circle' && s.r < 3 ? u.x : s.x), dy = h.y - (s.kind === 'circle' && s.r < 3 ? u.y : s.y), L = Math.hypot(dx, dy) || 1, nx = h.x + dx / L * 0.7, ny = h.y + dy / L * 0.7;
           if (this.freeLine(h, nx, ny)) { h.x = nx; h.y = ny; h.path = null; }
           h.atkT = Math.max(h.atkT, 0) + 0.5;
-          this.emit({ type: 'knock', id: h.id, from: u.id });
+          this.chantBreak(h); this.emit({ type: 'knock', id: h.id, from: u.id });
         }
       }
       if (tpl.freeze && h.alive) h.atkT += tpl.freeze / 200;
@@ -3549,10 +3549,24 @@
     m[t.id] = { v, until: this.time + 1.5 };
     return v;
   };
+  /** 第108版: 詠唱。唱え終えるまで動かない。ふつうの攻撃では止まらず、吹き飛ばされたとき・「下がれ」「動け」の指示・HP が 2 割を切ったときは途切れる */
+  P.chantStep = function (u, dt) {
+    const c = u.chant; u.action = 'chant';
+    if ((u.order && (u.order.type === 'flee' || u.order.type === 'move')) || u.hp / u.maxHp < 0.2) { this.chantBreak(u); return; }
+    if (!c.target.alive) {                                   // 唱えているあいだに倒れたら、近くの別の敵へ
+      const e = this.visibleEnemies(u, u.range + 1).filter(q => q.alive).sort((a, b) => this.dist(a, u) - this.dist(b, u))[0];
+      if (!e) { this.chantBreak(u); return; }
+      c.target = e;
+    }
+    if ((c.t -= dt) > 0) return;
+    u.chant = null; u.skill = c.sk; u.skillT = 0; u.chanted = true; this.attack(u, c.target); u.chanted = false;
+  };
+  P.chantBreak = function (u) { if (!u.chant) return; u.chant = null; u.atkT = Math.max(u.atkT, 0.4); this.emit({ type: 'chantBreak', id: u.id }); };
   P.heroThink = function (u, dt) {
     u.moving = false;
     u.pace = 1;
     if (u.shadow) { this.shadowStep(u, dt); return; }
+    if (u.chant) { this.chantStep(u, dt); return; }
     // 第100版: 突撃の途中で相手が倒れた・見失った・逃げ出したら、突撃をやめる（前は低い姿勢のまま、土ぼこりを上げて歩き続けた）
     if (u.charging && ((u.chargeT -= dt) <= 0 || !u.target || !u.target.alive || u.fleeT > 0)) u.charging = false;
     if (u.dash) {                                                                       // 第92版
@@ -3761,6 +3775,7 @@
       this.shadowBegin(u, target); u.shadow.sk = sk;
       return;
     }
+    if (sk && allow && sk.chant && !u.chanted) { u.chant = { t: sk.chant, sk, target }; u.action = 'chant'; this.emit({ type: 'chant', from: u.id, to: target.id, tech: sk.id, dur: sk.chant, x: target.x, y: target.y }); return; }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe' || sk.type === 'chain' || sk.type === 'storm')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
       this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type === 'chain' ? 'multi' : sk.type === 'storm' ? 'aoe' : sk.type, tech: sk.id, x: target.x, y: target.y });
@@ -4156,7 +4171,7 @@
       const dx = t.x - u.x, dy = t.y - u.y, L = Math.hypot(dx, dy) || 1;
       const nx = t.x + dx / L, ny = t.y + dy / L;
       if (passable(this.tileAt(nx, ny)) && canMove(this.map, t.x, t.y, nx, ny)) { t.x = nx; t.y = ny; }
-      t.atkT = Math.max(t.atkT, 0) + 0.7;
+      t.atkT = Math.max(t.atkT, 0) + 0.7; this.chantBreak(t);
       this.emit({ type: 'knock', id: t.id, from: u.id });
       u.atkT = 1.7 * CD * 100 / u.spd; u.action = 'attack'; u.recT = 0.4;
       const held = t.guardT > 0 || this.rng() < ((t.armed === false ? null : STYLE[t.weapon]) || BARE).guard * reactOf(t).guard;
