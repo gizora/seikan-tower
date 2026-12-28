@@ -603,8 +603,8 @@
   const FORGE_POSE = /^(hammer|bellow|quench)_[0-9]+$/, FORGE_PACE = { shiel: 1.1, iris: 1, valen: 1.16, karina: .86 };
   const FORGE_BEAT = { hammer: [.12, .1, .1, .1, .14, .05, .07, .1, .1, .12, .09, .11], bellow: [.2, .1, .1, .1, .2, .25, .12, .12, .12, .15], quench: [.25, .9, .15, .13, .35, .08, .28, .28, .28, .28, .18, .1, .8, .6, .1, .2] };
   // 第111版: 錬金場（alch）と倉庫（stor）の動き。stir 釜を混ぜる・grind すりつぶす・check びんを見る・lift 持ち上げる・haul 運ぶ・shelf 棚に置く・write 帳面
-  const WORK_POSE = /^(?:(stir|grind|check)|(lift|haul|shelf|write))_[0-9]+$/, WORK_PACE = { shiel: 1.12, iris: 1, valen: 1.08, karina: .88 };
-  const WORK_BEAT = { stir: Array(12).fill(.14), grind: [.12, .12, .12, .12, .12, .12, .12, .12, .2, .1, .18, .14], check: [.4, .3, .13, .13, .4, .24, .24, .24, .24, 1.1, .7, .15, .3, 1.1], write: [.16, .14, .14, .2, .16, .14, .14, .14, .2, .5, 1.1, .9, .8, .2] };
+  const WORK_POSE = /^(?:(stir|grind|check)|(lift|haul|shelf|write)|(pick|load|push))_[0-9]+$/, WORK_PACE = { shiel: 1.12, iris: 1, valen: 1.08, karina: .88 };
+  const WORK_BEAT = { pick: [.18, .10, .10, .12, .24, .05, .05, .16, .16, .12, .12], load: [.16, .12, .26, .14, .13, .13, .08, .22, .16, .14, .14], stir: Array(12).fill(.14), grind: [.12, .12, .12, .12, .12, .12, .12, .12, .2, .1, .18, .14], check: [.4, .3, .13, .13, .4, .24, .24, .24, .24, 1.1, .7, .15, .3, 1.1], write: [.16, .14, .14, .2, .16, .14, .14, .14, .2, .5, 1.1, .9, .8, .2] };
   const SITG_BEAT = { shiel: [.3, .35, .7, .3, .8, .3, .3, .5, .2, .2], iris: [.12, .12, .3, .5, .12, .25, .3, .3, .2, .2], valen: [.15, .3, .2, .5, .5, .4, .2, .3, .2, .15], karina: [.15, .2, .1, .3, .3, .3, .3, .12, .3, .2] };
   const MEAL_BEAT = [.4, .3, .12, .2, .25, .16, .24, .24, .24, .24, .3, .2], SIT_CYCLE = 15;
   // 手に持つ食べ物（細かい絵の 1 ドットずつ）。シエル = パン（両手）・アイリス = サンドイッチ・ヴァレン = りんご・カリナ = 骨つき肉
@@ -633,7 +633,7 @@
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
     if (FORGE_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose, 'forge'); if (c) return c; pose = 'idle0'; }
-    { const m = WORK_POSE.exec(pose); if (m) { const c = roomCanvas(A, I, def.art, pose, m[1] ? 'alch' : 'stor'); if (c) return c; pose = 'idle0'; } }
+    { const m = WORK_POSE.exec(pose); if (m) { const c = roomCanvas(A, I, def.art, pose, m[1] ? 'alch' : m[2] ? 'stor' : 'mine'); if (c) return c; pose = 'idle0'; } }
     if (ROOM_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose); if (c) return c; pose = pose[0] === 'n' ? 'sleep' : pose[0] === 'm' ? (/_(3|4)$/.test(pose) ? 'eat1' : 'eat0') : 'sit'; }      // 届くまでは今までの絵
     if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
     if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');

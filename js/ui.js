@@ -189,7 +189,7 @@
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
       onHero: (id) => heroCard(id),
-      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'armory' && Game.buildingLv('armory') ? openSmithy() : key === 'alchemy' && Game.buildingLv('alchemy') ? openRoom(window.AlchRoom, key, '錬金場') : key === 'storage' && Game.buildingLv('storage') ? openRoom(window.StoreRoom, key, '倉庫') : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
+      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'armory' && Game.buildingLv('armory') ? openSmithy() : key === 'alchemy' && Game.buildingLv('alchemy') ? openRoom(window.AlchRoom, key, '錬金場') : key === 'storage' && Game.buildingLv('storage') ? openRoom(window.StoreRoom, key, '倉庫') : key === 'mine' && Game.buildingLv('mine') ? openRoom(window.MineRoom, key, '採掘場') : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
     syncViewBtn();
@@ -198,7 +198,7 @@
   function openSmithy() { if (window.Smithy) window.Smithy.open({ title: () => '鍛冶場 <small>Lv' + Game.buildingLv('armory') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
   /** 第111版: 錬金場・倉庫の中の画面 */
   function openRoom(R, key, name) { if (R) R.open({ key, title: () => name + ' <small>Lv' + Game.buildingLv(key) + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
-  const ROOMS = () => [window.Dorm, window.Smithy, window.AlchRoom, window.StoreRoom].filter(Boolean);
+  const ROOMS = () => [window.Dorm, window.Smithy, window.AlchRoom, window.StoreRoom, window.MineRoom].filter(Boolean);
   /** 第109版: 宿舎の中の画面 */
   function openDorm() { if (window.Dorm) window.Dorm.open({ title: () => '宿舎 <small>Lv' + Game.buildingLv('dorm') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard, heal: healState }); }
   /** 第110版: けがの治りぐあい { k: 0〜1 }。けがをしていなければ null */
@@ -2137,6 +2137,7 @@
       case 'smithy-close': window.Smithy.close(); break;
       case 'alchroom-close': window.AlchRoom.close(); break;
       case 'storeroom-close': window.StoreRoom.close(); break;
+      case 'mineroom-close': window.MineRoom.close(); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;
       case 'mediate': { const r = Game.mediate(Number(el.dataset.qid), el.dataset.side); if (r.ok) { closeModal(); toast(r.text); refreshHome(); } break; }

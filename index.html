@@ -100,6 +100,11 @@
       <div class="dorm-stage"><canvas id="storeroom-cv" role="img" aria-label="倉庫の中"></canvas><p id="storeroom-load" class="dorm-load">読みこみ中…</p></div>
       <footer class="dorm-foot"><div id="storeroom-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="storage">物資と素材を見る／倉庫の強化</button></footer>
     </section>
+    <section id="mineroom" class="dorm" aria-labelledby="mineroom-title" hidden>
+      <header class="dorm-top"><button type="button" class="dorm-back" data-action="mineroom-close">‹ 外へ出る</button><h2 id="mineroom-title">採掘場</h2><span id="mineroom-clock" class="dorm-clock"></span></header>
+      <div class="dorm-stage"><canvas id="mineroom-cv" role="img" aria-label="採掘場の中"></canvas><p id="mineroom-load" class="dorm-load">読みこみ中…</p></div>
+      <footer class="dorm-foot"><div id="mineroom-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="mine">掘れる量を見る／採掘場の強化</button></footer>
+    </section>
     <!-- 第110版: 鍛冶場の中 -->
     <section id="smithy" class="dorm" aria-labelledby="smithy-title" hidden>
       <header class="dorm-top"><button type="button" class="dorm-back" data-action="smithy-close">‹ 外へ出る</button><h2 id="smithy-title">鍛冶場</h2><span id="smithy-clock" class="dorm-clock"></span></header>
@@ -167,6 +172,7 @@
   <script src="js/smithy.js"></script>
   <script src="js/alchemy_room.js"></script>
   <script src="js/storage_room.js"></script>
+  <script src="js/mine_room.js"></script>
   <script src="js/kenney_graveyard.js"></script>
   <script src="js/field_necro.js"></script>
   <script src="js/field_stage.js"></script>

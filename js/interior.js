@@ -1,5 +1,5 @@
 /* 星喚の塔 — 施設の中の画面の共通の部分（第110版。第109版の宿舎の画面から分けた）。
-   部屋の絵の上で、いま施設の中にいる英雄を動かす。施設ごとの居場所・動き・描くものは js/dorm.js（宿舎）と js/smithy.js（鍛冶場）・js/alchemy_room.js（錬金場）・js/storage_room.js（倉庫）が渡す。
+   部屋の絵の上で、いま施設の中にいる英雄を動かす。施設ごとの居場所・動き・描くものは js/dorm.js（宿舎）と js/smithy.js（鍛冶場）・js/alchemy_room.js（錬金場）・js/storage_room.js（倉庫）・js/mine_room.js（採掘場）が渡す。
    だれが中にいるかは待機室（Room）が決める。ここでは部屋の中の居場所と動きだけを受け持つ（保存するものはない） */
 (function (root) {
   'use strict';
