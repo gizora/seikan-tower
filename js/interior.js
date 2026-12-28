@@ -1,5 +1,5 @@
 /* 星喚の塔 — 施設の中の画面の共通の部分（第110版。第109版の宿舎の画面から分けた）。
-   部屋の絵の上で、いま施設の中にいる英雄を動かす。施設ごとの居場所・動き・描くものは js/dorm.js（宿舎）と js/smithy.js（鍛冶場）が渡す。
+   部屋の絵の上で、いま施設の中にいる英雄を動かす。施設ごとの居場所・動き・描くものは js/dorm.js（宿舎）と js/smithy.js（鍛冶場）・js/alchemy_room.js（錬金場）・js/storage_room.js（倉庫）が渡す。
    だれが中にいるかは待機室（Room）が決める。ここでは部屋の中の居場所と動きだけを受け持つ（保存するものはない） */
 (function (root) {
   'use strict';
@@ -66,7 +66,7 @@
       p.fade = Math.min(1, p.fade + dt / .14);
       const q = p.path[0];
       if (!q) { if (p.leaving) { delete people[p.id]; return; } if (p.spot) { p.st = 'at'; p.fade = def.standing(p.spot) ? 1 : 0; p.pt = 0; } return; }
-      const dx = q[0] - p.x, dy = q[1] - p.y, d = Math.hypot(dx, dy), s = SPEED * dt;
+      const dx = q[0] - p.x, dy = q[1] - p.y, d = Math.hypot(dx, dy), s = SPEED * (p.slow || 1) * dt;
       if (d <= s) { p.x = q[0]; p.y = q[1]; p.path.shift(); return; }
       if (blocked(p, dx / d, dy / d, dt)) { p.hold = true; return; } p.hold = false;
       p.x += dx / d * s; p.y += dy / d * s; if (Math.abs(dx) > .5) p.face = dx > 0 ? 1 : -1;
@@ -78,6 +78,7 @@
   /** いま描く絵と場所 { pose, x, y（96 の枠の左上）, flip, z } */
   function look(p) {
     if (p.st === 'at' && p.spot) { const L = def.pose(p); if (L) return L; }
+    if (def.walk) { const L = def.walk(p); if (L) return L; }
     const n = Math.floor(p.pt / .07) % 8, still = p.st === 'up' || p.hold || !p.path.length;
     return { pose: still ? 'rest_0' : p.dir ? p.dir + 'walk_' + n : 'stroll_' + n, flip: p.face, hip: [48, 96], at: [p.x, p.y], z: p.y, stand: true };
   }
@@ -92,9 +93,9 @@
     if (def.afterHero) def.afterHero(p, dark, api);
   }
   /** 昼と夜の絵を、暗さの割合で混ぜて描く */
-  function layer(name, dark, a, r, up) {
+  function layer(name, dark, a, r, up, off) {      // off = ずらして描く量（同じ物をいくつも置くとき）
     const d = name ? name + '_day' : 'day', n = name ? name + '_night' : 'night';
-    const put = (k, al) => { if (al <= .003 || !ok(k)) return; ctx.globalAlpha = al; const q = img[k].naturalWidth / W; if (r) ctx.drawImage(img[k], r[0] * q, r[1] * q, r[2] * q, r[3] * q, r[0], r[1] - (up || 0), r[2], r[3] + (up || 0)); else ctx.drawImage(img[k], 0, 0, W, H); };
+    const put = (k, al) => { if (al <= .003 || !ok(k)) return; ctx.globalAlpha = al; const q = img[k].naturalWidth / W; if (r) ctx.drawImage(img[k], r[0] * q, r[1] * q, r[2] * q, r[3] * q, r[0] + (off ? off[0] : 0), r[1] - (up || 0) + (off ? off[1] : 0), r[2], r[3] + (up || 0)); else ctx.drawImage(img[k], 0, 0, W, H); };
     if (dark < .997) put(d, a); put(n, a * dark); ctx.globalAlpha = 1;
   }
   /** 炎と、そのまわりの明かり。S = 大きさ、hot = 勢い */
@@ -142,12 +143,12 @@
   const me = {
     open(o) {
       el = document.getElementById(ID); cv = document.getElementById(ID + '-cv'); ctx = cv.getContext('2d'); opts = o;
-      if (on) return; on = true; focusBack = document.activeElement; load(); people = {}; whoKey = null; S0.go = false; S0.wait = 0; S0.sync = 0; last = 0; if (def.reset) def.reset();
+      if (on) return; on = true; if (o.key) root.Room.host(o.key); focusBack = document.activeElement; load(); people = {}; whoKey = null; S0.go = false; S0.wait = 0; S0.sync = 0; last = 0; if (def.reset) def.reset();
       el.hidden = false; el.querySelector('#' + ID + '-load').hidden = false; el.querySelector('#' + ID + '-title').innerHTML = o.title(); root.Room.cover(true); fit();
       if (!cv.__b) { cv.__b = true; cv.addEventListener('click', (e) => { const id = hit(e); if (id) opts.onHero(id); }); root.addEventListener('resize', () => { if (on) fit(); }); }
       el.querySelector('.dorm-back').focus({ preventScroll: true }); raf = requestAnimationFrame(frame);
     },
-    close(quiet) { if (!on) return; on = false; cancelAnimationFrame(raf); el.hidden = true; root.Room.cover(false); if (!quiet && focusBack && document.body.contains(focusBack) && focusBack.focus) focusBack.focus({ preventScroll: true }); },
+    close(quiet) { if (!on) return; on = false; cancelAnimationFrame(raf); el.hidden = true; root.Room.cover(false); root.Room.host(null); if (!quiet && focusBack && document.body.contains(focusBack) && focusBack.focus) focusBack.focus({ preventScroll: true }); },
     isOpen() { return on; },
     /** テスト用 */
     debug() { return { go: !!S0.go, people: Object.values(people).map(p => ({ id: p.id, act: p.act, st: p.st, spot: p.spot && p.spot.kind + p.spot.i, pose: p.draw && p.draw.pose, x: Math.round(p.x), y: Math.round(p.y), leaving: !!p.leaving, at: p.draw && p.draw.at })) }; },

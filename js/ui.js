@@ -189,13 +189,16 @@
       getBuildings: () => D.BUILDING_ORDER.map(key => ({ key, lv: Game.buildingLv(key) })),
       fallenCount: () => S().fallen.length,
       onHero: (id) => heroCard(id),
-      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'armory' && Game.buildingLv('armory') ? openSmithy() : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
+      onBuilding: (key) => (key === 'dorm' && Game.buildingLv('dorm') ? openDorm() : key === 'armory' && Game.buildingLv('armory') ? openSmithy() : key === 'alchemy' && Game.buildingLv('alchemy') ? openRoom(window.AlchRoom, key, '錬金場') : key === 'storage' && Game.buildingLv('storage') ? openRoom(window.StoreRoom, key, '倉庫') : key === 'fort' ? fortModal() : key === 'rift' ? buildingModal('strategy') : buildingModal(key)),
       onMemorial: () => memorialModal(),
     });
     syncViewBtn();
   }
   /** 第110版: 鍛冶場の中の画面 */
   function openSmithy() { if (window.Smithy) window.Smithy.open({ title: () => '鍛冶場 <small>Lv' + Game.buildingLv('armory') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
+  /** 第111版: 錬金場・倉庫の中の画面 */
+  function openRoom(R, key, name) { if (R) R.open({ key, title: () => name + ' <small>Lv' + Game.buildingLv(key) + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard }); }
+  const ROOMS = () => [window.Dorm, window.Smithy, window.AlchRoom, window.StoreRoom].filter(Boolean);
   /** 第109版: 宿舎の中の画面 */
   function openDorm() { if (window.Dorm) window.Dorm.open({ title: () => '宿舎 <small>Lv' + Game.buildingLv('dorm') + '</small>', name: nameOf, face: (id) => SP.faceImg(id), onHero: heroCard, heal: healState }); }
   /** 第110版: けがの治りぐあい { k: 0〜1 }。けがをしていなければ null */
@@ -1472,7 +1475,7 @@
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
       this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
-      for (const v of [window.Dorm, window.Smithy]) if (v) v.close(true);
+      for (const v of ROOMS()) v.close(true);
       Room.stop(); unwatched = true;   // 第72版: 塔の中にいるあいだ、待機室はサブマスターに任せる
       $('#scene').hidden = true;
       $('#hud').hidden = true;
@@ -2132,6 +2135,8 @@
       case 'building': buildingModal(el.dataset.key); break;
       case 'dorm-close': window.Dorm.close(); break;
       case 'smithy-close': window.Smithy.close(); break;
+      case 'alchroom-close': window.AlchRoom.close(); break;
+      case 'storeroom-close': window.StoreRoom.close(); break;
       case 'build': doBuild(el.dataset.key); break;
       case 'quarrel': quarrelModal(Number(el.dataset.qid)); break;
       case 'mediate': { const r = Game.mediate(Number(el.dataset.qid), el.dataset.side); if (r.ok) { closeModal(); toast(r.text); refreshHome(); } break; }
@@ -2308,7 +2313,7 @@
   document.addEventListener('keydown', (e) => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.matches && e.target.matches('[data-action=sk-toggle]')) { e.preventDefault(); e.target.click(); return; }   // 第58版: スキルの説明を開く
     if (e.key === 'Escape' && EX.cmd && $('#modal').hidden) { e.preventDefault(); EX.closeCmd(); return; }
-    if (e.key === 'Escape' && $('#modal').hidden) { const v = [window.Dorm, window.Smithy].find(o => o && o.isOpen()); if (v) { e.preventDefault(); v.close(); return; } }
+    if (e.key === 'Escape' && $('#modal').hidden) { const v = ROOMS().find(o => o.isOpen()); if (v) { e.preventDefault(); v.close(); return; } }
     if (e.key === 'Escape' && !$('#modal').hidden) { if ($('#modal').dataset.locked) return; e.preventDefault(); closeModal(); }
   });
   $('#modal').addEventListener('click', (e) => { if (e.target.id === 'modal' && !$('#modal').dataset.locked) closeModal(); });

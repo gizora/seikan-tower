@@ -88,6 +88,18 @@
       </section>
     </div>
 
+    <!-- 第111版: 錬金場の中 -->
+    <section id="alchroom" class="dorm" aria-labelledby="alchroom-title" hidden>
+      <header class="dorm-top"><button type="button" class="dorm-back" data-action="alchroom-close">‹ 外へ出る</button><h2 id="alchroom-title">錬金場</h2><span id="alchroom-clock" class="dorm-clock"></span></header>
+      <div class="dorm-stage"><canvas id="alchroom-cv" role="img" aria-label="錬金場の中"></canvas><p id="alchroom-load" class="dorm-load">読みこみ中…</p></div>
+      <footer class="dorm-foot"><div id="alchroom-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="alchemy">ポーションを作る／錬金場の強化</button></footer>
+    </section>
+    <!-- 第111版: 倉庫の中 -->
+    <section id="storeroom" class="dorm" aria-labelledby="storeroom-title" hidden>
+      <header class="dorm-top"><button type="button" class="dorm-back" data-action="storeroom-close">‹ 外へ出る</button><h2 id="storeroom-title">倉庫</h2><span id="storeroom-clock" class="dorm-clock"></span></header>
+      <div class="dorm-stage"><canvas id="storeroom-cv" role="img" aria-label="倉庫の中"></canvas><p id="storeroom-load" class="dorm-load">読みこみ中…</p></div>
+      <footer class="dorm-foot"><div id="storeroom-who" class="dorm-who"></div><button type="button" class="btn" data-action="building" data-key="storage">物資と素材を見る／倉庫の強化</button></footer>
+    </section>
     <!-- 第110版: 鍛冶場の中 -->
     <section id="smithy" class="dorm" aria-labelledby="smithy-title" hidden>
       <header class="dorm-top"><button type="button" class="dorm-back" data-action="smithy-close">‹ 外へ出る</button><h2 id="smithy-title">鍛冶場</h2><span id="smithy-clock" class="dorm-clock"></span></header>
@@ -153,6 +165,8 @@
   <script src="js/interior.js"></script>
   <script src="js/dorm.js"></script>
   <script src="js/smithy.js"></script>
+  <script src="js/alchemy_room.js"></script>
+  <script src="js/storage_room.js"></script>
   <script src="js/kenney_graveyard.js"></script>
   <script src="js/field_necro.js"></script>
   <script src="js/field_stage.js"></script>
