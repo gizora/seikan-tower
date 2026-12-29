@@ -89,7 +89,7 @@
     shots = []; volley = {}; timers = []; for (const w of warns) w.dispose(); warns = []; bouts = 0; stirT = 0; for (const g of ghosts) dropGhost(g); ghosts = [];
     if (root.TechFX) TechFX.clear();
     for (const n of numbers) n.el.remove();
-    numbers = [];
+    numbers = []; if (hits) { hits.el.remove(); hits = null; } dim = null; freeze = 0; Object.assign(over, { k: 0, goal: 0, sh: 0, by: null, tx: null });
     for (const b of bubbles.concat(incants.map(i => i.I))) b.el.remove();
     bubbles.length = incants.length = 0;
     const keep = new Set([world.sun, world.sun.target, world.hemi]);
@@ -1196,7 +1196,7 @@
     el.className = 'num ' + (cls || '');
     if (html) el.innerHTML = html; else el.textContent = text;   // 第58版: 素材は絵だけ
     layer.appendChild(el);
-    numbers.push({ el, id, t: 0, dx: cls === 'guarded' ? 38 : (Math.random() - 0.5) * 20 });
+    numbers.push({ el, id, up: cls === 'combo' ? 0.45 : 0, t: cls === 'combo' ? 0.3 : 0, dx: cls === 'guarded' ? 38 : (Math.random() - 0.5) * 20 });
   }
 
   // ---------- 第92版: 大技の予告（床に赤い範囲。満ちたときに当たる） ----------
@@ -1547,6 +1547,7 @@
     m.t += dt * Field.rate;
     if (!u.alive || rec.tr || (u.dash && !u.dash.foot) || m.t >= m.M.cut[m.M.cut.length - 1]) { moveEnd(rec); return null; }
     rec.swing = null; rec.atkT = 0;
+    if (m.combo) return comboStep(u, rec, m, dt * Field.rate);
     if (m.ox == null) { m.ox = u.x; m.oy = u.y; }
     if (m.M.shadow) return shadowMove(u, rec, m);
     const S1 = m.M.step, sm = (k) => { k = Math.max(0, Math.min(1, k)); return k * k * (3 - 2 * k); };
@@ -1557,6 +1558,116 @@
     if (m.M.warp && m.at) { const g = 1 - sm((m.t - m.M.warp) / 0.1); return g > 0 ? { x: (m.at.x - u.x) * g, y: (m.at.y - u.y) * g } : null; }
     return null;
   }
+  // ---------- 第115版: 打ち上げ・空中の駆け抜け斬り・急降下・仲間の追い打ち・召喚 ----------
+  //   CK = 英雄の動きの要所 [時刻, 横の位置（狙った敵が 0、敵のいる側が +）, 高さ, ポーズ, 加速のしかた]。横の位置 null = 立っていた所
+  //   加速: d = 一気に駆ける（残像を引く） / o = すっと止まる / h = 溜めて動かない
+  const CK = [[0, null, 0, 'tkagenui_0', 'h'], [0.3, null, 0, 'tkagenui_0', 'o', -0.45], [0.42, -0.6, 0.15, 'tkagenui_4', 'd'], [0.62, -1.1, 2.2, 'tkagenui_3', 'o'], [0.83, -1.75, 2.2, 'tchikage_1', 'o'],
+    [0.95, 1.6, 1.6, 'tshippu_2', 'd'], [1.08, 1.85, 1.55, 'tkaiten_1', 'o'], [1.16, 1.75, 1.6, 'tchikage_1', 'o', 0, 1], [1.27, -1.6, 2.3, 'tkagenui_4', 'd'], [1.39, -1.85, 2.35, 'tkaiten_1', 'o'], [1.47, -1.75, 2.25, 'tchikage_1', 'o', 0, 1],
+    [1.58, 1.5, 1.6, 'tshippu_2', 'd'], [1.74, 1.2, 2.5, 'tkaiten_3', 'o', 0, 1], [1.88, 0.35, 3.2, 'tchikage_2', 'o', 0, 1], [1.97, 0.3, 3.25, 'tchikage_2', 'h', 0, 1], [2.05, -0.75, 0, 'tkagenui_4', 'd', 0, 1], [2.45, -1.0, 0, 'tkagenui_4', 'o', 0, 1], [2.62, -1.5, 0, 'tkagenui_0', 'o', 0, 1], [3.75, -1.6, 0, 'tkagenui_1', 'o', 0, 1], [4.15, null, 0, 'tchikage_6', 'o', 0, 1]];
+  const axis = (s) => { const az = world.cam.az; return { x: Math.cos(az) * s, y: -Math.sin(az) * s }; };
+  const near = (k) => { const az = world.cam.az; return { x: Math.sin(az) * k, y: Math.cos(az) * k }; };
+  let freeze = 0, dim = null, hits = null;
+  function stopAll(sec) { if (!calmed && Field.rate < 4) freeze = Math.max(freeze, sec); }
+  function comboMove(rec, q) {
+    const u = rec.u, a = axis(1), D = ((q.u.x - u.x) * a.x + (q.u.y - u.y) * a.y) < 0 ? -1 : 1;
+    return { id: 'combo', t: 0, q, dx: 0, dy: 0, combo: true, h: 0, D, n: 0, cx: q.u.x, cy: q.u.y, s0: ((u.x - q.u.x) * a.x + (u.y - q.u.y) * a.y) * D, M: { cut: [4.15], poses: ['tkagenui_0'] } };
+  }
+  function comboStep(u, rec, m, dt) {
+    const c = u.combo; if (c) { m.seen = true; m.t = Math.max(c.t - 0.1, Math.min(c.t + 0.12, m.t)); } else if (m.seen && m.t < 3.9 && ex.state === 'running') { moveEnd(rec); return null; }      // 戦いの計算とずれない。途中でやめたら、動きもやめる
+    let i = 0; while (i < CK.length - 2 && CK[i + 1][0] <= m.t) i++;
+    const A = CK[i], B = CK[i + 1], k0 = Math.max(0, Math.min(1, (m.t - A[0]) / (B[0] - A[0]))), k = B[4] === 'd' ? k0 * k0 * (3 - 2 * k0) : B[4] === 'h' ? k0 : 1 - Math.pow(1 - k0, 2.4);
+    const at = (K) => (K[1] == null ? m.s0 : K[1]) + (K[5] || 0), s = at(A) + (at(B) - at(A)) * k, h = A[2] + (B[2] - A[2]) * k, ds = at(B) - at(A), dh = B[2] - A[2];
+    m.h = h; m.pose = B[3]; m.dash = B[4] === 'd';
+    m.face = B[6] ? (s > 0.05 ? -1 : 1) : m.dash || Math.abs(ds) > 0.6 ? Math.sign(ds) || 1 : m.face || 1; if (B[0] <= 0.62) m.face = 1; if (B[0] > 2) m.face = 1;       // 相手のほうを向く・駆けるときは進むほう
+    m.flip = m.face * m.D < 0; const fw = m.flip ? -1 : 1;
+    m.lean = -fw * (m.dash ? Math.atan2(dh, Math.abs(ds)) * 0.7 - 0.2 : B[3] === 'tkaiten_3' ? 0.5 * Math.sin(k0 * 6) : 0); m.sq = m.dash ? [1.22, 0.88] : B[4] === 'h' || B[0] <= 0.3 ? [1.08, 0.9] : [0.96, 1.05];
+    const p = axis(s * m.D), f = near(0.35 * Math.min(1, m.t * 4)); m.sNow = s;
+    if (m.dash) { m.gT = (m.gT || 0) - dt; if (m.gT <= 0) { m.gT = 0.018; m.want = true; } }
+    if (m.t < 0.02) m.line = false;
+    if (!m.line && m.dash && m.t > 0.8) { m.line = true; m.from = V3(rec, h, 0.55); } else if (m.line && !m.dash) { m.line = false; TechFX.ribbon(m.from, V3(rec, h, 0.55), (v, w) => angOf(v, w), m.t > 2); if (m.t > 2) { const g = feetOf(rec); g.y = heightAt(m.cx, m.cy); TechFX.slamFx(g); over.sh = 0.22; stopAll(0.05); } }
+    camCombo(m); return { x: m.cx + p.x + f.x - u.x, y: m.cy + p.y + f.y - u.y };
+  }
+  const V3 = (rec, h, k) => { const p = rec.mesh.position; return new THREE.Vector3(p.x, p.y + rec.h * k, p.z); };
+  const angOf = (v, w) => { const a = world.toScreen(v), b = world.toScreen(w); return Math.atan2(-(b.y - a.y), b.x - a.x); };
+  /** 紫の残像（駆け抜けた道すじに残る） */
+  function comboGhost(u, rec) {
+    if (ghosts.length > 26 || !rec.mesh.visible) return;
+    const [w, h] = unitSize(u), cv = unitCanvas(u, rec.pose), g = W3.makeBillboard(cv, w, h), az = world.cam.az; W3.setBillboardCanvas(g, cv, !!rec.flipNow);
+    g.scale.copy(rec.mesh.scale); Object.assign(g.material, { transparent: true, alphaTest: 0.02, depthWrite: false }); g.material.color.setRGB(0.5, 0.25, 1.5); if (g.material.emissive) g.material.emissive.setRGB(0.1, 0.03, 0.3); g.castShadow = false;
+    g.position.copy(rec.mesh.position); g.position.x -= Math.sin(az) * 0.15; g.position.z -= Math.cos(az) * 0.15; g.rotation.copy(rec.mesh.rotation); world.scene.add(g); ghosts.push({ m: g, t: 0, life: 0.34, op: 0.85, by: null });
+  }
+  // カメラ: 寄る・追う・引く。背景を暗くして、戦う 2 人を浮かび上がらせる
+  const over = { k: 0, goal: 0, x: 0, y: 0, z: 0, r: 1, sh: 0 };
+  function camCombo(m) {
+    if (calmed || Field.rate >= 4) return;
+    const t = m.t, s = t < 0.4 ? -0.6 : t < 2.45 ? 0 : -1.3, y = t < 0.4 ? 0.9 : t < 1.7 ? 2.2 : t < 2 ? 2.6 : t < 2.6 ? 1.5 : 1.75, r = t < 0.4 ? 0.72 : t < 2.45 ? 0.9 : 1.22, p = axis(s * m.D), w = toWorld(m.cx + p.x, m.cy + p.y, ex.map);
+    if (over.by !== m && Math.hypot(w.x - world.cam.target.x, w.z - world.cam.target.z) > 9) return;            // 離れた所を見ているときは、カメラを奪わない
+    over.goal = t < 3.8 ? 1 : 0; over.tx = w.x; over.ty = heightAt(m.cx, m.cy) + y; over.tz = w.z; over.tr = r * Math.max(12, Math.min(14, world.cam.dist)) / world.cam.dist; over.by = m;       // ふだんの視点が近くても遠くても、同じ大きさで見せる
+    if (over.k < 0.02) { over.x = world.cam.target.x; over.y = world.cam.target.y; over.z = world.cam.target.z; over.r = 1; }
+  }
+  function updateOver(dt) {
+    if (over.by && !Object.values(units).some(r => r.move === over.by)) { over.goal = 0; over.by = null; }
+    const e = 1 - Math.exp(-7 * dt); over.k += (over.goal - over.k) * (1 - Math.exp(-(over.goal ? 10 : 6) * dt)); if (over.tx != null) { over.x += (over.tx - over.x) * e; over.y += (over.ty - over.y) * e * 1.2; over.z += (over.tz - over.z) * e; over.r += (over.tr - over.r) * e; }
+    over.sh *= Math.exp(-7 * dt); world.cam.over = over.k > 0.01 ? { x: over.x + (Math.random() - 0.5) * over.sh * 2, y: over.y + (Math.random() - 0.5) * over.sh * 2, z: over.z, r: over.r, k: over.k } : null;
+    if (over.k > 0.01 && !dim) { dim = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0x05030f, transparent: true, depthTest: false, depthWrite: false, fog: false })); dim.scale.set(200, 200, 1); dim.renderOrder = -50; world.scene.add(dim); }
+    if (dim) { dim.position.copy(world.cam.target); dim.material.opacity = 0.62 * over.k; dim.visible = over.k > 0.01; }
+    if (hits && (hits.t += dt) > 1.1) { hits.el.remove(); hits = null; }
+  }
+  function countHit(m) {
+    m.n++; if (!layer) return; if (!hits) { hits = { el: document.createElement('div'), t: 0 }; hits.el.className = 'combo-hit'; layer.appendChild(hits.el); }
+    hits.t = 0; hits.el.innerHTML = `<b>${m.n}</b> HIT`; hits.el.style.animation = 'none'; void hits.el.offsetWidth; hits.el.style.animation = '';
+  }
+  // 打ち上がった敵: 狙った敵を真ん中に、横へ広がって浮く
+  const AIR = [1.6, 1.95, 1.3], SPREAD = [0, 0.95, -0.9];
+  function airStep(u, rec, dt) {
+    const A = rec.air; if (!A) return; A.t += dt; A.sx *= Math.exp(-6 * dt); A.bump *= Math.exp(-6 * dt); A.push += A.pv * dt; A.pv *= Math.exp(-3.2 * dt);
+    A.r += A.spin * dt; A.spin *= Math.exp(-3.5 * dt); A.r += (A.r0 - A.r) * (1 - Math.exp(-3 * dt));
+    if (A.gone > 0) A.gone -= dt;
+    if ((u.air && u.alive) || A.gone > 0) { A.g += (1 - A.g) * (1 - Math.exp(-12 * dt)); A.y += (AIR[A.i % 3] + A.bump + Math.sin(A.t * 5 + A.i * 2) * 0.05 - A.y) * (1 - Math.exp(-15 * dt)); return; }
+    A.v = (A.v || 0) - 24 * dt; A.y += A.v * dt; A.r0 = 0;
+    if (A.y <= 0) {
+      A.y = 0; if (!A.b) { A.b = 1; A.v = 3.4; const p = rec.mesh.position; TechFX.land(new THREE.Vector3(p.x, heightAt(u.x, u.y), p.z)); over.sh = Math.max(over.sh, 0.07); } else { A.v = 0; A.r = 0; if (u.alive) { A.g -= dt * 4; A.push *= Math.exp(-10 * dt); if (A.g <= 0) rec.air = null; } else A.down = true; }
+    }
+  }
+  /** 横の位置のずれ（マス） */
+  function airShift(rec) {
+    const A = rec.air; if (!A) return null; const p = axis((SPREAD[A.i % 3] + A.sx + A.push) * A.D), g = Math.max(0, Math.min(1, A.g));
+    return { x: (A.cx + p.x - rec.u.x) * g, y: (A.cy + p.y - rec.u.y) * g };
+  }
+  function onCombo(e) {
+    const r = units[e.id], a = units[e.from], q = units[e.to], m = a && a.move && a.move.combo ? a.move : null;
+    switch (e.type) {
+      case 'launch': {
+        if (!r) return; const i = m ? m.nl = (m.nl == null ? 0 : m.nl + 1) : 0;
+        if (e.heavy) r.knock = 0.4; else r.air = { t: 0, i, D: m ? m.D : 1, cx: m ? m.cx : r.u.x, cy: m ? m.cy : r.u.y, g: 0, y: 0, bump: 0.7, sx: 0, push: 0, pv: 0, r: 0, r0: (m ? m.D : 1) * -0.35, spin: (m ? m.D : 1) * -5 };
+        TechFX.lift(feetOf(r), chestOf(r), i === 0, m && m.D); if (i === 0) { over.sh = 0.12; stopAll(0.09); } return;
+      }
+      case 'airPass': { const D = (e.i % 2 ? -1 : 1); for (const id of e.ids) { const x = units[id]; if (x && x.air) { x.air.sx += D * 0.4; x.air.bump += 0.18; x.air.spin += -D * x.air.D * 5; } } over.sh = 0.08; stopAll(0.06); return; }
+      case 'airFin': { for (const id of e.ids) { const x = units[id]; if (x && x.air) { x.air.bump -= 0.75; x.air.spin += 14 * x.air.D; } } stopAll(0.13); over.sh = 0.2; return; }
+      case 'airHelp': { if (a && e.leap && q) a.assist = { t: 0, q }; else if (a) a.atkT = 0.4; return; }
+      case 'call': {
+        if (!a || !m) return; const c = axis(-2.7 * m.D), b = near(-0.5), p = toWorld(m.cx + c.x + b.x, m.cy + c.y + b.y, ex.map), cw = toWorld(m.cx, m.cy, ex.map), gy = heightAt(m.cx, m.cy);
+        TechFX.wolf({ foot: new THREE.Vector3(p.x, gy, p.z), az: world.cam.az, dir: m.D, target: () => new THREE.Vector3(cw.x, gy + 2.3, cw.z), dur: e.dur / Math.max(1, Field.rate), end: e.end / Math.max(1, Field.rate), ang: angOf, flash: (v, c, pw, l, d) => flash(v.x, v.y, v.z, c, pw, l, d), boom: () => { over.sh = 0.3; stopAll(0.08); world.kick(0.02, 0.05); }, rumble: () => { over.sh = Math.max(over.sh, 0.09); } });
+        if (layer) { const el = document.createElement('div'); el.className = 'combo-call'; el.innerHTML = '<small>召喚</small>影の大狼'; layer.appendChild(el); setTimeout(() => el.remove(), 1700); }
+        return;
+      }
+      case 'beam': { for (const id of e.ids) { const x = units[id]; if (x && x.air) { x.air.pv = 7.5; x.air.gone = 0.42; x.air.spin = -13 * x.air.D; x.air.bump += 0.3; } } return; }
+    }
+  }
+  /** 仲間の追い打ち: 踏みきって跳び、振り下ろして元の場所へ下りる */
+  function assistStep(rec, dt) {
+    const m = rec.assist; if (!m) return null; m.t += dt; const T = 0.6; if (m.t >= T || !rec.u.alive) { rec.assist = null; return null; }
+    const k = m.t / T, o = airShift(m.q) || { x: 0, y: 0 }, f = near(0.4), a = axis(world.toScreen(rec.mesh.position).x < world.toScreen(m.q.mesh.position).x ? -0.75 : 0.75); if (!m.a) { m.a = a; TechFX.hopFx(feetOf(rec)); }
+    const g = k < 0.35 ? 1 - Math.pow(1 - k / 0.35, 2) : k < 0.62 ? 1 : 1 - Math.pow((k - 0.62) / 0.38, 2), x = m.q.u.x + o.x + m.a.x + f.x - rec.u.x, y = m.q.u.y + o.y + m.a.y + f.y - rec.u.y;
+    m.hop = (k < 0.35 ? 1 - Math.pow(1 - k / 0.35, 2) : k < 0.62 ? 1 : 1 - Math.pow((k - 0.62) / 0.38, 2)) * 1.9;
+    if (!m.hit && k > 0.42) { m.hit = true; const c = midOf(m.q); TechFX.helpCut(c, angOf(chestOf(rec), c)); if (m.q.air) { m.q.air.bump += 0.35; m.q.air.spin += 10; } over.sh = 0.1; stopAll(0.07); }
+    if (k < 0.35 && (m.g = (m.g || 0) - dt) <= 0) { m.g = 0.04; addGhost(rec.u, rec, world.cam.az, false, 0.25); }
+    return { x: x * g, y: y * g };
+  }
+  /** 足もとでなく、体の真ん中を軸に回す */
+  function spinMid(rec, a, az) { const h = rec.h * 0.45, d = -Math.sin(a) * h; rec.mesh.position.x += Math.cos(az) * d; rec.mesh.position.z -= Math.sin(az) * d; rec.mesh.position.y += h * (1 - Math.cos(a)); }
+  /** 傾いた体の、画面で見える真ん中 */
+  function midOf(rec) { const a = rec.air ? rec.air.r : 0, h = rec.h * 0.45, p = rec.mesh.position, az = world.cam.az, n = 0.3; return new THREE.Vector3(p.x + Math.cos(az) * Math.sin(a) * h + Math.sin(az) * n, p.y + Math.cos(a) * h, p.z - Math.sin(az) * Math.sin(a) * h + Math.cos(az) * n); }
   /** 影疾風・千影: 斬る相手のそばへ、影になって移る（1 回ごとに反対側から） */
   function moveWarp(rec, q, i) {
     const m = rec.move; if (!m || !m.M.warp || !q || !rec.u.alive) return;
@@ -1570,7 +1681,8 @@
     const m = rec.move; if (!m) return;
     if (m.flip == null) m.flip = m.side != null ? m.side : m.q ? leftOf(m.q, rec) : sv.flip;
     const k = m.M.cut.findIndex(c => m.t < c); sv.flip = m.flip; sv.pose = 't' + m.id + '_' + (m.M.seq ? m.M.seq[k] : k);
-    rec.lean = rec.hop = rec.ox = rec.oz = 0; rec.mesh.scale.set(1, 1, 1);
+    if (m.combo) sv.pose = m.pose || 'tkagenui_0';
+    rec.lean = rec.hop = rec.ox = rec.oz = 0; rec.mesh.scale.set(1, 1, 1); if (m.combo) { rec.hop = m.h; rec.hitT = 0; rec.lean = m.lean || 0; const q = m.sq || [1, 1]; rec.mesh.scale.set(q[0], q[1], 1); }
     const J = m.M.leap; if (J && m.t > J[1] && m.t < J[2]) { const j = (m.t - J[1]) / (J[2] - J[1]); rec.hop = (1 - Math.pow(Math.abs(2 * j - 1), 2.6)) * J[0] * rec.h; }   // 頂点で長くとどまる
     if (m.sink > 0) { rec.hop = -m.sink * rec.h * 1.08; rec.hitT = 0; if (m.sink > 0.97) rec.mesh.visible = false; }
   }
@@ -1640,6 +1752,8 @@
       rec.slam = (rec.slam || 0) - dt; if (rec.slam > 0) { sy = 0.8; sx = 1.14; }                 // 叩きつけたあと、つぶれる
     }
     rec.lean = (rec.lean || 0) + (lean - (rec.lean || 0)) * (1 - Math.exp(-18 * dt));
+    if (rec.air) { airStep(u, rec, dt * Field.rate); if (rec.air) { hop = rec.air.y; rec.lean = rec.air.r; sx = sy = 1; } }
+    if (rec.assist && rec.assist.hop) { hop = rec.assist.hop; flip = leftOf(rec.assist.q, rec); const i = Math.min(7, Math.floor(rec.assist.t / 0.6 * 8)); if (anim) pose = 'atk_' + i; }
     rec.hop = hop; rec.ox = ox; rec.oz = oz; rec.mesh.scale.set(sx, sy, 1);
     return { pose, flip };
   }
@@ -1780,6 +1894,8 @@
       case 'hit': {
         // 第71版: 遠くからの攻撃と、弓・魔法の技は、飛び道具が着いてから当たった演出を出す
         const from = units[e.from];
+        if (from && from.move && from.move.combo && e.kind === 'skill') { const q = units[e.to]; if (q) { TechFX.mark(midOf(q), from.move.n); hitFx(Object.assign({}, e, { crit: false, combo: true }), true, true); countHit(from.move); } break; }
+        if (from && from.assist && e.kind === 'skill') { const c = Object.values(units).find(r => r.move && r.move.combo); hitFx(Object.assign({}, e, { crit: false, combo: true }), true, true); if (c) countHit(c.move); break; }
         if (from && e.from !== e.to && units[e.to] && !e.heal) {
           if (e.kind === 'shot' && shotKind(from)) {
             from.atkT = 0.4; from.swing = 0;
@@ -1806,8 +1922,8 @@
         break;
       }
       case 'skill': {
-        // 第71版: 弓・魔法の英雄の技は、矢や火の玉を飛ばす（範囲の魔法は、大きい火の玉が着いてから弾ける）
         const from = units[e.from];
+        if (e.combo && from && S.hasMove && S.hasMove(from.u.heroId, 'chikage')) { moveEnd(from); boutEnd(from); from.blink = null; from.gesture = null; from.move = comboMove(from, units[e.to]); TechFX.airStart(feetOf(from)); break; }
         if (e.enemy && from) strikeMotion(e, from);
         if (from && !e.pulse) from.castT = 0.6;
         // 第71版: 技ごとの見た目（TechFX）。前のエフェクト（✦）を選んでいるときは前のまま
@@ -1831,6 +1947,7 @@
         skillFx(e);
         break;
       }
+      case 'launch': case 'airPass': case 'airFin': case 'beam': case 'airHelp': case 'call': onCombo(e); break;
       case 'status': if (e.status !== 'down') fxAtUnit(e.status === 'bleed' ? 'status/bleeding' : 'status/cursed', e.id, null, 1 / 30); break;
       default: onEvent2(e);
     }
@@ -1869,7 +1986,7 @@
         const last = !!(from && tgt && from.bout && !from.bout.far && from.bout.q === tgt && !e.guard);
         if (from && e.from !== e.to && !landed) { from.atkT = 0.4; from.swing = last ? 0.05 : 0; }
         if (last) { for (const g of ghosts) if (g.life && g.life <= 0.26) g.t = Math.max(g.t, g.life * 0.7); hitStop(from, tgt, 0.06); shove(tgt, from, 0.4, 0.3); addFx('impacts/crit-hit', tgt.mesh.position.x, tgt.mesh.position.y + Math.min(1.1, tgt.h * 0.5), tgt.mesh.position.z + 0.12, 1 / 130); }
-        number(e.to, (e.crit ? '' : '') + e.amount, e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : e.guard ? 'guarded' : last ? 'last' : '');
+        number(e.to, (e.crit ? '' : '') + e.amount, e.combo ? 'combo' : e.bleed ? 'bleed' : e.kind === 'betray' ? 'betray' : e.crit ? 'crit' : e.guard ? 'guarded' : last ? 'last' : '');
         if (e.guard) return;                                                     // 第92版: 防いだときは火花でなく、盾の光（'guard' の出来事）
         if (e.crit && tgt) flash(tgt.mesh.position.x, tgt.mesh.position.y + 0.9, tgt.mesh.position.z, 0xfff0d0, 3.2, 0.35);
         if (e.kind === 'attack' || e.kind === 'counter') {
@@ -2011,7 +2128,7 @@
         if (rec && e.side !== 'hero' && (rec.u.boss || rec.u.elite)) { world.shock(chestOf(rec), rec.u.boss ? 0.05 : 0.022); world.kick(rec.u.boss ? 0.02 : 0.01, rec.u.boss ? 0.15 : 0.05); }   // 第78版
         if (e.side === 'hero') { const mate = ex.aliveHeroes().find(h => h.id !== e.id); if (mate) setTimeout(() => say(mate.id, 'allyDown', true), 500); }
         if (e.side === 'hero' && e.by) enemyGesture(e.by, 'taunt', 1.6);          // 第48版: 英雄を倒した魔物は勝ち誇る
-        fxAtUnit(e.side === 'hero' ? 'spawn/soul-rise' : 'spawn/poof', e.id, 0.6, 1 / 26);
+        if (!(rec && rec.air)) fxAtUnit(e.side === 'hero' ? 'spawn/soul-rise' : 'spawn/poof', e.id, 0.6, 1 / 26);
         break;
       }
       case 'spawn': for (const id of e.ids || []) { const u = ex.unitById(id); if (u && !units[id]) makeUnit(u); fxAtUnit('spawn/spawn-portal', id, 0.2, 1 / 28); } break;
@@ -2203,6 +2320,8 @@
   }
   function update(dt) {
     if (!ex) return;
+    updateOver(dt);
+    if (freeze > 0) { freeze -= dt; dt *= 0.06; }
     t += dt;
     updateFocus(dt);
     updateWarns(dt); updateGhosts(dt);
@@ -2231,7 +2350,7 @@
       if (rec.glide > 0 && rec.vx != null && Math.hypot(u.x - rec.vx, u.y - rec.vy) < 2.5) { const k = 1 - Math.exp(-16 * dt); vx = rec.vx + (u.x - rec.vx) * k; vy = rec.vy + (u.y - rec.vy) * k; }
       const bl = blinkMove(u, rec, az, dt); if (bl) { vx = bl.x; vy = bl.y; }
       rec.vx = vx; rec.vy = vy;
-      if (!rec.move) boutBegin(u, rec); const bt = moveStep(u, rec, az, dt) || boutStep(u, rec, az, dt); const p0 = toWorld(vx, vy, map); if (bt) { vx += bt.x; vy += bt.y; }
+      if (!rec.move) boutBegin(u, rec); const bt = moveStep(u, rec, az, dt) || airShift(rec) || assistStep(rec, dt * Field.rate) || boutStep(u, rec, az, dt); const p0 = toWorld(vx, vy, map); if (bt) { vx += bt.x; vy += bt.y; }
       const p = toWorld(vx, vy, map);
       const y = heightAt(vx, vy);
       const visible = u.side === 'hero' || (!u.hidden && ex.explored[Math.round(u.y) * map.w + Math.round(u.x)] === 1);   // 第40版: 待ち伏せ中は見えない
@@ -2247,7 +2366,7 @@
       else if (u.action === 'slack') pose = 'idle1';
       if (isArt(u) && rec.gesture && rec.gesture.t > 0) { rec.gesture.t -= dt; if (u.alive && !(rec.hitT > 0.1)) pose = rec.gesture.pose; }
       if (isArtEnemy(u) && u.alive) pose = enemyPose(u, rec, pose, dt);
-      if ((isArt(u) || isArtEnemy(u)) && !u.alive) pose = 'fallen';
+      if ((isArt(u) || isArtEnemy(u)) && !u.alive) pose = rec.air && !rec.air.down ? 'hurt' : 'fallen';
       let flip = (u.face || 1) * (Math.cos(az) >= 0 ? 1 : -1) < 0;
       // 第44版: 歩く向き（画面の上で）に合わせて、正面・後ろ・斜め後ろの絵にする
       const dv = facing(u, rec, az, dt);
@@ -2269,6 +2388,7 @@
       if (rec.bout && rec.bout.T >= 4 && rec.bout.go && !strained()) rec.mesh.visible = false;          // 第96版: いちばん速い段は、移動中の姿が見えない
       if (rec.tr) { if (!rec.tr.fx) { rec.tr.pose = pose; rec.tr.flip = flip; } pose = rec.tr.pose; flip = rec.tr.flip; rec.mesh.scale.set(1, 1, 1); rec.lean = rec.hop = rec.ox = rec.oz = 0; }     // 第99版: 転送のあいだは姿を止める
       rec.pose = pose; rec.flipNow = flip; rec.still = rec.bout || rec.move ? { x: p0.x, z: p0.z } : null;     // 打ち合いで動き回っても、HP の棒・印・吹き出し・数字は元の場所に
+      if (rec.move && rec.move.want) { rec.move.want = false; comboGhost(u, rec); }
       const uc = unitCanvas(u, pose); W3.setBillboardCanvas(rec.mesh, uc, u.side === 'enemy' && !isArtEnemy(u) ? !flip : flip);
       if (uc.fit) { rec.mesh.scale.x *= uc.fit; rec.mesh.scale.y *= uc.fit; }
       if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
@@ -2279,14 +2399,14 @@
           rec.mesh.position.x += s.x * k; rec.mesh.position.z += s.z * k;
           if (q >= 1) rec.shove = null;
         }
-        rec.mesh.rotation.set(0, az, -rec.lean);
+        rec.mesh.rotation.set(0, az, -rec.lean); if (rec.air || (rec.move && rec.move.combo)) spinMid(rec, rec.lean, az);
         rec.mesh.material.color.setRGB(1, rec.hitT > 0.1 ? 0.55 : 1, rec.hitT > 0.1 ? 0.55 : 1);
         if (u.wind && u.wind.heavy) { const g = 0.62 + 0.2 * Math.sin(t * 16); rec.mesh.material.color.setRGB(1.15, g, g * 0.9); }   // 第92版: 大技の構えは赤く脈打つ
         else if (u.stunT > 0 && u.side === 'enemy') rec.mesh.material.color.setRGB(0.72, 0.76, 0.95);
       } else if (isArt(u) || isArtEnemy(u)) {
         // 手作りの英雄は、倒れた姿の絵で横たわる。第24版: 立体の敵も倒れた姿で横たわり、ゆっくり消える
-        rec.mesh.position.set(p.x, y, p.z);
-        rec.mesh.rotation.set(0, az, 0);
+        rec.mesh.position.set(p.x, y + (rec.air ? rec.air.y : 0), p.z);
+        rec.mesh.rotation.set(0, az, rec.air ? -rec.air.r : 0); if (rec.air) spinMid(rec, rec.air.r, az);
         rec.mesh.material.color.setRGB(0.6, 0.6, 0.66);
       } else {
         // 倒れる
@@ -2312,7 +2432,7 @@
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
       const under = !!(rec.move && rec.move.sink > 0.5); if (u.fadeT > 0 || under) rec.shadow.visible = false;
-      const show = !!(u.alive && visible && !(u.fadeT > 0) && !under && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
+      const show = !!(u.alive && visible && !rec.air && !(rec.move && rec.move.combo) && !(u.fadeT > 0) && !under && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;
@@ -2492,6 +2612,7 @@
 
   const Field = {
     recOf(id) { return units[id]; },      // テスト用
+    frozen: () => freeze > 0,
     rate: 1,                 // 第96版: 戦いの進む速さ（打ち合いの長さを合わせる）
     placing: null,           // 第62版: 柵・罠を置く場所を選んでいるとき（置ける場所を濃く出す）
     mount(el, options) {

@@ -37,6 +37,8 @@
   const TEX = {
     // やわらかい光の玉
     glow: () => canvasTex('glow', 32, 32, (g) => { const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, W + '1)'); r.addColorStop(0.3, W + '0.8)'); r.addColorStop(0.65, W + '0.2)'); r.addColorStop(1, W + '0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); }, true),
+    // 光線（根もとが丸く、先が少しほどける）
+    beam: () => canvasTex('beam', 192, 24, (g) => { for (let x = 0; x < 192; x++) { const r = x < 14 ? Math.sqrt(1 - Math.pow((14 - x) / 14, 2)) : x > 120 ? 1 - Math.pow((x - 120) / 72, 1.6) : 1, hh = Math.max(1, Math.round(24 * r * (0.88 + 0.08 * Math.sin(x * 0.23) + 0.04 * Math.sin(x * 0.61)))); g.fillStyle = W + '1)'; g.fillRect(x, Math.floor((24 - hh) / 2), 1, hh); } }),
     // ドットの火花（ひし形）
     spark: () => canvasTex('spark', 7, 7, (g) => { g.fillStyle = W + '1)'; g.fillRect(3, 0, 1, 7); g.fillRect(0, 3, 7, 1); g.fillRect(2, 2, 3, 3); }),
     // 四角いドット
@@ -186,7 +188,7 @@
       if (k >= 1) { kill(p); parts.splice(i, 1); }
     }
   }
-  function kill(p) { scene && scene.remove(p.obj); p.mat.dispose(); if (p.obj.userData.ownGeo) p.obj.userData.ownGeo.dispose(); }
+  function kill(p) { scene && scene.remove(p.obj); if (p.drop) p.drop.dispose(); p.mat.dispose(); if (p.obj.userData.ownGeo) p.obj.userData.ownGeo.dispose(); }
   function clear() { for (const p of parts) kill(p); parts = []; }
   function setScene(s, crisp) { if (scene !== s) { clear(); scene = s; } if (crisp != null) CRISP = crisp; }
 
@@ -704,7 +706,68 @@
     },
   };
 
+  // ---------- 第115版: 打ち上げ・駆け抜け斬り・影の大狼 ----------
+  //   白い光で人物を隠さないよう、色の濃い形をふつうに重ね、白は細い芯だけにする
+  const INK = 0x3a16a8, VIO = 0x8a5cff, PALE = 0xe9deff;
+  const ink = (o) => spr(Object.assign({ add: false }, o));
+  /** 構え: 足もとに影が集まる */
+  function airStart(p) { flat({ tex: TEX.disc(), pos: p.clone().add(V(0, 0.05, 0)), color: 0x0b0418, add: false, s0: [4, 4], s1: [1.2, 1.2], life: 0.42, a0: 0.5, a1: 1 }); ring(p, C.shadow, 0.5, 0.35, { from: 4 }); for (let i = 0; i < 8; i++) { const q = i / 8 * 6.28, v = V(Math.cos(q), 0.1, Math.sin(q)); ink({ tex: TEX.streak(), pos: p.clone().add(v.clone().multiplyScalar(1.7)), color: VIO, s0: [0.6, 0.1], s1: [0.2, 0.05], life: 0.3, vel: v.multiplyScalar(-5), rot: -q }); } }
+  /** 打ち上げ: 下から上への大きな三日月と、上へ走る筋 */
+  function lift(foot, chest, main, D) {
+    if (main) { const a = D < 0 ? 2.3 : 0.85; for (const [c, k, w] of [[INK, 3.9, 0.42], [VIO, 3.5, 0.36], [0xffffff, 3.1, 0.2]]) ink({ tex: TEX.crescent(), pos: chest.clone().add(V(0, 0.55, 0)), color: c, s0: [k * 0.45, k * 0.7], s1: [k, k], life: w, rot: a, a0: 1, a1: 0.2 }); burst(foot.clone().add(V(0, 0.1, 0)), 14, { tex: TEX.rock, color: 0x6a5a48, size: 0.2, speed: 4, life: 0.7, add: false, up: 1.4, grav: 12, spin: 9, shrink: 0.8 }); }
+    for (let i = 0; i < 7; i++) ink({ tex: TEX.streak(), pos: foot.clone().add(V(rand(-0.4, 0.4), rand(0.1, 0.9), rand(-0.2, 0.2))), color: i % 3 ? VIO : 0xffffff, s0: [0.6, 0.09], s1: [2.2, 0.03], life: rand(0.25, 0.4), vel: V(0, rand(7, 12), 0), drag: 3, rot: Math.PI / 2 });
+    flat({ tex: TEX.ring(), pos: foot.clone().add(V(0, 0.05, 0)), color: VIO, s0: [0.4, 0.4], s1: [2.8, 2.8], life: 0.35 });
+  }
+  /** 駆け抜けた道すじ: 細くとがった一本の斬り跡。しばらく残って消える */
+  function ribbon(a, b, ang, big) {
+    const d = b.clone().sub(a), p = a.clone().add(d.clone().multiplyScalar(-0.12)), q = b.clone().add(d.clone().multiplyScalar(0.12)), r = ang(p, q), L = p.distanceTo(q), mid = p.clone().lerp(q, 0.5), W0 = big ? 0.95 : 0.62;
+    for (const [c, w, l, o] of [[INK, W0, 0.42, 7], [VIO, W0 * 0.62, 0.36, 8], [0xffffff, W0 * 0.26, 0.3, 9]]) ink({ tex: TEX.streak(), pos: mid, color: c, s0: [L, w], s1: [L * 1.06, 0.02], life: l, rot: r, a0: 1, a1: 0.7, order: o, ease: 'in' });
+    for (let i = 0; i < 9; i++) ink({ tex: TEX.px(), pos: p.clone().lerp(q, rand(0.1, 0.95)), color: i % 2 ? VIO : PALE, s0: [0.12, 0.12], s1: [0.04, 0.04], life: rand(0.25, 0.5), vel: d.clone().normalize().multiplyScalar(rand(1, 4)).add(V(0, rand(-0.5, 1.5), 0)), grav: 5 });
+  }
+  /** 当たった印: 敵の真ん中に、短い星と破片 */
+  function mark(p, i, col) {
+    ink({ tex: TEX.cross(), pos: p, color: col || PALE, s0: [1.7, 1.7], s1: [0.3, 0.3], life: 0.2, rot: 0.5 + i * 0.7, a0: 1, a1: 1, order: 12, ease: 'in' }); ink({ tex: TEX.ring(), pos: p, color: col || VIO, s0: [0.3, 0.3], s1: [1.1, 1.1], life: 0.18, order: 11 });
+    burst(p, 6, { tex: TEX.shard, color: [INK, VIO, PALE], size: 0.24, speed: 4.5, life: 0.4, spin: 9, shrink: 0.4, grav: 7, add: false });
+  }
+  /** 急降下が床に届いたとき */
+  function slamFx(p) {
+    for (let i = 0; i < 7; i++) flat({ tex: TEX.crack(), pos: p.clone().add(V(0, 0.05, 0)), color: i % 2 ? 0x1a0a30 : VIO, add: false, anchor: true, yaw: i / 7 * 6.28 + 0.3, s0: [0.6, 0.3], s1: [2.2, 0.4], life: 0.9 });
+    flat({ tex: TEX.ring(), pos: p.clone().add(V(0, 0.06, 0)), color: PALE, s0: [0.5, 0.5], s1: [5, 5], life: 0.4 }); burst(p.clone().add(V(0, 0.1, 0)), 12, { tex: TEX.rock, color: 0x6a5a48, size: 0.22, speed: 4.5, life: 0.6, add: false, up: 1, grav: 12, spin: 9, shrink: 0.8 }); land(p);
+  }
+  function land(p) { burst(p.clone().add(V(0, 0.1, 0)), 8, { tex: TEX.smoke, color: 0x4a3f34, size: 0.55, speed: 2.6, life: 0.45, add: false, up: 0.2, shrink: 1.5 }); }
+  function hopFx(p) { land(p); for (let i = 0; i < 4; i++) ink({ tex: TEX.streak(), pos: p.clone().add(V(rand(-0.3, 0.3), 0.5, 0)), color: 0xffd98a, s0: [0.5, 0.09], s1: [1.6, 0.03], life: 0.28, vel: V(0, 7, 0), rot: Math.PI / 2 }); }
+  /** 仲間の一太刀（金色で、シエルの紫と見分ける） */
+  function helpCut(p, r) { for (const [c, k, l] of [[0x9a5a10, 2.9, 0.34], [0xffb83a, 2.6, 0.3], [0xffffff, 2.2, 0.18]]) ink({ tex: TEX.crescent(), pos: p, color: c, s0: [k * 0.6, k * 0.8], s1: [k, k], life: l, rot: r - 0.5, a0: 1, a1: 0.2 }); mark(p, 1, 0xffe2a0); }
+  /** 影の大狼: 床の影から跳び出し（dur 秒）、のけぞって溜め、首を突き出して光線を吐き、影にもどる（end 秒） */
+  function wolf(o) {
+    const cv = document.createElement('canvas'); cv.width = root.Summon.W; cv.height = root.Summon.H; const g = cv.getContext('2d'), tex = new THREE.CanvasTexture(cv);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter; tex.generateMipmaps = false; if ('colorSpace' in tex) tex.colorSpace = THREE.SRGBColorSpace; else tex.encoding = THREE.sRGBEncoding; if (o.dir < 0) { tex.wrapS = THREE.RepeatWrapping; tex.repeat.x = -1; tex.offset.x = 1; }
+    const w = 5.4, h = w * 0.75, D = o.dur, all = D + o.end + 0.35, cl = (x) => Math.max(0, Math.min(1, x)), io = (x) => { x = cl(x); return x * x * (3 - 2 * x); }; let last = -1, shot = false;
+    const cx = Math.cos(o.az) * o.dir, cz = -Math.sin(o.az) * o.dir, at = (px, py) => V(o.foot.x + cx * (px / 200 - 0.5) * w, o.foot.y + (1 - py / 150) * h, o.foot.z + cz * (px / 200 - 0.5) * w);
+    flat({ tex: TEX.disc(), pos: o.foot.clone().add(V(0, 0.05, 0)), color: 0x05030c, add: false, s0: [1, 0.8], s1: [7, 4], life: all, a0: 1, a1: 0.2, yaw: o.az }); flat({ tex: TEX.circle(false), pos: o.foot.clone().add(V(0, 0.07, 0)), color: VIO, s0: [0.6, 0.6], s1: [5.6, 5.6], life: all, a0: 1, a1: 0, rotV: 1.2 });
+    glow(o.foot.clone().add(V(0, 1.8, 0)), INK, 7, all, { a0: 0.8, from: 0.3 }).obj.renderOrder = 3;
+    burst(o.foot.clone().add(V(0, 0.3, 0)), 18, { tex: TEX.shard, color: [0x140a2c, INK, VIO], size: 0.42, speed: 5.5, life: 0.7, add: false, up: 1.6, spin: 7, grav: 11, spread: 7, delay: D * 0.12, jitter: 0.1 }); o.rumble();
+    ink({ tex, pos: o.foot, center: [0.5, 0], order: 5, size: [w, h], life: all, a0: 1, a1: 1, fn: (p) => {
+      const t = p.age, n = Math.floor(t * 20), k = t / D, rise = k < 0.3 ? 1.12 * Math.sin(k / 0.3 * Math.PI / 2) : 1 + 0.12 * Math.max(0, 1 - (k - 0.3) / 0.15), fire = t >= D, ft = t - D;
+      const back = io((k - 0.5) / 0.4) * (fire ? Math.max(0, 1 - ft / 0.06) : 1), push = fire ? io(ft / 0.07) * (1 - 0.5 * io(ft / o.end)) + Math.sin(t * 80) * 0.03 : 0, s = -0.6 * back + 0.75 * push;       // のけぞる → 突き出す
+      p.obj.position.set(o.foot.x + cx * s, o.foot.y - 0.1 * back, o.foot.z + cz * s); p.obj.scale.set(w * (1 + 0.07 * push - 0.05 * back), h * (1 + 0.07 * back - 0.03 * push), 1); p.mat.rotation = o.dir * (0.13 * back - 0.05 * push);
+      if (n !== last) { last = n; root.Summon.wolf(g, { t: n / 20 * 1.6, up: Math.min(1, rise), open: fire ? 1 - 0.7 * io((ft - o.end * 0.75) / 0.25) : io((k - 0.55) / 0.3), glow: fire ? 0.55 * (1 - io((ft - o.end * 0.6) / 0.2)) : 0.85 * io((k - 0.6) / 0.4), gone: io((ft - o.end * 0.7) / 0.5) }); tex.needsUpdate = true; }
+      if (k > 0.5 && !p.sucked) { p.sucked = true; const m = at(112, 88); for (let i = 0; i < 18; i++) { const q = rand(0, 6.28), v = V(cx * Math.cos(q), Math.sin(q), cz * Math.cos(q)).multiplyScalar(rand(1.2, 2.4)); ink({ tex: TEX.streak(), pos: m.clone().add(v), color: i % 2 ? PALE : VIO, s0: [0.8, 0.12], s1: [0.1, 0.05], life: D * 0.4, vel: v.multiplyScalar(-1 / (D * 0.42)), rot: Math.atan2(v.y, v.x * 1) , delay: rand(0, D * 0.12), order: 9 }); } }
+      if (!shot && fire) { shot = true; beam(o, at(136, 90)); }
+    } }).drop = tex;
+  }
+  /** 太い光線: 口から相手を抜けて、画面の外まで */
+  function beam(o, m) {
+    const q = o.target(), d = q.clone().sub(m), far = q.clone().add(d.clone().normalize().multiplyScalar(5)), a = o.ang(m, far), L = m.distanceTo(far), life = o.end * 0.9;
+    const wide = (col, w, order) => ink({ tex: TEX.beam(), pos: m, center: [0, 0.5], color: col, order, s0: [L, w], s1: [L, w], life, a0: 1, a1: 1, rot: a, fn: (p, k) => { const on = Math.min(1, p.age / 0.05), pop = 1 + 0.5 * Math.max(0, 1 - p.age / 0.14), off = 1 - Math.max(0, (k - 0.6) / 0.4), j = 1 + Math.sin(p.age * 75) * 0.1; p.obj.scale.set(L * (0.2 + 0.8 * on), Math.max(0.001, w * on * pop * off * off * j), 1); } });
+    wide(0x14062e, 2.0, 8); wide(0x4a1fc0, 1.5, 9); wide(VIO, 1.0, 10); wide(0xf2eaff, 0.42, 11); const u = d.clone().normalize();
+    for (let i = 0; i < 5; i++) ink({ tex: TEX.ring(), pos: m.clone().lerp(far, 0.08 + i * 0.13), color: i % 2 ? VIO : PALE, s0: [0.3, 1.2], s1: [0.9, 3.4], life: 0.32, delay: i * 0.05, rot: a, order: 12 });       // 光線を囲んで走る輪
+    for (let i = 0; i < 34; i++) ink({ tex: i % 3 ? TEX.streak() : TEX.px(), pos: m.clone().lerp(far, rand(0, 0.8)).add(V(0, rand(-0.9, 0.9), 0)), color: i % 2 ? VIO : PALE, s0: i % 3 ? [0.9, 0.08] : [0.16, 0.16], s1: i % 3 ? [1.6, 0.03] : [0.05, 0.05], life: rand(0.2, 0.4), vel: u.clone().multiplyScalar(rand(8, 15)), delay: rand(0, life * 0.65), rot: a, order: 12 });
+    mark(q, 2); o.flash(q, C.shadow, 3, 0.6, 9); o.flash(m, C.shadow, 2, 0.6, 7); o.boom(q);
+  }
+
   const api = {
+    lift, ribbon, mark, slamFx, hopFx, helpCut, airStart, land, wolf,
     TEX, R,
     has: (id) => !!(id && R[id]),
     cast(id, c, e) { const r = R[id]; return r ? (r.cast(c, e) || { mode: 'now' }) : null; },

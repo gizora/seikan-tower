@@ -124,6 +124,10 @@
   // ---------- 効果音（js/sound.js と同じ名前） ----------
   // 音の高さは D の長調（レ・ミ・ファ#・ラ・シ）にそろえ、続けて鳴っても濁らないようにした
   const BUILD = {
+    slash() { const o = make(0.32); sweep(o, { dur: 0.24, f0: 900, f1: 5200, amp: 1, peakAt: 0.35 }); bells(o, [[2637, 0.18, 0.09]], { at: 0.05, vib: 0 }); return norm(o); },
+    thud() { const o = make(0.7); thump(o, { f0: 170, f1: 42, drop: 0.05, dec: 0.22, amp: 1 }); burst(o, { from: 5200, to: 500, fall: 0.05, dec: 0.08, amp: 0.7 }); return norm(o); },
+    growl() { const o = make(1.1); const n = o.length; let ph = 0, l = 0; for (let i = 0; i < n; i++) { const t = i / SR, u = i / n, e = Math.min(1, t / 0.12) * Math.pow(1 - u, 0.8); ph += TAU * (62 + 26 * Math.sin(Math.PI * u)) / SR; l += op(420 + 500 * Math.sin(Math.PI * u)) * ((R() * 2 - 1) - l); o[i] += e * (0.6 + 0.4 * Math.sin(TAU * 27 * t)) * (0.7 * Math.sin(ph) + 0.35 * Math.sin(2 * ph) + 0.25 * Math.sin(3 * ph) + 1.1 * l); } return norm(o); },
+    beam() { const o = make(1.2); thump(o, { f0: 140, f1: 38, drop: 0.08, dec: 0.5, amp: 0.9 }); const n = o.length; let l = 0, ph = 0; for (let i = 0; i < n; i++) { const t = i / SR, e = Math.min(1, t / 0.02) * (t < 0.55 ? 1 : Math.exp(-(t - 0.55) / 0.16)); l += op(2600 - 1500 * Math.min(1, t)) * ((R() * 2 - 1) - l); ph += TAU * (196 - 60 * t) / SR; o[i] += e * (0.8 * l + 0.22 * Math.sin(ph) + 0.14 * Math.sin(ph * 1.503)); } return norm(o); },
     tap() { const o = make(0.09); burst(o, { from: 5000, to: 1600, fall: 0.01, dec: 0.007, amp: 0.7, hp: 900 }); bells(o, [[2349, 0.2, 0.025]], { vib: 0 }); return norm(o); },
     open() { const o = make(0.4); sweep(o, { dur: 0.2, f0: 700, f1: 2600, amp: 1, peakAt: 0.5 }); bells(o, glass(1175, 0.35, 0.22), { at: 0.05 }); return norm(o); },
     coin() { const o = make(0.9); bells(o, glass(1568, 1, 0.3)); bells(o, glass(2093, 0.85, 0.42), { at: 0.07 }); glints(o, { count: 10, span: 0.3, amp: 0.25, fmin: 3000 }); return norm(o); },
@@ -426,6 +430,11 @@
         case 'dodge': this.play('miss', null, 120); break;
         case 'windup': if (e.heavy) this.play('shot', null, 200); break;
         case 'skill': this.play('skill', null, 150); break;
+        case 'launch': this.play('thud', null, 300); break;      // 第115版: 打ち上げ・駆け抜け・急降下・召喚・光線
+        case 'airPass': this.play('slash', null, 60); break;
+        case 'airFin': this.play('thud', null, 60); break;
+        case 'call': this.play('growl'); break;
+        case 'beam': this.play('beam'); break;
         case 'death': this.play(e.side === 'hero' ? 'heroDown' : 'death', null, 120); break;
         case 'inspire': this.play('inspire'); break;
         case 'relic': case 'clue': this.play('coin', null, 200); break;

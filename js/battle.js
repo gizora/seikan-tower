@@ -2732,7 +2732,7 @@
     return { ok: true, moved: n };
   };
   P.damage = function (a, t, mult, forceCrit, noCounter, kind, how) {
-    if (t.shadow) { this.emit({ type: 'hit', from: a.id, to: t.id, amount: 0, miss: true, kind: kind || 'attack' }); return { from: a.id, to: t.id, amount: 0, miss: true, dead: false }; }   // 第102版: 影の中には当たらない
+    if (t.shadow || (t.combo && t.combo.t > t.combo.M.up - 0.05 && t.combo.t < t.combo.M.fin + 0.1)) { this.emit({ type: 'hit', from: a.id, to: t.id, amount: 0, miss: true, kind: kind || 'attack' }); return { from: a.id, to: t.id, amount: 0, miss: true, dead: false }; }   // 第102版: 影の中には当たらない
     const T0 = this.tactics;
     // 第40版: かばう（戦士は、HP の低い仲間への攻撃を前に出て受け止める）
     if (a.side === 'enemy' && t.side === 'hero' && t.hp / t.maxHp < 0.35 && !noCounter) {
@@ -2779,7 +2779,7 @@
     let amount = Math.max(1, Math.round(dmg));
     const res = { from: a.id, to: t.id, amount, crit, dead: false, kind: kind || 'attack', guard: how === 'guard', back };
     if (t.shield > 0) { const ab = Math.min(t.shield, amount); t.shield -= ab; amount -= ab; res.shield = ab; res.amount = amount; if (t.shield === 0) res.shieldBroken = true; }
-    t.hp = Math.max(0, t.hp - amount);
+    t.hp = Math.max(t.air && t.air.hold ? 1 : 0, t.hp - amount);                                // 第115版: 宙にいるあいだは倒れない（とどめは召喚）
     if (t.hp === 0 && t.side === 'hero' && t.undying > 0 && !t.undyingUsed && this.rng() < t.undying) { t.hp = 1; t.undyingUsed = true; res.undying = true; this.summary.undying++; }
     if (a.side === 'hero') { a.stats.dmg += amount; a.stats.hits++; }
     if (t.side === 'hero') t.stats.taken += amount;
@@ -2798,7 +2798,7 @@
   P.kill = function (t, by) {
     if (!t.alive) return;
     t.alive = false;
-    t.action = 'down';
+    t.action = 'down'; if (t.combo) this.comboEnd(t);                                              // 第115版: 技の途中で倒れたら、宙の敵を放す
     if (by && by.side === 'hero' && by !== t) by.stats.kills++;
     if (by && by.side === 'hero' && by !== t && by.alive && t.side === 'enemy') this.tryInspire(by, t);
     // 第39版: Lv10 の術は、極限の戦い（HP3割以下・ボス）で敵を倒すと覚醒することがある
@@ -3381,7 +3381,7 @@
   /** 第99版: 任務のあと、転送してよいか。近くの敵を倒してから。敵が残っていても TRANSFER_WAIT 秒で転送する */
   const TRANSFER_WAIT = 10;
   P.foesNear = function () { const hs = this.aliveHeroes(); return this.aliveEnemies().some(e => !e.hidden && (e.target || hs.some(h => h.target === e)) && hs.some(h => this.dist(e, h) < 7)); };
-  P.transferReady = function () { const T = this.time - this.mission.exitAt; return T >= TRANSFER_WAIT || (T >= 0.8 && !this.foesNear()); };
+  P.transferReady = function () { if (this.heroes.some(h => h.alive && h.combo)) return false; const T = this.time - this.mission.exitAt; return T >= TRANSFER_WAIT || (T >= 0.8 && !this.foesNear()); };
   /** 第34版: 先頭の英雄が新しいエリアに入ったら知らせる */
   P.updateArea = function () {
     if (Math.floor(this.time) === this.areaT) return;
@@ -3511,6 +3511,45 @@
     const tac = Object.assign({}, this.tactics, u.tacOverride || {});
     return u.skillT <= 0 && ((u.order && u.order.type === 'skill') || u.fuseCast || tac.skill === 'now' || this.aliveEnemies().some(e => e.boss && this.dist(e, u) < 10) || u.hp / u.maxHp < 0.35);
   };
+  // ---------- 第115版: 打ち上げ → 空中の連続斬り → 召喚 ----------
+  //   up 打ち上げの時刻 / air 駆け抜けて斬る時刻（宙の敵ぜんぶ） / fin 急降下 / help 仲間が追い打ちする時刻 / call 召喚の時刻 / beam 光線の時刻 / end 終わり。ボスは打ち上がらず、その場でひるむ
+  const COMBO = { chikage: { up: 0.4, air: [0.9, 1.2, 1.5], fin: 2.0, help: 2.3, call: 2.7, beam: 3.4, end: 4.1, pow: { up: 0.3, air: 0.4, fin: 0.7, help: 0.6, beam: 1 }, max: 3, r: 1.9 } };
+  P.comboBegin = function (u, target, sk) {
+    const M = COMBO[sk.id];
+    u.combo = { t: 0, i: 0, sk, M, to: target, list: [], x: u.x, y: u.y }; u.action = 'skill'; u.charging = false; u.path = null; u.target = target;
+    target.stunT = Math.max(target.stunT || 0, target.boss ? 0.4 : M.up + 0.2);
+    this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: 'multi', tech: sk.id, combo: true, x: target.x, y: target.y });
+    this.usedSkill(u, sk);
+  };
+  P.comboEnd = function (u) {
+    const c = u.combo; if (!c) return; u.combo = null;
+    for (const e of c.list) if (e.air) { e.air = null; e.recT = Math.max(e.recT || 0, 0.6); this.emit({ type: 'land', id: e.id }); }
+  };
+  P.comboStep = function (u, dt) {
+    const c = u.combo, M = c.M, a = c.t, b = c.t += dt, at = (k) => a < k - 1e-6 && b >= k - 1e-6; u.action = 'skill';
+    const live = () => c.list.filter(e => e.alive), hit = (by, e, m, kind) => this.damage(by, e, m, true, true, kind || 'skill');
+    if (at(M.up)) {
+      c.list = this.aliveEnemies().filter(e => !e.hidden && this.dist(e, c.to) < M.r).sort((p, q) => this.dist(p, c.to) - this.dist(q, c.to)).slice(0, M.max);
+      if (!c.list.length) { u.combo = null; u.skillT = Math.min(u.skillT, 1); return; }
+      for (const e of c.list) {
+        e.stunT = Math.max(e.stunT || 0, e.boss ? 0.6 : M.beam - M.up + 0.3); e.wind = e.dash = null; if (!e.boss) e.air = { hold: true };
+        this.emit({ type: 'launch', id: e.id, from: u.id, heavy: !!e.boss }); hit(u, e, M.pow.up);
+      }
+    }
+    for (const k of M.air) if (at(k)) { const L = live(); this.emit({ type: 'airPass', from: u.id, ids: L.map(e => e.id), i: c.i++ }); for (const e of L) hit(u, e, M.pow.air); }
+    if (at(M.fin)) { const L = live(); this.emit({ type: 'airFin', from: u.id, ids: L.map(e => e.id) }); for (const e of L) hit(u, e, M.pow.fin); }
+    if (at(M.help)) {
+      const e = live()[0], h = e && this.aliveHeroes().filter(h => h !== u && !h.healer && !h.chant && !h.combo && !h.shadow && !h.dash && !(h.fleeT > 0) && !(h.slackT > 0) && this.dist(h, e) < Math.max(3.2, h.range + 0.5) && lineOfSight(this.map, h.x, h.y, e.x, e.y)).sort((p, q) => this.dist(p, e) - this.dist(q, e))[0];
+      if (h) { this.emit({ type: 'airHelp', from: h.id, to: e.id, leap: melee(h) }); h.face = e.x < h.x ? -1 : 1; h.atkT = Math.max(h.atkT, 0.6); this.damage(h, e, M.pow.help, true, true, melee(h) ? 'skill' : 'shot'); }
+    }
+    if (at(M.call)) this.emit({ type: 'call', from: u.id, to: c.to.id, x: c.to.x, y: c.to.y, dur: M.beam - M.call, end: M.end - M.beam });
+    if (at(M.beam)) {
+      this.emit({ type: 'beam', from: u.id, ids: c.list.map(e => e.id) }); for (const e of c.list) if (e.air) e.air.hold = false;
+      const dx = c.to.x - u.x, dy = c.to.y - u.y, L = Math.hypot(dx, dy) || 1;            // 光線は、狙った敵のうしろまで届く
+      for (const e of this.aliveEnemies()) { const px = e.x - u.x, py = e.y - u.y, f = (px * dx + py * dy) / L, s = Math.abs(px * dy - py * dx) / L; if (c.list.includes(e) || (!e.hidden && f > 0 && f < 6 && s < 0.9)) hit(u, e, M.pow.beam); }
+    }
+    if (b >= M.end - 1e-6) this.comboEnd(u);
+  };
   P.shadowBegin = function (u, target) {
     u.shadow = { t: 0, to: target, sk: u.skill, risen: false }; u.charging = false; u.path = null; u.action = 'skill';
     this.emit({ type: 'sink', id: u.id, to: target.id });
@@ -3585,6 +3624,7 @@
     u.moving = false;
     u.pace = 1;
     if (u.shadow) { this.shadowStep(u, dt); return; }
+    if (u.combo) { this.comboStep(u, dt); return; }
     if (u.chant) { this.chantStep(u, dt); return; }
     // 第100版: 突撃の途中で相手が倒れた・見失った・逃げ出したら、突撃をやめる（前は低い姿勢のまま、土ぼこりを上げて歩き続けた）
     if (u.charging && ((u.chargeT -= dt) <= 0 || !u.target || !u.target.alive || u.fleeT > 0)) u.charging = false;
@@ -3797,6 +3837,10 @@
       if (force) u.order = null;
       this.shadowBegin(u, target); u.shadow.sk = sk;
       return;
+    }
+    if (sk && allow && sk.type === 'chain' && COMBO[sk.id]) {
+      u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++; if (force) u.order = null;
+      this.comboBegin(u, target, sk); return;
     }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe' || sk.type === 'chain' || sk.type === 'storm')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
@@ -4286,7 +4330,7 @@
   /** 第96版: 動きの速さの段（1 = 今までどおり 〜 4 = 姿がほとんど見えない）。素早さと Lv で決まる。見た目だけに使い、勝ち負けには関わらない */
   const TEMPO = [135, 165, 195];
   const tempoOf = (u) => { const v = (u.spd || 90) + (u.lv || 1) * 0.7 + (u.boss ? 25 : 0); return 1 + TEMPO.filter(n => v >= n).length; };
-  const api = { Expedition, tempoOf, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
+  const api = { Expedition, COMBO, tempoOf, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

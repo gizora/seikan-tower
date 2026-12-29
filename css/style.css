@@ -1588,3 +1588,14 @@ i.si-fused i.si:last-child { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 10
 .pa-pow i { display: inline-block; padding: 6px 14px; font-style: normal; font-size: 14px; font-weight: 700; color: #fff; background: var(--c1); }
 .pa-txt small { margin-top: 6px; font-size: 12px; letter-spacing: .1em; color: #4a4a58; }
 .pa-flash { inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+
+/* 第115版: 連続攻撃の当たりの数・召喚の名前 */
+.num.combo { color: #fff; font-size: 21px; text-shadow: 0 2px 0 #2a0f6a, 0 0 6px #7a4cff, 0 0 2px #000; }
+.combo-hit { position: absolute; right: 16px; top: 24%; color: #fff; font: italic 900 20px/1 var(--mono); text-shadow: 0 2px 0 #2a0f6a, 0 0 8px #7a4cff; animation: comboPop .16s ease-out; }
+.combo-hit b { font-size: 46px; letter-spacing: -2px; }
+.combo-call { position: absolute; left: 18px; top: 15%; color: #fff; font-weight: 900; font-size: 25px; line-height: 1.15; letter-spacing: 3px; text-shadow: 0 2px 0 #14062e, 0 0 10px #7a4cff; animation: comboCall 1.7s ease-out both; }
+.combo-call small { display: block; font-size: 12px; letter-spacing: 6px; color: #cbb8ff; }
+@media (min-aspect-ratio: 1/1) { .combo-hit { right: 84px; top: 46%; } .combo-call { left: 32%; top: 25%; } }
+@media (max-aspect-ratio: 1/1) and (max-height: 740px) { .combo-hit { right: 126px; top: 154px; } .combo-call { top: 106px; } }
+@keyframes comboPop { from { transform: scale(1.5); } to { transform: none; } }
+@keyframes comboCall { 0% { opacity: 0; transform: translateX(-30px); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }

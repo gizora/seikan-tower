@@ -331,13 +331,15 @@
         sun.position.set(cam.target.x + sunDir.x * 40, cam.target.y + sunDir.y * 40, cam.target.z + sunDir.z * 40);
         return;
       }
-      const r = cam.dist * (cam.aspectK || 1);
+      // 第115版: 連続攻撃のあいだだけ、カメラが寄って追う（cam.over）。ふだんの視点はそのまま残り、終わると戻る
+      const O = cam.over, T = O ? cam.target.clone().lerp(new THREE.Vector3(O.x, O.y, O.z), O.k) : cam.target;
+      const r = cam.dist * (cam.aspectK || 1) * (O ? 1 + (O.r - 1) * O.k : 1);
       if (opts.shadowFollow) {                                                       // 第36版: 引くと影の範囲も広げる
         const want = Math.max(sc, Math.round(r * 0.75));
         if (want !== sun.shadow.camera.right) { Object.assign(sun.shadow.camera, { left: -want, right: want, top: want, bottom: -want }); sun.shadow.camera.updateProjectionMatrix(); }
       }
-      camera.position.set(cam.target.x + Math.sin(cam.az) * Math.sin(cam.pol) * r, cam.target.y + Math.cos(cam.pol) * r, cam.target.z + Math.cos(cam.az) * Math.sin(cam.pol) * r);
-      camera.lookAt(cam.target);
+      camera.position.set(T.x + Math.sin(cam.az) * Math.sin(cam.pol) * r, T.y + Math.cos(cam.pol) * r, T.z + Math.cos(cam.az) * Math.sin(cam.pol) * r);
+      camera.lookAt(T);
       sun.target.position.copy(cam.target);
       sun.position.set(cam.target.x + sunDir.x * 40, cam.target.y + sunDir.y * 40, cam.target.z + sunDir.z * 40);
     }

@@ -1010,7 +1010,7 @@
   };
   // 第94版: 合成で生まれる上位スキル（その英雄だけ）。from の2つの技が、極限の戦いの中で1つになる
   Object.assign(TECHS, {
-    chikage: { name: '影疾風・千影', art: 'sword', type: 'chain', mult: 0.85, hits: 5, cd: 4, sure: true, desc: '影から影へ移り、まわりの敵を5度斬る。必ず当たる', signature: true, fused: 'shiel', from: ['kagenui', 'shippu'] },
+    chikage: { name: '影疾風・千影', art: 'sword', type: 'chain', mult: 0.85, hits: 5, cd: 4, sure: true, desc: '敵を宙へ打ち上げて駆け抜けざまに斬り、影の大狼を呼んで光線で薙ぎ払う。必ず当たる', signature: true, fused: 'shiel', from: ['kagenui', 'shippu'] },
     hyokajo: { name: '氷華城', art: 'shield', type: 'castle', mult: 1.8, cd: 6, partyDef: true, partyAtk: true, desc: '氷の城で仲間を守り、砕けた氷でまわりの敵を凍らせる', signature: true, fused: 'iris', from: ['hyouka', 'teppeki'] },
     kokurai: { name: '黒雷葬', art: 'magic', type: 'storm', mult: 2.9, tick: 0.93, hits: 4, cd: 5, desc: '長い詠唱のあと、黒い炎の中に、雷が落ち続ける', signature: true, chant: 2.8, fused: 'valen', from: ['kaijin', 'raigeki'] },
     hiyoku:  { name: '緋翼の天穿', art: 'bow', type: 'multi', mult: 0.5, hits: 10, spread: true, cd: 4, desc: '赤い羽根の矢が、空から広く降りそそぐ', signature: true, fused: 'karina', from: ['akabane', 'ame'] },

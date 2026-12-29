@@ -1526,7 +1526,7 @@
       this.last = now;
       if (this.ex && !this.paused && !this.ending) {
         Field.rate = S().speed * (this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
-        this.acc += dt * S().speed * (this.focusUntil > now || Field.transferring() ? 0 : this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
+        this.acc += dt * S().speed * (Field.frozen() ? 0.06 : 1) * (this.focusUntil > now || Field.transferring() ? 0 : this.cmd ? 0.3 : this.dodgeSlow > now ? 0.4 : 1);
         let n = 0;
         while (this.acc >= 0.1 && n++ < 12 && this.ex.state === 'running' && !(this.focusUntil > performance.now())) { this.acc -= 0.1; this.handle(this.ex.step(0.1)); }
         this.updateDodge(now);
