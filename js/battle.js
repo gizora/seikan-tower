@@ -1868,6 +1868,7 @@
     this.fields = [];                     // 第94版: あとから効く技（黒雷葬・氷華城）
     this.awakenings = [];                 // 第39版: この戦いで覚醒したスキル [{ heroId, kind: 'art'|'tech', art|id }]
     this.trial = !!opts.trial;            // 昇級の試練（倒れても死なない）
+    this.awakenTrial = !!opts.awaken;     // 第114版: 覚醒の試練（前は結果に伝わらず、勝っても覚醒しなかった）
     this.lastHeroDeath = -99;
     this.summary = { deaths: 0, healed: 0, dodged: 0, guarded: 0, parried: 0, skills: 0, foeSteps: 0, blinks: 0, dives: 0, warded: 0, steps: 0, backs: 0, flanks: 0, follows: 0, switches: 0, disobeyed: 0, commands: 0, obeyed: 0, slacked: 0, feared: 0, bled: 0, fled: 0, undying: 0, bossReached: false };
     this.uid = 0;
@@ -3758,6 +3759,11 @@
     const force = u.order && u.order.type === 'skill';
     let allow = u.chanted || this.skillAllowed(u);                                      // 第113版: 唱え終えた技は、必ず放つ
     const born = !!(sk && sk.fused && u.fuseCast);                                      // 生まれたばかりの技は、唱えずに放つ
+    // 第114版: 合成技のカットイン（画面で遊ぶときだけ。1回の戦いで1人1回）。ここでは知らせるだけで、次の一手で詠唱か技に入る。生まれた直後は、合成の演出で見せたばかりなので出さない
+    if (this.cutins && sk && allow && sk.fused && !u.chanted && !born && !u.cutShown && this.cutins.includes(u.heroId) && (!sk.chant || this.canChant(u))) {
+      u.cutShown = true; u.atkT = 0; this.emit({ type: 'cutin', from: u.id, tech: sk.id });
+      return;
+    }
     u.atkT = u.atkGap = 1.6 * CD * 100 / u.spd;
     u.stats.acts++;
     u.face = target.x < u.x ? -1 : 1;
@@ -4255,7 +4261,7 @@
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
       mission: { kind: this.mission.kind, revealed: this.mission.revealed, done: this.mission.done, names: this.mission.names },
       story: this.story ? { title: this.story.chapter.title, brief: this.story.brief, done: this.story.done, zone: this.story.zone, k: this.story.k } : null, caches: this.caches.filter(c => c.taken).length,
-      clues: this.clues.filter(c => c.found).length, drops: Object.assign({}, this.drops), learned: this.learned.slice(), fusions: this.fusions.slice(), fuseTries: Object.assign({}, this.fuseTries), trial: this.trial,
+      clues: this.clues.filter(c => c.found).length, drops: Object.assign({}, this.drops), learned: this.learned.slice(), fusions: this.fusions.slice(), fuseTries: Object.assign({}, this.fuseTries), trial: this.trial, awaken: this.awakenTrial,
     };
     if (this.region) {
       const cl = this.camps.filter(c => c.cleared).map(c => c.id), tk = this.caches.filter(c => c.taken).map(c => c.id);

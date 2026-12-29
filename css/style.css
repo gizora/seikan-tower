@@ -1553,3 +1553,38 @@ i.si-fused i.si:last-child { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 10
 .dorm-bar { width: 48px; height: 7px; border-radius: 4px; background: #41584a; overflow: hidden; } .dorm-bar i { display: block; height: 100%; border-radius: 4px; background: #6fe08d; } .dorm-heal .hc { display: none; fill: none; stroke: #7fe89b; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; } .healed .hp { display: none; } .healed .hc { display: inline; }
 .dorm :focus-visible { outline: 2px solid #ffd98a; outline-offset: 2px; }
 @media (hover: hover) { .dorm-back:hover, .dorm-p:hover { border-color: #c79b55; } }
+
+/* 第114版: 紋章ポスターの演出（js/poster.js） */
+.pcut { position: absolute; inset: 0; z-index: 30; overflow: hidden; font-family: var(--sw-serif, serif); }
+.pcut > * { position: absolute; }
+.pc-dim, .pc-e, .pc-band, .pc-lines, .pc-flash { inset: 0; }
+.pc-dim { background: #07080f; }
+.pc-e { background: var(--c1); }
+.pc-e.two { background: var(--c2); }
+.pc-band { background: #f7f1e6; }
+.pc-band img { position: absolute; left: 0; top: 0; width: 1200px; max-width: none; height: auto; transform-origin: 0 0; -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.pc-lines i { position: absolute; left: 0; height: 3px; background: var(--c1); }
+.pc-name { white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: .04em; color: #fff; -webkit-text-stroke: 7px #11131f; paint-order: stroke fill; }
+.pc-who { white-space: nowrap; padding: 4px 12px 4px 14px; font-weight: 700; font-size: 15px; line-height: 1.3; letter-spacing: .2em; color: #fff; background: var(--c1); }
+.pc-flash { background: #fff; pointer-events: none; }
+.pcut.calm { animation: pcut-calm 1.1s linear both; }
+@keyframes pcut-calm { 0%, 100% { opacity: 0; } 15%, 85% { opacity: 1; } }
+.pawk { position: fixed; inset: 0; z-index: 60; display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; overflow: hidden; background: #0b0d18; color: #11131f; font-family: var(--sw-serif, serif); text-align: center; cursor: pointer; transition: opacity .25s; }
+.pawk.out { opacity: 0; pointer-events: none; }
+.pawk:focus-visible { outline: none; }
+.pawk:focus-visible .pa-txt small { text-decoration: underline; }
+.pawk > * { position: absolute; }
+.pa-ghost { background: var(--c1); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; opacity: 0; }
+.pa-paper { inset: 0; background: #f7f1e6; visibility: hidden; }
+.pa-paper img { position: absolute; max-width: none; -webkit-mask-image: linear-gradient(#000 90%, transparent 99%); mask-image: linear-gradient(#000 90%, transparent 99%); }
+.pawk.wide .pa-paper img { -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.pa-slit { left: 50%; top: 0; bottom: 0; background: #fff; box-shadow: 0 0 40px 12px var(--glow); opacity: 0; }
+.pawk canvas { inset: 0; width: 100%; height: 100%; }
+.pa-txt { left: 0; right: 0; bottom: calc(14px + var(--safe-b, 0px)); display: grid; justify-items: center; gap: 8px; }
+.pawk.wide .pa-txt { left: 50%; right: 6%; bottom: auto; top: 50%; transform: translateY(-50%); }
+.pa-txt > * { opacity: 0; }
+.pa-who { font-size: 17px; font-weight: 700; letter-spacing: .16em; line-height: 1.4; }
+.pa-txt b { font-size: 54px; font-weight: 800; line-height: 1; letter-spacing: .3em; text-indent: .3em; }
+.pa-pow i { display: inline-block; padding: 6px 14px; font-style: normal; font-size: 14px; font-weight: 700; color: #fff; background: var(--c1); }
+.pa-txt small { margin-top: 6px; font-size: 12px; letter-spacing: .1em; color: #4a4a58; }
+.pa-flash { inset: 0; background: #fff; opacity: 0; pointer-events: none; }

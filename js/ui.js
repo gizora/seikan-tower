@@ -1473,6 +1473,8 @@
       this.floorIndex = floorIndex;
       this.partyIds = party.map(p => p.def.id);
       this.ex = new E.Expedition(Object.assign({ party, floorIndex, tactics: S().tactics }, Game.battleOptions(), extra, { hungry }));
+      if (window.Poster) { this.ex.cutins = this.partyIds.filter(Poster.has); this.ex.cutins.forEach(Poster.load); }   // 第114版: 合成技のカットイン。絵は先に読んでおく
+      this.cutQ = [];
       if (hungry) toast('食料が足りない。英雄たちは空腹のまま出かけた');
       this.paused = false; this.ending = false; this.cmd = null; this.orderMode = false; this.placeMode = null; this.prepKey = ''; Field.placing = null;
       for (const v of ROOMS()) v.close(true);
@@ -1502,6 +1504,8 @@
       $('#x-retreat').focus({ preventScroll: true });
     },
     stop() {
+      this.cutQ = [];
+      if (this.cutting) this.cutting();
       if (this.fusing) this.fusing();
       cancelAnimationFrame(this.raf);
       Field.stop();
@@ -1562,12 +1566,14 @@
         else if (e.type === 'mission' || e.type === 'exit') { this.updateTop(); if (e.type === 'mission') this.logTask(); }
         else if (e.type === 'area') this.banner('' + e.name);
         else if (e.type === 'fusion') this.fusion(e);
+        else if (e.type === 'cutin') this.cutQ.push(e);
         else if (e.type === 'skillAwaken') this.banner(e.name + ' 覚醒');
         else if (e.type === 'raid') this.banner('防衛');
         else if (e.type === 'raidEnd') this.banner(e.ok ? '守りきった' : this.ex && this.ex.region ? '拠点を奪われた' : '守りきれなかった', !e.ok);
         else if (e.type === 'outpost') this.banner('拠点');
         else if (e.type === 'end') this.onEnd(e);
       }
+      this.nextCut();
       this.watchMenace();
       if (this.cmd) { const u = this.ex && this.ex.unitById(this.cmd.uid); if (!u || !u.alive) this.closeCmd(); }
     },
@@ -1583,7 +1589,7 @@
         this.menaced.add(u.id); this.menace.push(u.id);
       }
       const now = performance.now();
-      while (this.menace.length && now >= this.menaceAt && !this.fusing) { const u = x.unitById(this.menace.shift()); if (u && u.alive) { this.menaceAt = now + 3200; this.warning(u); } }
+      while (this.menace.length && now >= this.menaceAt && !this.fusing && !this.cutting) { const u = x.unitById(this.menace.shift()); if (u && u.alive) { this.menaceAt = now + 3200; this.warning(u); } }
     },
     /** 第93版: 強い敵にカメラを寄せ、赤い小窓を重ねてレベルと名前を見せ、すぐ元の画角に戻す。小窓が消えるまで、塔の中の時間は止まる */
     warning(u) {
@@ -1596,6 +1602,24 @@
       list.forEach((el, i) => setTimeout(() => el.classList.add('out'), ms + i * 25));
       setTimeout(() => { list.forEach(el => el.remove()); if (this.ex === x) Field.hold(false); }, ms + 420);
       if (window.Sound) window.Sound.play('warning');
+    },
+    /** 第114版: 合成技のカットイン。終わるまで塔の中の時間を止める（詠唱も技も、そのあとに始まる）。重なったら順に見せる */
+    nextCut() {
+      const x = this.ex;
+      if (!x || this.cutting || this.fusing || !this.cutQ.length) return;
+      if (this.ending || x.state !== 'running') { this.cutQ = []; return; }
+      const e = this.cutQ.shift(), u = x.unitById(e.from);
+      if (!u || !u.alive) { this.nextCut(); return; }
+      const end = Poster.cut($('#expedition'), u.heroId, u.name, D.TECHS[e.tech].name, () => {
+        this.cutting = null;
+        if (this.ex !== x) return;
+        this.focusUntil = 0; Field.hold(false);
+        this.nextCut();
+      });
+      if (!end) { this.nextCut(); return; }            // 絵がまだ読めていないときは、出さずに進める
+      this.cutting = end;
+      this.focusUntil = performance.now() + Poster.SAFE_MS + 200; Field.hold(true);          // 終わったら、上の done がすぐ動かし直す
+      if (window.Sound) window.Sound.play('cardFlip');
     },
     /** 第94版: スキルの合成。時間を止めて、2つの技の絵が引き合い、ひびが入って砕け、1つの新しい絵になるまでを見せる（タップで飛ばす） */
     fusion(e) {
@@ -1613,7 +1637,7 @@
       const timers = [];
       const end = () => {
         if (this.fusing !== end) return;
-        this.fusing = null; timers.forEach(clearTimeout); el.classList.add('out'); setTimeout(() => { if (fx) fx.stop(); el.remove(); }, 260);
+        this.fusing = null; timers.forEach(clearTimeout); setTimeout(() => this.nextCut(), 0); el.classList.add('out'); setTimeout(() => { if (fx) fx.stop(); el.remove(); }, 260);
         if (this.ex === x) { this.focusUntil = 0; Field.hold(false); if (back && back.isConnected && back !== document.body) back.focus({ preventScroll: true }); }
       };
       this.fusing = end;
@@ -1907,7 +1931,8 @@
       const vArt = win && e.mvp && !e.fallen.includes(e.mvp) && SP.victoryUrl ? SP.victoryUrl(e.mvp) : null;   // 第13版: 勝ったら MVP は勝利の絵
       const mvp = e.mvp ? `<div class="mvp${vArt ? ' mvp-art' : ''}">${vArt ? `<img class="mvp-v" src="${vArt}" alt="">` : SP.heroImg(e.mvp)}<span><small>MVP</small><b>${esc(nameOf(e.mvp))}</b>${mvpSt ? `<span class="muted">与えた ${num(mvpSt.dmg)}・回復 ${num(mvpSt.heal)}</span>` : ''}</span></div>` : '';
       const ups = reward.levelUps.filter(l => !l.training);
-      if (window.Sound) { if (reward.promoted || reward.awakened) setTimeout(() => window.Sound.play('promote'), 1200); else if (ups.length) setTimeout(() => window.Sound.play('levelup'), 1100); }
+      const awk = reward.awakened && window.Poster && Poster.has(reward.awakened.id) ? reward.awakened : null;   // 第114版: ポスターのある英雄は、結果の前に覚醒の演出（音もその中で鳴らす）
+      if (window.Sound && !awk) { if (reward.promoted || reward.awakened) setTimeout(() => window.Sound.play('promote'), 1200); else if (ups.length) setTimeout(() => window.Sound.play('levelup'), 1100); }
       const upsHTML = ups.length ? `<ul class="ups">${ups.map(l => `<li>${SP.faceImg(l.id)}<span>${esc(nameOf(l.id))}<b>Lv${l.from}→${l.to}</b></span></li>`).join('')}</ul>` : '';
       const grow = Object.entries(reward.growth || {}).map(([id, g]) => `${esc(nameOf(id))} ${Object.entries(g).map(([k, v]) => D.STAT_NAMES[k] + '+' + pct(v) + '%').join(' ')}`);
       const lost = reward.fallen.length ? `<ul class="ups lost">${reward.fallen.map(f => `<li>${SP.faceImg(f.id, 'mono')}<span>${esc(f.name)}<b>${f.cause === 'betrayal' ? esc(f.by) + 'に殺された' : '戦死'}</b></span></li>`).join('')}</ul>` : '';
@@ -1946,6 +1971,7 @@
             : `<button type="button" class="btn ${hasNext ? '' : 'btn-gold'}" data-action="start" data-floor="${fi}" ${Game.partyIds().length ? '' : 'disabled'}>${win ? 'もう一度' : '再挑戦'}</button>`}
           <button type="button" class="btn" data-action="result-home">待機室へ</button>
         </div>`, { locked: true, onClose: () => { if (this.ex === x) this.stop(); } });
+      if (awk) { const h = D.heroById[awk.id]; Poster.awaken(awk.id, { title: h.title, name: h.name, power: awk.power.name, desc: awk.power.desc }); }
     },
     openTactics() {
       if (!this.ex || this.ending) return;
