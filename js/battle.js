@@ -2590,6 +2590,7 @@
       dodge *= WAY.back; parry *= WAY.back; guard *= WAY.back; }   // 背後からは受けにくい
     const sum = dodge + parry + guard; if (sum > 0.92) { const c = 0.92 / sum; dodge *= c; parry *= c; guard *= c; }   // どんな達人でも、たまには受けそこねる
     let r = this.rng();
+    if (h.chant) dodge = parry = 0;                                                     // 第113版: 唱えているあいだは動かない（受け止めることはある）
     if ((r -= dodge) < 0) { w.react = 'dodge'; h.reactCd = 1.6; }
     else if ((r -= parry) < 0) { w.react = 'parry'; h.reactCd = 2.2; }
     else if ((r -= guard) < 0) { w.react = 'guard'; h.reactCd = 0.6; }
@@ -2724,7 +2725,7 @@
     let n = 0;
     for (const h of L) {
       if (this.rng() < disobeyChance(h.trust)) { this.summary.disobeyed++; this.note(`${h.name}は命令に従わなかった`, 'slack', h); continue; }
-      this.summary.obeyed++; n++;
+      this.summary.obeyed++; n++; this.chantBreak(h);
       for (const e of this.heavies) if (e.wind && this.inShape(e.wind.shape, h.x, h.y)) e.wind.seen[h.id] = { act: 'dodge', at: this.time };
     }
     return { ok: true, moved: n };
@@ -2851,13 +2852,13 @@
     this.note(`${u.name}が閃いた。技「${tech.name}」を覚えた（${D.INSPIRE_NAMES[cond]}）`, 'inspire', u);
     this.emit({ type: 'inspire', unit: u.id, tech: id, cond });
   };
-  P.heal = function (a, t, mult) {
+  P.heal = function (a, t, mult, tech) {
     const raw = Math.round(a.atk * mult * (a.healMul || 1) * (0.9 + 0.2 * this.rng()));
     const amount = Math.min(t.maxHp - t.hp, raw);
     t.hp += amount;
     this.summary.healed += amount;
     if (a.stats) a.stats.heal += amount;
-    if (amount > 0) this.emit({ type: 'hit', from: a.id, to: t.id, amount, heal: true, kind: 'heal' });
+    if (amount > 0) this.emit({ type: 'hit', from: a.id, to: t.id, amount, heal: true, kind: 'heal', tech });
     return amount;
   };
 
@@ -3550,9 +3551,18 @@
     return v;
   };
   /** 第108版: 詠唱。唱え終えるまで動かない。ふつうの攻撃では止まらず、吹き飛ばされたとき・「下がれ」「動け」の指示・HP が 2 割を切ったときは途切れる */
+  const CHANT_HP = 0.2;
+  /** 第113版: 唱え始める。cure = 仲間を癒やす術。戻り値が true なら、唱え始めた */
+  P.chantStart = function (u, sk, target, cure) {
+    u.chant = { t: sk.chant, sk, target, cure: !!cure, force: !!(u.order && u.order.type === 'skill') }; u.action = 'chant'; u.charging = false; u.path = null;
+    this.emit({ type: 'chant', from: u.id, to: target.id, tech: sk.id, dur: sk.chant, x: target.x, y: target.y });
+  };
+  /** 自分の判断では、HP が 2 割を切ると唱えられない（「技を使え」と命じられたときは、最後まで唱える） */
+  P.canChant = function (u) { return u.hp / u.maxHp >= CHANT_HP || !!(u.order && u.order.type === 'skill'); };
   P.chantStep = function (u, dt) {
     const c = u.chant; u.action = 'chant';
-    if ((u.order && (u.order.type === 'flee' || u.order.type === 'move')) || u.hp / u.maxHp < 0.2) { this.chantBreak(u); return; }
+    if ((u.order && (u.order.type === 'flee' || u.order.type === 'move')) || (!c.force && u.hp / u.maxHp < CHANT_HP)) { this.chantBreak(u); return; }
+    if (c.cure) { if ((c.t -= dt) <= 0) { u.chant = null; this.healAll(u, c.sk); u.action = 'heal'; } return; }
     if (!c.target.alive) {                                   // 唱えているあいだに倒れたら、近くの別の敵へ
       const e = this.visibleEnemies(u, u.range + 1).filter(q => q.alive).sort((a, b) => this.dist(a, u) - this.dist(b, u))[0];
       if (!e) { this.chantBreak(u); return; }
@@ -3560,6 +3570,14 @@
     }
     if ((c.t -= dt) > 0) return;
     u.chant = null; u.skill = c.sk; u.skillT = 0; u.chanted = true; this.attack(u, c.target); u.chanted = false;
+  };
+  /** 仲間みんなを癒やす技 */
+  P.healAll = function (u, sk) {
+    u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
+    this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, tech: sk.id, x: u.x, y: u.y });
+    this.usedSkill(u, sk);
+    for (const a of this.aliveHeroes()) if (this.dist(a, u) < 7) this.heal(u, a, sk.mult, sk.id);
+    if (u.order && u.order.type === 'skill') u.order = null;
   };
   P.chantBreak = function (u) { if (!u.chant) return; u.chant = null; u.atkT = Math.max(u.atkT, 0.4); this.emit({ type: 'chantBreak', id: u.id }); };
   P.heroThink = function (u, dt) {
@@ -3628,14 +3646,8 @@
       if (needy.length) {
         const sk = u.skill;
         const force = u.order && u.order.type === 'skill';
-        if (sk && sk.type === 'heal_all' && u.skillT <= 0 && (force || needy.length >= 2 || needy[0].hp / needy[0].maxHp < 0.3)) {
-          if (u.atkT <= 0) {
-            u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.atkT = 1.4 * CD * 100 / u.spd; this.summary.skills++; u.stats.acts++;
-            this.emit({ type: 'skill', from: u.id, name: sk.name, skill: sk.type, tech: sk.id, x: u.x, y: u.y });
-            this.usedSkill(u, sk);
-            for (const a of allies) if (this.dist(a, u) < 7) this.heal(u, a, sk.mult);
-            if (force) u.order = null;
-          }
+        if (sk && sk.type === 'heal_all' && u.skillT <= 0 && (!sk.chant || this.canChant(u)) && (force || needy.length >= 2 || needy[0].hp / needy[0].maxHp < 0.3)) {
+          if (u.atkT <= 0) { if (sk.chant) { this.chantStart(u, sk, u, true); return; } this.healAll(u, sk); }
           u.action = 'heal';
           return;
         }
@@ -3744,12 +3756,17 @@
   P.attack = function (u, target) {
     const sk = u.skill;
     const force = u.order && u.order.type === 'skill';
-    const allow = this.skillAllowed(u);
+    let allow = u.chanted || this.skillAllowed(u);                                      // 第113版: 唱え終えた技は、必ず放つ
+    const born = !!(sk && sk.fused && u.fuseCast);                                      // 生まれたばかりの技は、唱えずに放つ
     u.atkT = u.atkGap = 1.6 * CD * 100 / u.spd;
     u.stats.acts++;
     u.face = target.x < u.x ? -1 : 1;
-    if (allow && this.tryFuse(u, sk)) { u.action = 'skill'; return; }          // 生まれた技は、次の一手ですぐ放つ
+    if (allow && !u.chanted && this.tryFuse(u, sk)) { u.action = 'skill'; return; }          // 生まれた技は、次の一手ですぐ放つ
     if (sk && allow && sk.fused) u.fuseCast = false;
+    if (sk && allow && sk.chant && !u.chanted && !born && sk.type !== 'heal_all') {
+      if (this.canChant(u)) { this.chantStart(u, sk, target); return; }
+      allow = false;                                                                    // 弱っていて唱えられないときは、ふつうに攻撃する
+    }
     if (sk && allow && sk.type === 'castle') {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); u.tauntT = 6; u.guardT = 4; this.summary.skills++;
       for (const e of this.aliveEnemies()) if (this.dist(e, u) < 6) e.target = u;
@@ -3775,7 +3792,6 @@
       this.shadowBegin(u, target); u.shadow.sk = sk;
       return;
     }
-    if (sk && allow && sk.chant && !u.chanted) { u.chant = { t: sk.chant, sk, target }; u.action = 'chant'; this.emit({ type: 'chant', from: u.id, to: target.id, tech: sk.id, dur: sk.chant, x: target.x, y: target.y }); return; }
     if (sk && allow && (sk.type === 'single' || sk.type === 'multi' || sk.type === 'aoe' || sk.type === 'chain' || sk.type === 'storm')) {
       u.skillT = sk.cd * 3.5 * CD * (u.cdMul || 1); this.nextSkill(u); this.summary.skills++;
       this.emit({ type: 'skill', from: u.id, to: target.id, name: sk.name, skill: sk.type === 'chain' ? 'multi' : sk.type === 'storm' ? 'aoe' : sk.type, tech: sk.id, x: target.x, y: target.y });
@@ -4164,7 +4180,7 @@
     if (u.rushing && d <= u.range + 0.1) {
       u.rushing = false;
       // 第92版: 突進は、見切ればよけられる（よけられた魔物は大きな隙をさらす）
-      if (!t.dash && this.rng() < (0.7 * reactOf(t).dodge + (t.evade || 0)) * (t.fear > 0 || t.slackT > 0 ? 0.4 : 1)) {
+      if (!t.dash && !t.chant && this.rng() < (0.7 * reactOf(t).dodge + (t.evade || 0)) * (t.fear > 0 || t.slackT > 0 ? 0.4 : 1)) {
         const w = { react: 'dodge' }; this.sidestep(t, u, w);
         if (w.react === 'dodge') { u.recT = 1.2; u.atkT = 0.5; this.summary.dodged++; this.emit({ type: 'dodge', id: t.id, from: u.id, heavy: true }); this.emit({ type: 'whiff', id: u.id, heavy: true }); return; }
       }

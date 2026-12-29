@@ -998,10 +998,10 @@
     midare:   { name: '乱れ突き', art: 'dagger', type: 'multi',  mult: 0.75, hits: 4, cd: 3, desc: 'すばやく何度も突く' },
     nerai:    { name: '狙い撃ち', art: 'bow',    type: 'single', mult: 2.4, cd: 3, sure: true, desc: '急所を狙って射る' },
     ame:      { name: '雨矢',     art: 'bow',    type: 'multi',  mult: 0.6, hits: 5, spread: true, cd: 4, desc: '矢の雨を降らせる' },
-    kaen:     { name: '火球',     art: 'magic',  type: 'aoe',    mult: 1.3, cd: 4, desc: '燃える球が弾ける' },
-    raigeki:  { name: '雷撃',     art: 'magic',  type: 'single', mult: 2.6, cd: 4, desc: '雷を落とす' },
-    iyashi:   { name: '癒しの光', art: 'holy',   type: 'heal_all', mult: 1.2, cd: 5, desc: '仲間みんなの傷を癒す' },
-    seiken:   { name: '聖なる槌', art: 'holy',   type: 'single', mult: 2.0, cd: 4, desc: '光の槌を振り下ろす' },
+    kaen:     { name: '火球',     art: 'magic',  type: 'aoe',    mult: 2.1, cd: 4, desc: '詠唱のあと、燃える球が弾ける', chant: 1.2 },
+    raigeki:  { name: '雷撃',     art: 'magic',  type: 'single', mult: 4.2, cd: 4, desc: '詠唱のあと、雷を落とす', chant: 1.5 },
+    iyashi:   { name: '癒しの光', art: 'holy',   type: 'heal_all', mult: 2.0, cd: 5, desc: '詠唱のあと、仲間みんなの傷を癒す', chant: 1.5 },
+    seiken:   { name: '聖なる槌', art: 'holy',   type: 'single', mult: 3.0, cd: 4, desc: '詠唱のあと、光の槌を振り下ろす', chant: 1.2 },
     sutemi:   { name: '捨て身',   art: 'fist',   type: 'single', mult: 2.0, cd: 4, desc: '身を投げ出して殴る' },
     // 第52版: 新しい術の技
     renda:    { name: '連打',     art: 'fist',   type: 'multi',  mult: 0.7, hits: 4, cd: 3, desc: '拳を何度も叩きこむ' },
@@ -1012,7 +1012,7 @@
   Object.assign(TECHS, {
     chikage: { name: '影疾風・千影', art: 'sword', type: 'chain', mult: 0.85, hits: 5, cd: 4, sure: true, desc: '影から影へ移り、まわりの敵を5度斬る。必ず当たる', signature: true, fused: 'shiel', from: ['kagenui', 'shippu'] },
     hyokajo: { name: '氷華城', art: 'shield', type: 'castle', mult: 1.8, cd: 6, partyDef: true, partyAtk: true, desc: '氷の城で仲間を守り、砕けた氷でまわりの敵を凍らせる', signature: true, fused: 'iris', from: ['hyouka', 'teppeki'] },
-    kokurai: { name: '黒雷葬', art: 'magic', type: 'storm', mult: 1.4, tick: 0.45, hits: 4, cd: 5, desc: '黒い炎の中に、雷が落ち続ける', signature: true, fused: 'valen', from: ['kaijin', 'raigeki'] },
+    kokurai: { name: '黒雷葬', art: 'magic', type: 'storm', mult: 2.9, tick: 0.93, hits: 4, cd: 5, desc: '長い詠唱のあと、黒い炎の中に、雷が落ち続ける', signature: true, chant: 2.8, fused: 'valen', from: ['kaijin', 'raigeki'] },
     hiyoku:  { name: '緋翼の天穿', art: 'bow', type: 'multi', mult: 0.5, hits: 10, spread: true, cd: 4, desc: '赤い羽根の矢が、空から広く降りそそぐ', signature: true, fused: 'karina', from: ['akabane', 'ame'] },
   });
   const FUSION = { lv: 5, hp: 0.3, chance: 0.25, step: 0.15, foes: 3 };   // 2つの技の Lv・HP の割合・起こりやすさ（外れるたびに step ずつ上がる）・囲まれている数

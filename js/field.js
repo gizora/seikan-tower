@@ -46,6 +46,7 @@
   function say(uid, key, force) {
     const rec = units[uid];
     if (!rec || !layer || rec.u.side !== 'hero') return false;
+    if (rec.u.chant) return false;                                    // 第113版: 唱えているあいだは、ほかのことを言わない
     const def = D.heroById[rec.u.heroId];
     const v = def && def.voice && def.voice[key];
     if (!v || !v.length) return false;
@@ -1456,9 +1457,9 @@
   }
   /** 詠唱の動き: 長さに合わせて、くり返しの回数を決める */
   function chantMove(dur) {
-    const cut = [0.12, 0.26], seq = [0, 1], end = dur - 0.36; let q = 0.26, i = 0;
+    const cut = [0.12, 0.26], seq = [0, 1], tail = Math.min(0.36, dur * 0.2), end = dur - tail; let q = 0.26, i = 0;      // 第113版: 短い詠唱では、祈る形を長く見せる
     while (q < end - 0.05) { q = Math.min(end, q + 0.09); cut.push(q); seq.push(2 + i++ % 8); }
-    cut.push(dur - 0.24, dur + 0.25); seq.push(10, 11); return { cut, seq, hit: 9 };
+    cut.push(dur - tail * 2 / 3, dur + 0.25); seq.push(10, 11); return { cut, seq, hit: 9 };
   }
   const MOVES = {
     //   shadow = 影に沈んで敵の影から出る（沈み始め・沈みきる・出始め・斬る瞬間）。戦闘の 'sink' → 'rise' → 'skill' の出来事に合わせて進む
@@ -1797,10 +1798,11 @@
       case 'chant': {      // 第108版
         const from = units[e.from]; if (!from) break;
         const M = chantMove(e.dur); moveEnd(from); boutEnd(from); from.blink = null; from.gesture = null;
-        if (S.hasMove && S.hasMove(e.from in units ? from.u.heroId : '', e.tech)) from.move = { M, id: 'chant', t: 0, q: units[e.to], dx: 0, dy: 0 };
+        if (from.u.side === 'hero' && S.hasAnim && S.hasAnim(from.u.heroId)) from.move = { M, id: 'chant', t: 0, q: e.to === e.from ? null : units[e.to], dx: 0, dy: 0 };
+        else from.castT = e.dur;      // 専用の絵がない英雄は、術のポーズで唱える
         TechFX.chant(e.tech, techCtx(e, e.to), e.dur, () => handOf(from), () => from.u.alive && !!from.u.chant);
         for (const b of bubbles.filter(b => b.id === e.from)) { b.el.remove(); bubbles.splice(bubbles.indexOf(b), 1); }
-        if (layer) { const I = root.Incant.make(e.tech, e.dur); I.el.className = 'incant'; I.el.style.cssText += ';position:absolute;left:0;top:0;pointer-events:none'; layer.appendChild(I.el); incants.push({ I, id: e.from, t: 0, life: e.dur + 0.5 }); }
+        if (layer) { const I = root.Incant.make(e.tech, e.dur, container.clientWidth * 0.46); I.el.className = 'incant'; I.el.style.cssText += ';position:absolute;left:0;top:0;pointer-events:none'; layer.appendChild(I.el); incants.push({ I, id: e.from, t: 0, life: e.dur + 0.5 }); }
         break;
       }
       case 'skill': {
@@ -1859,7 +1861,7 @@
         if (tgt && tgt.u.side === 'hero' && !e.heal && tgt.u.alive && tgt.u.hp / tgt.u.maxHp < 0.35 && !tgt.saidHurt) { tgt.saidHurt = true; say(e.to, 'hurt'); }
         if (tgt && tgt.u.side === 'hero' && !e.heal && !onEvent.saidEnemy && ex.leader()) { onEvent.saidEnemy = true; say(ex.leader().id, 'enemy'); }
         if (e.miss) { shove(units[e.to], units[e.from], 0.55, 0.36, true); return; }
-        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal') groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); return; }
+        if (e.heal) { number(e.to, '+' + e.amount, 'heal'); if (e.kind === 'heal' && !(e.tech && TechFX.has && TechFX.has(e.tech))) groundFx('heal', e.to, 'holy/heal', 0.6, 1 / 30); return; }
         if (tgt && !e.guard) tgt.hitT = 0.25;
         const from = units[e.from];
         impactOnHit(e, tgt, from);
@@ -2406,11 +2408,16 @@
     }
     // 吹き出しを頭の上に
     const crect = container.getBoundingClientRect();
+    const camBar = incants.length ? document.querySelector('.x-cam') : null, side = camBar && camBar.offsetWidth && camBar.offsetWidth < 90 ? camBar.offsetWidth + 6 : 0;      // 右のボタンの列にかからないようにする
+    const laid = [];                                          // 第113版: 何人かが同時に唱えるとき、文字が重ならないように上へ積む
     for (const b of incants.slice()) {
       b.t += dt; const rec = units[b.id];
       if (!rec || !rec.u.alive || b.t > b.life || (!rec.u.chant && b.t < b.life - 0.7)) { b.I.el.remove(); incants.splice(incants.indexOf(b), 1); continue; }
       const p = rec.mesh.position.clone(); p.y += rec.h + 0.42; const sp = world.toScreen(p);
-      b.I.el.style.transform = 'translate(' + (sp.x - crect.left) + 'px, ' + (sp.y - crect.top) + 'px) translate(-50%, -100%)';
+      const w = b.I.w, hh = b.I.h * 0.62, x = Math.max(w / 2 - 4, Math.min(crect.width - w / 2 - side, sp.x - crect.left)); let y = sp.y - crect.top;
+      for (let n = 0, hit = true; hit && n < 5; n++) { hit = false; for (const q of laid) { const g = Math.max(q.hh, hh); if (Math.abs(q.x - x) < (q.w + w) / 2 - 12 && Math.abs(q.y - y) < g - 0.5) { y = q.y - g; hit = true; } } }
+      laid.push({ x, y, w, hh });
+      b.I.el.style.transform = 'translate(' + x + 'px, ' + y + 'px) translate(-50%, -100%)';
       b.I.draw(b.t);
     }
     for (const b of bubbles.slice()) {
