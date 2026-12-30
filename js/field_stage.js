@@ -772,6 +772,7 @@
         continue;
       }
       if (isLedge(tx, ty)) continue;
+      if (map.noDeco && t !== T.WATER && inMap(tx, ty) && map.noDeco[ty * W + tx]) continue;      // 第118版: 石板・扉・近道のまわりには置かない
       if (t === T.WALL) {
         const wy = heightOf(tx, ty), dep = depthAt(tx, ty);
         const open = SIDE.filter(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));

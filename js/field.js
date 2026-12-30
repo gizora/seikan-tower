@@ -80,6 +80,7 @@
       [8.6, 'run', 'b', -1.88, LH, 'l'], [9.1, 'hang_0', 'b', -.14, LH, ''], [9.24, 'hang_1', 'b', -.1, LH, 'j'], [9.58, 'hang_9', 'b', .95, 0, ''], [9.74, 'hang_10', 'b', .95, 0, ''], [9.86, 'hang_11', 'b', .95, 0, ''], [99, 'hang_11', 'b', .95, 0, '']],
   };
   const COOP_FX = [[1.2, 'land', 'a'], [2.09, 'land', 'a'], [2.49, 'hop', 'a'], [2.72, 'grab', 'b'], [3.34, 'land', 'b'], [4.67, 'hop', 'a'], [4.87, 'grab', 'b', 1], [6.2, 'land', 'a'], [7.5, 'chest'], [9.42, 'land', 'a', 1], [9.58, 'land', 'b', 1]];
+  let gateObj = null;      // 第118版: 石板・扉・近道（gate_fx.js）
   let climb = null, ledgeObj = null, ledgeObjs = [];      // climb = いま登っている仲間の見た目 { c, t, tr（id ごとの台本）, fx, drop }。ledgeObj = いまの崖
   const climbRole = (u) => (climb && climb.tr[u.id] && !(climb.c.free && climb.c.free[u.id]) && climb.t < climb.tr[u.id].end ? climb.tr[u.id].r : null);
   /** 崖の面からの距離 d・高さ h・横 s の場所（世界の座標） */
@@ -249,7 +250,7 @@
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     flashes = [];
     npcObj = null; relicObjs = []; exitObj = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
-    fortObj = null; climb = ledgeObj = null;
+    fortObj = null; climb = ledgeObj = gateObj = null;
   }
 
   // ---------- 第45版: 技・会心が当たった瞬間に、まわりの地面や壁を照らす光（一瞬強く広がって消える） ----------
@@ -624,6 +625,7 @@
       clueObjs.push({ c, obj: g, icon });
     }
     buildLedge();
+    gateObj = root.GateFX ? root.GateFX.build({ ex, world, theme: stageTheme, toWorld, heightAt, S, W3 }) : null;
     // 物資の箱（曜日のダンジョン）
     for (const r of ex.caches) {
       const g = new THREE.Group();
@@ -2288,6 +2290,7 @@
       case 'altar': { const o = spotObjs.find(q => q.sp.id === e.id); if (o) { const p = o.group.position; addFx('holy/blessing', p.x, 0.2, p.z, 1 / 30); } break; }
       case 'relic': { const p = toWorld(e.x, e.y, ex.map); addFx('pickups/collect-burst', p.x, 0.8, p.z, 1 / 24); break; }
       case 'mission': { if (npcObj && !ex.npc.hidden && ex.npc.met) addFx('ui/exclamation', npcObj.obj.position.x, 2.6, npcObj.obj.position.z, 1 / 26); break; }
+      case 'shortLocked': if (gateObj) gateObj.event(e); break;
       case 'plan': if (e.leader) say(e.leader, 'start', true); break;
       case 'fusion': if (units[e.unit]) say(e.unit, 'inspire', true); break;
       case 'inspire': { const r = units[e.unit]; if (r) { r.gesture = { pose: 'cheer', t: 1.4 }; say(e.unit, 'inspire', true); fxAtUnit('holy/divine-shield', e.unit, 1.0, 1 / 22); } break; }
@@ -2472,7 +2475,7 @@
   }
   function update(dt) {
     if (!ex) return;
-    updateOver(dt); climbStep(dt);
+    updateOver(dt); climbStep(dt); if (gateObj) gateObj.update(dt * Field.rate);
     if (freeze > 0) { freeze -= dt; dt *= 0.06; }
     t += dt;
     updateFocus(dt);
@@ -2582,6 +2585,7 @@
       if (u.alive && u.side === 'enemy') { const m = rec.shadow.material; if (rec.op1 == null) rec.op1 = m.opacity; m.opacity = rec.op1 + (1 - rec.op1) * up; }
       if (rec.mesh.userData.halo && u.side === 'enemy') { const hu = rec.mesh.userData.halo.material.uniforms, on = u.alive && ((u.wind && u.wind.heavy) || u.rushW > 0); if (!rec.halo0) rec.halo0 = { c: hu.color.value.clone(), o: hu.opacity.value }; if (on) { hu.color.value.setRGB(1, 0.32, 0.16); hu.opacity.value = 1; } else if (rec.haloOn) { hu.color.value.copy(rec.halo0.c); hu.opacity.value = rec.halo0.o; } rec.haloOn = on; }
       if (climb) climbPlace(u, rec);
+      if (gateObj) gateObj.place(u, rec, az);
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
       const under = !!(rec.move && rec.move.sink > 0.5); if (u.fadeT > 0 || under) rec.shadow.visible = false;
@@ -2708,8 +2712,9 @@
   }
 
   function center() {
-    const hs = ex.aliveHeroes();
+    let hs = ex.aliveHeroes();
     if (!hs.length) return world.cam.target.clone();
+    if (ex.plan === 'split' || ex.plan === 'scout') { const L = ex.leader(), A = hs.filter(h => ex.groupLeader(h) === L); if (A.length) hs = A; }      // 第118版: 分かれているあいだは、リーダーの組を映す（真ん中を映すと、だれも映らないことがあった）
     let x = 0, y = 0;
     for (const h of hs) { x += h.x; y += h.y; }
     if (climb && ledgeObj) { const p = ledgeAt(ex.map.cliffs ? .1 : .6, ex.map.cliffs ? 1.9 : 1.5); return new THREE.Vector3(p.x, p.y, p.z); }      // 第116版: 登っているあいだは、崖を映す
@@ -2723,6 +2728,7 @@
     const hit = ev.pick(meshes)[0];
     if (hit && hit.object.userData.uid) { opts.onTapUnit && opts.onTapUnit(hit.object.userData.uid); return; }
     if (ledgeObj && ex.ledge && ex.ledge === ledgeObj.L && ex.ledge.seen && !ex.ledge.open && ev.pick(ledgeObj.hits)[0]) { opts.onTapLedge && opts.onTapLedge(); return; }      // 第116版: 崖をタップ → 登る指示
+    { const q = gateObj && ev.pick(gateObj.hits.filter(m => { for (let o = m; o; o = o.parent) if (!o.visible) return false; return true; }))[0]; if (q && opts.onTapGate && opts.onTapGate(q.object.userData.gate)) return; }      // 第118版: 石板・扉をタップ → 指示
     const g = ev.ground();
     if (!g) return;
     const tx = Math.round(g.x + ex.map.w / 2), ty = Math.round(g.z + ex.map.h / 2);
@@ -2803,7 +2809,10 @@
       world.setHeat(quality === 'low' ? 0 : 1);   // 第78版: 火の熱のゆらぎ（低の画質では止める）
       followAll = true; picked = null; targeting = false;
       lastExplored = -1;
+      const M = ex.map, P = (M.props || []).map(i => [i, M.tiles[i]]); M.noDeco = root.GateFX && (M.gates || ex.short) ? root.GateFX.clearTiles(M, ex.short) : null;      // 第118版: 扉・石像の足もとにも床を敷く
+      for (const [i] of P) M.tiles[i] = T.FLOOR;
       buildTerrain();
+      for (const [i, v] of P) M.tiles[i] = v;
       makeFlashes();
       buildProps();
       for (const u of ex.heroes.concat(ex.enemies)) makeUnit(u);
@@ -2901,6 +2910,8 @@
         if (map.cliffs && map.lv[i] < 12) { g.fillStyle = map.lv[i] ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.5)'; g.fillRect((x - ox) * K, (y - oy) * K, K, K); }      // 低い段ほど暗く
       }
       if (map.cliffs) for (const c of map.cliffs) if (c.seen) { g.fillStyle = '#d8b88a'; for (let s = -1; s <= 1; s++) g.fillRect((c.x + c.ny * s - c.nx - ox) * K, (c.y + c.nx * s - c.ny - oy) * K, K, K); }
+      for (const G of map.gates || []) { const c = G.k === 'moon' ? '#6ab8ff' : '#ffb04a'; if (G.seen) { g.fillStyle = c; g.globalAlpha = G.open ? 0.45 : 1; for (const i of G.tiles) g.fillRect((i % W - ox) * K, (((i / W) | 0) - oy) * K, K, K); g.globalAlpha = 1; } for (const p of G.plates) if (ex.explored[p.y * W + p.x]) { g.fillStyle = c; g.fillRect((p.x - ox) * K - 1, (p.y - oy) * K - 1, K + 2, K + 2); } }      // 第118版: 石板と扉
+      if (ex.short && ex.short.seen) { g.fillStyle = ex.short.open ? '#8a6a44' : '#e0a860'; for (const i of ex.short.tiles) g.fillRect((i % W - ox) * K, (((i / W) | 0) - oy) * K, K, K); }
       if (map.ledge && map.ledge.seen) { g.fillStyle = '#b89a78'; for (const i of map.ledge.tiles) g.fillRect((i % W - ox) * K, (((i / W) | 0) - oy) * K, K, K); }
       const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round((x - ox) * K + K / 2 - s / 2), Math.round((y - oy) * K + K / 2 - s / 2), s, s); };
       const seen = (x, y) => ex.explored[Math.round(y) * W + Math.round(x)] === 1;
@@ -2914,7 +2925,7 @@
       if (!ex.region) for (const r of ex.relics) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffe27a', 4);
       if (!ex.region && seen(map.exit.x, map.exit.y) && (ex.mission.kind === 'escort' || ex.mission.kind === 'explore') && ex.mission.revealed && !ex.mission.exitOpen) dot(map.exit.x, map.exit.y, '#ffd36a', 5);
       for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, u.elite || u.thief ? '#ffb020' : '#ff7a5a', u.elite || u.thief ? 5 : 3);
-      for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
+      for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, ex.plan !== 'together' && (u.group || 'A') !== 'A' ? '#7ff0c0' : '#ffffff', 4);      // 第118版: 別の組は色を変える
     },
     climbInfo() { return climb ? { t: climb.t, drop: !!climb.drop, a: climb.c.a, b: climb.c.b, solo: !!climb.c.solo, roles: Object.fromEntries(Object.entries(climb.tr).map(([id, q]) => [id, q.r + (climbRole(units[id].u) ? '' : '済')])) } : null; }, ledgePos(d, h) { return ledgeObj && world ? world.toScreen(new THREE.Vector3(...Object.values(ledgeAt(d, h)))) : null; },      // テスト用
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },

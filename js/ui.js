@@ -846,15 +846,16 @@
     const injured = S().party.filter(id => id && Game.isInjured(id));
     openModal(`
       <h2 id="modal-title">${i + 1}階 <span class="muted">${esc(f.name)}</span></h2>
-      ${(() => { const m = missionOf(i); return `<div class="ftags"><span class="ftag mission ${m && m.known ? '' : 'unknown'}">任務：${m && m.known ? esc(m.name) : '？？？'}</span>${m && !m.known ? `<span class="ftag">手掛かり ${m.need} 点でわかる</span>` : ''}${bossKey ? '<span class="ftag boss">ボス</span>' : ''}${D.CLIFF_FLOORS.includes(i) ? '<span class="ftag">協力の階</span>' : ''}<span class="ftag">敵 Lv${f.lv}</span>${i < S().cleared ? '<span class="ftag done">クリア済み</span>' : ''}</div>`; })()}
+      ${(() => { const m = missionOf(i); return `<div class="ftags"><span class="ftag mission ${m && m.known ? '' : 'unknown'}">任務：${m && m.known ? esc(m.name) : '？？？'}</span>${m && !m.known ? `<span class="ftag">手掛かり ${m.need} 点でわかる</span>` : ''}${bossKey ? '<span class="ftag boss">ボス</span>' : ''}${D.CLIFF_FLOORS.includes(i) || D.GATE_FLOORS.includes(i) ? '<span class="ftag">協力の階</span>' : ''}<span class="ftag">敵 Lv${f.lv}</span>${i < S().cleared ? '<span class="ftag done">クリア済み</span>' : ''}</div>`; })()}
       ${storyBoxHTML(i)}
       ${i >= D.ABYSS.from ? `<p class="note abyss-note">${esc(D.ABYSS.name)}: <b>覚醒した英雄</b>と<b>S ランクの武器</b>でないと、攻撃がほとんど通らない</p>` : ''}
+      ${D.GATE_FLOORS.includes(i) ? '<p class="note">紋章の扉が2つある。<b>だれかが石板に残って扉を開け、先に通った仲間が裏の石板に乗る</b>と、全員で進める（2人以上で挑む）</p>' : ''}
       ${D.CLIFF_FLOORS.includes(i) ? '<p class="note">崖が2つある。<b>仲間を踏み台にして登り、上から引き上げないと先へ進めない</b>（2人以上で挑む）</p>' : ''}
       <p class="rewards">報酬　${ic('gold')}${num(Math.round(floorGold(i) * rm))}　${ic('shards')}${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　${ic('gems')}${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
       ${partyBoxHTML()}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="party">編成</button>
-        <button type="button" class="btn btn-gold" data-action="start" data-floor="${i}" ${ids.length >= (D.CLIFF_FLOORS.includes(i) ? 2 : 1) ? '' : 'disabled'}>挑戦</button>
+        <button type="button" class="btn btn-gold" data-action="start" data-floor="${i}" ${ids.length >= (D.CLIFF_FLOORS.includes(i) || D.GATE_FLOORS.includes(i) ? 2 : 1) ? '' : 'disabled'}>挑戦</button>
       </div>`, { back: towerModal, focus: ids.length ? '[data-action="start"]' : '[data-action="party"]' });
   }
   /** 第34版: 区域の大地図に出かける前の画面 */
@@ -1451,7 +1452,7 @@
       this.trialId = trialId || null;
       if (trialId) party = [{ def: D.heroById[trialId], owned: Game.owned(trialId) }];
       if (!party.length) { toast('塔に行ける英雄がいません'); return; }
-      if (dailyTier == null && !trialId && !regionKey && D.CLIFF_FLOORS.includes(floorIndex) && party.length < 2) { toast('協力の階には、けがをしていない英雄が2人以上必要'); return; }
+      if (dailyTier == null && !trialId && !regionKey && (D.CLIFF_FLOORS.includes(floorIndex) || D.GATE_FLOORS.includes(floorIndex)) && party.length < 2) { toast('協力の階には、けがをしていない英雄が2人以上必要'); return; }
       let extra = {};
       this.daily = null;
       if (dailyTier != null) {
@@ -1491,7 +1492,7 @@
       { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
       $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.menace = []; this.menaceAt = 0;
       $('#x-proposal').hidden = true;
-      Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y), onTapLedge: () => this.tapLedge() });
+      Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y), onTapLedge: () => this.tapLedge(), onTapGate: (k) => this.tapGate(k) });
       Field.load(this.ex); Field.transferIn();
       syncFieldViewBtn();
       this.renderList();
@@ -1736,7 +1737,7 @@
       if (!x) return;
       const L = x.leader();
       const many = x.aliveHeroes().length > 1;
-      const P = [['together', 'まとまって進む', '全員で同じ道を探す'], ['split', '二手に分かれる', '別の組が本隊から離れた場所を探す。任務がわかったら合流'], ['scout', '偵察を出す', 'いちばん速い仲間が先に行って探す'], ['hold', '守りを固める', 'その場で構えて待つ']];
+      const P = [['together', 'まとまって進む', '全員で同じ道を探す'], ['split', '二手に分かれる', '2人ずつに分かれ、別の組が離れた場所を探す。任務がわかったあとも手分けして進む'], ['scout', '偵察を出す', 'いちばん速い仲間が先に行って探す'], ['hold', '守りを固める', 'その場で構えて待つ']];
       this.cmd = null;
       const box = $('#x-cmd');
       box.innerHTML = `<div class="cmd-head">${esc(L ? L.name : '')}の指示 <span class="muted">いま: ${esc((P.find(p => p[0] === x.plan) || P[0])[1])}</span></div>
@@ -1775,7 +1776,7 @@
         const a = el.querySelector('.ha');
         a.textContent = ACT[act] || '';
         a.className = 'ha a-' + act;
-        const st = [u.fear > 0 && '恐怖', u.bleed > 0 && '出血', u.hungry && '空腹', u.order && '命令中'].filter(Boolean).join('・');
+        const st = [u.alive && this.ex.plan !== 'together' && (u.group || 'A') !== 'A' && (u.group === 'S' ? '偵察' : '別の組'), u.fear > 0 && '恐怖', u.bleed > 0 && '出血', u.hungry && '空腹', u.order && '命令中'].filter(Boolean).join('・');
         el.querySelector('.hs').textContent = st;
         const cst = this.cmd && this.cmd.uid === u.id && $('#x-cmd .cmd-st');   // 第89版: 命令の欄にも、HP と状態を出す（カードは隠れている）
         if (cst) { cst.textContent = st; const c = $('#x-cmd .cmd-hp'); c.querySelector('b').style.width = (r * 100) + '%'; c.querySelector('b').className = bar.className; c.lastElementChild.textContent = `${Math.ceil(u.hp)}/${u.maxHp}`; }
@@ -1818,6 +1819,15 @@
       const x = this.ex; if (!x || this.ending || (this.cmd && this.cmd.mode)) return;
       const r = x.climbOrder(), msg = { few: 'ひとりでは登れない。2人以上いるときに登れる', foes: '近くに敵がいる。戦いが終わってから登れる', tired: 'いまは登れない。傷が癒えて落ち着くのを待とう', left: 'この段に、まだやることが残っている', now: 'もう登りはじめている' }[r.reason];
       if (r.ok) toast('崖を登るように指示した'); else if (msg) toast(msg);
+    },
+    /** 第118版: 石板・扉をタップ → 「石板を使って通れ」（英雄を選んでいれば、その英雄が石板に残る）。近道は、かんぬきを外しに行く */
+    tapGate(k) {
+      const x = this.ex; if (!x || this.ending || (this.cmd && this.cmd.mode) || this.orderMode || this.placeMode) return false;
+      const id = this.cmd ? this.cmd.uid : null, u = id && x.unitById(id);
+      if (k === 'short') { const r = x.shortOrder(id), msg = { bar: '向こう側から閉まっている。回り込めば、かんぬきを外せる', foes: '近くに敵がいる。戦いが終わってから開けられる', now: 'もう開けに向かっている' }[r.reason]; if (r.ok) toast(`${x.unitById(r.id).name}に、かんぬきを外すように指示した`); else if (msg) toast(msg); return true; }
+      const r = x.gateOrder(id), msg = { foes: '近くに敵がいる。戦いが終わってから扉へ向かう', tired: 'いまは進めない。傷が癒えて落ち着くのを待とう', left: 'この部屋に、まだやることが残っている', now: 'もう扉へ向かっている' }[r.reason];
+      if (r.ok) toast(u ? `${u.name}を石板に残すように指示した` : x.aliveHeroes().length > 1 ? '石板を使って、扉を通るように指示した' : '石像を押すように指示した'); else if (msg) toast(msg);
+      return true;
     },
     tapGround(tx, ty) {
       const x = this.ex;
