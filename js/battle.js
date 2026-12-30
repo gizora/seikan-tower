@@ -3427,6 +3427,56 @@
   };
   /** 第49版: 呪いの祭壇。英雄が近づくと魔物を呼ぶ。そばに英雄がいて、近くに魔物がいなければ、祈りが進む（5 秒で清まる） */
   const PURIFY_TIME = 5;
+  /** 第119版: p から歩いて何歩か（max 歩まで。届かない所は -1） */
+  P.walkFrom = function (p, max) {
+    const { w, h, tiles, room } = this.map, o = new Int32Array(w * h).fill(-1), s = Math.round(p.y) * w + Math.round(p.x), q = [s]; o[s] = 0;
+    for (const i of q) {
+      if (o[i] >= max) continue;
+      const x = i % w, y = (i / w) | 0;
+      for (const [dx, dy] of D4) { const nx = x + dx, ny = y + dy, n = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || o[n] >= 0 || !passable(tiles[n]) || !stepOK(this.map, i, n) || (room && room[n] !== room[s])) continue; o[n] = o[i] + 1; q.push(n); }
+    }
+    return o;
+  };
+  /** 第119版: 祈りを妨げている魔物。3.5 マス以内で、祭壇まで歩いて 8 歩以内のもの（崖や水路の向こうにいて、大きく回らないと来られない魔物は数えない） */
+  P.altarFoes = function (sp) {
+    const L = this.aliveEnemies().filter(e => !e.hidden && this.dist(e, sp) < 3.5);
+    if (!L.length) return L;
+    if (!sp.walk || this.time >= sp.walkT) { sp.walk = this.walkFrom(sp, 8); sp.walkT = this.time + 2; }
+    return L.filter(e => { const i = Math.round(e.y) * this.map.w + Math.round(e.x); return sp.walk[i] >= 0 || !passable(this.map.tiles[i]); });
+  };
+  /** 第119版: 浄化が長いあいだ何も進まない（祈り・手掛かり・見て回った場所が増えない）ときは、引き返す。勝てないのに負けもしない戦いが、1時間続くことがあった。「守れ」や指示で動いているあいだは数えない */
+  const STALL_MAX = 300;
+  P.purifyStall = function (dt) {
+    const k = this.stall || (this.stall = { t: 0, next: 0, v: -1 });
+    if (this.plan === 'hold' || this.aliveHeroes().some(h => h.order)) { k.t = 0; return false; }
+    k.t += dt;
+    if (this.time >= k.next) {
+      k.next = this.time + 1; let n = 0; for (const c of this.explored) n += c;
+      const v = n + this.spots.reduce((a, q) => a + (q.done ? 99 : q.prog), 0) * 10 + this.clues.filter(c => c.found).length * 10;
+      if (v > k.v + 0.01) { k.v = v; k.t = 0; }
+    }
+    return k.t >= STALL_MAX;
+  };
+  /** 第119版: 深手の先頭は、魔物から離れた所で傷を癒やしてから祭壇へ戻る（近づく → 逃げる をくり返して、いつまでも終わらなかった）。60 秒で癒えなければ、覚悟を決めて進む */
+  const REST_TO = 0.6, REST_MAX = 60;
+  P.altarRest = function (u, dt) {
+    const r = u.hp / u.maxHp;
+    if (!u.mend) {
+      if (u.healer || u.braceT > this.time || r >= STANCE[this.tactics.stance].flee + 0.1 || !this.aliveEnemies().length) return false;
+      u.mend = { until: this.time + REST_MAX, at: null };
+      this.note(`${u.name}が深手を負い、離れた所で傷を癒やしている`, 'warn', u);
+    }
+    const m = u.mend;
+    if (r >= REST_TO || this.time >= m.until) { u.mend = null; if (r < REST_TO) u.braceT = this.time + 30; return false; }
+    const foes = this.aliveEnemies(), safe = (p) => foes.every(e => this.dist(e, p) > 8);
+    if (!m.at || (!safe(m.at) && this.time >= m.next)) {
+      const w = this.map.w, o = this.walkFrom(u, 60); let best = null, bs = Infinity;
+      for (let i = 0; i < o.length; i++) if (o[i] >= 0 && o[i] < bs) { const p = { x: i % w, y: (i / w) | 0 }; if (safe(p)) { bs = o[i]; best = p; } }
+      m.at = best || { x: Math.round(u.x), y: Math.round(u.y) }; m.next = this.time + 2;
+    }
+    if (Math.hypot(m.at.x - u.x, m.at.y - u.y) > 0.6) { u.action = 'move'; this.moveToward(u, m.at.x, m.at.y, dt, 0.4); } else u.action = 'wait';
+    return true;
+  };
   P.updateAltars = function (dt) {
     const pool = (D.ZONES[this.map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
     for (const sp of this.spots) {
@@ -3450,7 +3500,7 @@
           this.emit({ type: 'spawn', ids });
         }
       }
-      const blocked = this.aliveEnemies().some(e => !e.hidden && this.dist(e, sp) < 3.5);
+      const blocked = near.length && this.altarFoes(sp).length;
       if (near.length && !blocked) {
         sp.prog += dt * Math.min(1.6, 0.8 + near.length * 0.2);
         if (Math.floor(sp.prog) !== sp.lastShown) { sp.lastShown = Math.floor(sp.prog); this.emit({ type: 'altar', id: sp.id, p: Math.min(1, sp.prog / PURIFY_TIME) }); }
@@ -3516,6 +3566,7 @@
     else if (this.mission.exitOpen && this.transferReady()) this.finish(true);       // 第99版: 任務を果たしたら、その場から転送される
     else if (this.timeLimit && this.time >= this.timeLimit) { this.note('時間になった。英雄たちは待機室へ戻る', 'mission'); this.finish(true, 'return'); }
     else if (!this.timeLimit && this.time >= SAFETY_LIMIT) { if (this.region) this.returnHome(); else { this.note('戦いが長引きすぎた。英雄たちは引き返した', 'mission'); this.finish(false, 'retreat'); } }   // 進めなくなったときの安全装置（ふつうは届かない）
+    else if (this.mission.kind === 'purify' && !this.mission.exitOpen && this.purifyStall(dt)) { this.note('これ以上は進めない。英雄たちは引き返した', 'mission'); this.finish(false, 'retreat'); }
     else this.autoRetreat();
     const ev = this.events; this.events = [];
     return ev;
@@ -4149,18 +4200,21 @@
       if (Math.hypot(u.x - gx, u.y - gy) > 0.6) { u.action = 'move'; u.target = null; this.moveToward(u, gx, gy, dt, 0.3); this.fightIfInRange(u); return; }
     }
     // 戦う
+    // 第119版: 祭壇が見つかっている浄化では、大きく回り込まないと届かない敵を追わない（祭壇の目の前で、崖や水路の向こうの敵を見つけるたびに引き返していた）
+    const pray = this.mission.kind === 'purify' && this.mission.revealed && this.spots.some(sp => !sp.done && this.explored[sp.y * this.map.w + sp.x]);
+    if (pray && u.chase && !u.chase.altar && this.detour(u, u.chase.t)) u.chase = null;
     if (foesNear.length || (u.order && u.order.type === 'target')) {
       // 第102版: 遠回りして追っている間と、先頭についていく仲間は、回り込まないと届かない敵に気を取られない（襲ってきた敵とは戦う）
       const c = u.chase && u.chase.t.alive && !u.chase.t.hidden && this.time < u.chase.until ? u.chase : null;
             // 第117版: すぐ届く敵がいるあいだは、遠回りしないと届かない敵を狙わない（一歩ごとに狙いが入れ替わって、行ったり来たりしていた）。遠くからこちらに気づいただけの敵にも、追うのをやめない
       const easy = foesNear.filter(f => !this.detour(u, f)), hits = (f) => f.target && this.dist(f, u) <= (f.range || 1.4) + 1;
-      const target = this.pickTarget(u, u.order && u.order.type === 'target' ? foesNear : c ? foesNear.filter(f => f === c.t || hits(f) || (this.dist(f, u) < 3 && easy.includes(f))) : this.groupLeader(u) !== u ? foesNear.filter(f => f.target || easy.includes(f)) : easy.length ? easy : foesNear);
+      const target = this.pickTarget(u, u.order && u.order.type === 'target' ? foesNear : pray && !c ? easy : c ? foesNear.filter(f => f === c.t || hits(f) || (this.dist(f, u) < 3 && easy.includes(f))) : this.groupLeader(u) !== u ? foesNear.filter(f => f.target || easy.includes(f)) : easy.length ? easy : foesNear);
       if (target) {
         u.help = false;
         this.engage(u, target, dt);
         // 第102版: 段差や壁を回り込んで向かう相手は覚えておく（途中で見えなくなっても引き返さない）
         const far = u.action === 'move' && u.path && (!this.flatLine(u, target.x, target.y) || u.path.length > 3);      // 第117版: 見えていても、着くまで少しかかる相手は覚えておく（途中で見失うたびに引き返していた）
-        u.chase = far ? { t: target, until: this.time + 6 + u.path.length * 1.2 } : null;
+        u.chase = far ? { t: target, until: this.time + 6 + u.path.length * 1.2, altar: !!(c && c.t === target && c.altar) } : null;
         return;
       }
     }
@@ -4460,9 +4514,10 @@
     else if (m.kind === 'defend' && this.defense && !this.defense.done && (known(this.defense.o) || this.defense.started)) { const o = this.defense.o; if (this.dist(u, o) > 2.2) goal = o; else { u.action = 'guard'; return; } }     // 第50版: 灯のそばで守る
     else if (m.kind === 'rescue') goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
     else if (m.kind === 'purify') {
+      if (this.altarRest(u, dt)) return;
       goal = nearest(this.spots.filter(sp => !sp.done && known(sp)));
-      const bl = goal && this.dist(u, goal) < 1.3 ? this.aliveEnemies().filter(e => !e.hidden && this.dist(e, goal) < 3.5) : [];      // 第117版: 壁の向こうの魔物が祈りを妨げているときは、倒しに行く（祭壇の前で止まっていた）
-      if (bl.length) { const e = bl.reduce((a, b) => (this.dist(b, u) < this.dist(a, u) ? b : a)); u.chase = { t: e, until: this.time + 25 }; this.engage(u, e, dt); return; }
+      const bl = goal && this.dist(u, goal) < 1.3 ? this.altarFoes(goal) : [];      // 第117版: 壁の向こうの魔物が祈りを妨げているときは、倒しに行く（祭壇の前で止まっていた）
+      if (bl.length) { const e = bl.reduce((a, b) => (this.dist(b, u) < this.dist(a, u) ? b : a)); u.chase = { t: e, until: this.time + 25, altar: true }; this.engage(u, e, dt); return; }
       if (goal && this.dist(u, goal) < 1.3) { u.action = 'investigate'; u.face = goal.x < u.x ? -1 : 1; return; }     // そばで祈る
     } else if ((m.kind === 'elite' || m.kind === 'thief') && this.target && this.target.alive && known(this.target)) { goal = this.target; if (m.kind === 'thief') { u.action = 'explore'; u.pace = 1.05; this.moveToward(u, goal.x, goal.y, dt, 0.8); return; } }
     if (this.region && this.raid && !this.raid.o.lost) { const o = this.raid.o; if (this.dist(u, o) > 2.2) goal = o; else { u.action = 'guard'; return; } }
@@ -4491,9 +4546,9 @@
   };
   /** 第118版: 別の組の行き先。自分からは近く、本隊からは遠い、まだ見ていない場所。決めたら着くまで変えない */
   P.splitFrontier = function (u, lead) {
-    const { w, h, tiles } = this.map, a = u.splitAt;
+    const { w, h } = this.map, a = u.splitAt;
     if (a && Math.hypot(a.x - u.x, a.y - u.y) > 2 && this.time < a.until && (!this.map.tiers || this.tier(a) === this.tier(u))) return a;
-    const walk = (p) => { const o = new Int32Array(w * h).fill(-1), s = Math.round(p.y) * w + Math.round(p.x), q = [s]; o[s] = 0; for (const i of q) { const x = i % w, y = (i / w) | 0; for (const [dx, dy] of D4) { const nx = x + dx, ny = y + dy, n = ny * w + nx; if (nx < 0 || ny < 0 || nx >= w || ny >= h || o[n] >= 0 || !passable(tiles[n]) || !stepOK(this.map, i, n) || (this.map.room && this.map.room[n] !== this.map.room[s])) continue; o[n] = o[i] + 1; q.push(n); } } return o; };
+    const walk = (p) => this.walkFrom(p, Infinity);
     const A = walk(u), B = walk(lead), e = lead.explore || lead.aim; let best = -1, bs = Infinity;
     for (let i = 0; i < w * h; i++) { if (A[i] < 3 || this.explored[i]) continue; const x = i % w, y = (i / w) | 0, s = A[i] - 0.7 * Math.max(0, B[i]) + (B[i] >= 0 && B[i] < 8 ? 30 : 0) + (e && Math.hypot(e.x - x, e.y - y) < 7 ? 25 : 0); if (s < bs) { bs = s; best = i; } }
     return (u.splitAt = best < 0 ? null : { x: best % w, y: (best / w) | 0, until: this.time + 12 + A[best] * 1.3 });
