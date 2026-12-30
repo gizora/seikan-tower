@@ -1808,6 +1808,7 @@
   }
 
   function lineOfSight(map, ax, ay, bx, by) {
+    if (map.cliffs && tierOf(map, ax, ay) !== tierOf(map, bx, by)) return false;      // 第116版: 崖の上と下は見えない
     let x0 = Math.round(ax), y0 = Math.round(ay);
     const x1 = Math.round(bx), y1 = Math.round(by);
     const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
@@ -1819,6 +1820,69 @@
       if (e2 < dx) { err += dx; y0 += sy; }
     }
     return true;
+  }
+
+  // ---------- 第116版: 崖（2 人で協力して越える高い段差）と、その上の宝箱 ----------
+  //   いま壁になっているかたまり（3×3 か 2×3）を崖にする。マスは壁のままなので、道・敵・見通しは変わらない。越えなくても攻略できる寄り道
+  const LEDGE = { H: 3, rate: 0.7, chestAt: 7.5, end: 9.9, up: 2.1, chestD: -2.45, pull: 3.3, solo: 12, base: 1.25, run: 2.75 };
+  function findLedge(map, rng, avoid) {
+    const { w, h, tiles } = map, list = [];
+    const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? T.WALL : tiles[y * w + x]);
+    const rock = (x, y) => x > 0 && y > 0 && x < w - 1 && y < h - 1 && at(x, y) === T.WALL && !(map.prop && map.prop[y * w + x]) && !(map.house && map.house[y * w + x]);
+    for (const [nx, ny] of [[0, 1], [1, 0]]) for (let y = 2; y < h - 2; y++) for (let x = 2; x < w - 2; x++) {
+      if (!passable(at(x, y)) || map.dist[y * w + x] < 0) continue;
+      const lv = map.lv ? map.lv[y * w + x] : 0, tx = ny, ty = nx, tl = [];
+      let ok = true;
+      for (let s = -1; s <= 1 && ok; s++) {
+        for (let d = 0; d < (s ? 1 : 3) && ok; d++) { const a = x + tx * s + nx * d, b = y + ty * s + ny * d, q = at(a, b); ok = (q === T.FLOOR || q === T.BUSH) && (map.lv ? map.lv[b * w + a] : 0) === lv && !(map.ramp && map.ramp[b * w + a]) && !(map.ice && map.ice[b * w + a]); }
+        for (let d = 1; d <= (s ? 2 : 3) && ok; d++) { const a = x + tx * s - nx * d, b = y + ty * s - ny * d; ok = rock(a, b); tl.push(b * w + a); }
+      }
+      if (!ok || Math.hypot(x - map.start.x, y - map.start.y) < 5 || avoid.some(p => Math.hypot(p.x - x - nx, p.y - y - ny) < (p.far || 2.4))) continue;
+      let hide = 0; for (const i of tl) for (let k = 1; k <= 3; k++) { const a = i % w - k, b = ((i / w) | 0) - k; if (!tl.includes(b * w + a) && passable(at(a, b))) hide++; }      // 崖のかげに隠れる床が少ない所を選ぶ
+      list.push({ x, y, nx, ny, tiles: tl, lv, s: hide + rng() * 4 });
+    }
+    list.sort((a, b) => a.s - b.s);
+    return list[0] || null;
+  }
+
+  /**
+   * 第116版: 協力して崖を登らないと進めない階の地図。3 つの段があり、坂はない。1 段 = 高さ 3（lv 6 つぶん）。
+   *   下の段（手前・スタート）→ 崖1（手前向き）→ 中の段（右奥）→ 崖2（右向き）→ 上の段（左奥・目的地）
+   */
+  const TIER = 6;
+  const tierOf = (map, x, y) => (map.cliffs ? (map.lv[Math.round(y) * map.w + Math.round(x)] / TIER) | 0 : 0);
+  function makeCliffMap(fi, seed) { for (let k = 0; ; k++) { const m = cliffMapTry(fi, seed + k * 100003); if (m || k > 40) return m; } }      // 壁でつながらない地図は、作り直す
+  function cliffMapTry(fi, seed) {
+    const rng = mulberry(seed * 7919 + fi * 104729 + 61), w = 38, h = 38, N = w * h, I = (x, y) => y * w + x;
+    const tiles = new Uint8Array(N).fill(T.FLOOR), lv = new Uint8Array(N), ramp = new Uint8Array(N), zone = Math.floor(fi / D.FLOORS_PER_ZONE);
+    const map = { w, h, tiles, lv, ramp, zone, shape: ['elde', 'necro', 'frost', 'garm', 'nox', 'mine', 'sunken', 'isles', 'stars', 'maze'][zone], cliffStage: true };
+    const c1 = { x: 25 + Math.floor(rng() * 6), y: 24, nx: 0, ny: 1 }, c2 = { x: 19, y: 8 + Math.floor(rng() * 6), nx: 1, ny: 0 };
+    const p1 = rng() * 6.3, p2 = rng() * 6.3, wob = (a, at, ph) => (Math.abs(a - at) <= 4 ? 0 : Math.round(1.3 * Math.sin(a * 0.55 + ph)));      // 崖のふちのゆらぎ（登る所のまわりは、まっすぐ）
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      lv[I(x, y)] = y >= c1.y + wob(x, c1.x, p1) ? 0 : x >= c2.x + wob(y, c2.y, p2) ? TIER : TIER * 2;
+      const e = Math.min(x, y, w - 1 - x, h - 1 - y); if (e < 2 || (e < 4 && rng() < (e === 2 ? 0.45 : 0.15))) tiles[I(x, y)] = T.WALL;
+    }
+    map.start = { x: 6, y: 32 };
+    const keep = [map.start], cl = map.cliffs = [c1, c2];
+    for (const c of cl) { c.lv = lv[I(c.x, c.y)]; c.tiles = []; keep.push({ x: c.x + c.nx, y: c.y + c.ny }, { x: c.x - c.nx * 3, y: c.y - c.ny * 3 }); for (let d = 1; d <= 3; d++) for (let s = -1; s <= 1; s++) c.tiles.push(I(c.x + c.ny * s - c.nx * d, c.y + c.nx * s - c.ny * d)); }
+    const free = (x, y, r) => keep.every(k => Math.hypot(k.x - x, k.y - y) > r + 3.6);
+    const blob = (type, n, size) => { for (let k = 0; k < n; k++) for (let t = 0; t < 30; t++) { const cx = 4 + Math.floor(rng() * (w - 8)), cy = 4 + Math.floor(rng() * (h - 8)), r = size * (0.6 + rng() * 0.6); if (!free(cx, cy, r)) continue;
+      for (let y = cy - 3; y <= cy + 3; y++) for (let x = cx - 3; x <= cx + 3; x++) if (x > 0 && y > 0 && x < w - 1 && y < h - 1 && tiles[I(x, y)] === T.FLOOR && lv[I(x, y)] === lv[I(cx, cy)] && Math.hypot(x - cx, y - cy) <= r) tiles[I(x, y)] = type; break; } };
+    for (const k of keep) for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (Math.hypot(x, y) <= 3.3 && k.x + x > 1 && k.y + y > 1 && k.x + x < w - 2 && k.y + y < h - 2) tiles[I(k.x + x, k.y + y)] = T.FLOOR;
+    blob(T.WALL, 11, 1.9); blob(T.BUSH, 7, 1.7);
+    // 歩いた距離: 崖は「となりへ 1 歩」と数えてつなぐ。どの段からも行けない所は壁で埋める
+    const dist = bfs(map, map.start.x, map.start.y);
+    for (const c of cl) { const x = c.x - c.nx, y = c.y - c.ny, d = bfs(map, x, y), b = dist[I(c.x, c.y)] + 1; if (b < 1) return null; for (let i = 0; i < N; i++) if (d[i] >= 0 && dist[i] < 0) dist[i] = b + d[i]; }
+    let far = 0, fp = 0; for (let i = 0; i < N; i++) { if (dist[i] < 0 && passable(tiles[i])) tiles[i] = T.WALL; if (dist[i] > far && lv[i] === TIER * 2) { far = dist[i]; fp = i; } }
+    const room = [0, 0, 0]; for (let i = 0; i < N; i++) if (passable(tiles[i])) room[(lv[i] / TIER) | 0]++;
+    if (Math.min(...room) < 130) return null;
+    map.exit = { x: fp % w, y: (fp / w) | 0 }; map.dist = dist; map.far = Math.max(...dist); map.rng = rng;
+    return map;
+  }
+  /** その段の中で、ほかと離れた場所 */
+  function tierSpot(map, t, others, gap) {
+    for (let g = gap; g >= 1; g -= 2) { const L = []; for (let i = 0; i < map.tiles.length; i++) { const x = i % map.w, y = (i / map.w) | 0; if (map.dist[i] >= 0 && passable(map.tiles[i]) && ((map.lv[i] / TIER) | 0) === t && [[2, 0], [-2, 0], [0, 2], [0, -2]].every(([a, b]) => tierOf(map, Math.min(map.w - 1, x + a), Math.min(map.h - 1, y + b)) === t) && !others.some(o => Math.abs(o.x - x) + Math.abs(o.y - y) < g)) L.push({ x, y }); } if (L.length) return L[Math.floor(map.rng() * L.length)]; }
+    return null;
   }
 
   // ---------- 遠征（塔の1つの階） ----------
@@ -1881,7 +1945,7 @@
     let castle = opts.castle ? CASTLES[opts.castle] : null;
     if (!castle && story0 && story0.kind === 'defend') { castle = makeTownDef(opts.floorIndex, opts.seed || 1); CASTLES[castle.key] = castle; }
     this.castle = castle || null;
-    const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : castle ? makeCastleMap(castle, opts.floorIndex, opts.seed || 1) : makeMap(opts.floorIndex, opts.seed || 1);
+    const map = this.map = this.region ? makeRegionMap(this.region.seed, this.region.zone) : castle ? makeCastleMap(castle, opts.floorIndex, opts.seed || 1) : !opts.floor && !opts.trial && !opts.mission && opts.cliff !== false && D.CLIFF_FLOORS.includes(opts.floorIndex) ? makeCliffMap(opts.floorIndex, opts.seed || 1) : makeMap(opts.floorIndex, opts.seed || 1);
     this.explored = new Uint8Array(map.w * map.h);
     if (castle) this.explored.fill(1);                // 城の中は、はじめから全部見えている
     if (this.region && this.region.explored && this.region.explored.length === this.explored.length) this.explored.set(this.region.explored);
@@ -1919,7 +1983,8 @@
     if (opts.hungry) for (const u of this.heroes) { u.atk = Math.round(u.atk * D.STATUS.hunger.mult); u.def = Math.round(u.def * D.STATUS.hunger.mult); }
     // 敵の巣・NPC・遺物
     this.enemies = [];
-    const placed = [map.start];
+    const placed = [map.start], goalSpot = (r, lo, gap) => (map.cliffs ? tierSpot(map, r ? 2 : 1, placed, gap) : placeAt(map, lo, 1, placed, gap) || placeAt(map, 0.2, 1, placed, 3));      // 第116版: 崖の階では、目的地は上の段
+    if (map.cliffs) for (const c of map.cliffs) placed.push({ x: c.x + c.nx, y: c.y + c.ny }, { x: c.x - c.nx * 3, y: c.y - c.ny * 3 });
     const waves = this.floor.waves.slice();
     const normalWaves = waves.filter(wv => !wv.some(k => D.ENEMIES[k].boss));
     const campCount = this.region || castle ? 0 : opts.trial ? 2 : kind === 'hunt' ? 4 : 3;      // 試練はひとりなので巣は2つ
@@ -1928,7 +1993,7 @@
     for (let c = 0; c < campCount; c++) {
       const isBossCamp = boss && c === campCount - 1;
       const wave = isBossCamp ? waves.find(wv => wv.some(k => D.ENEMIES[k].boss)) : normalWaves[c % Math.max(1, normalWaves.length)] || waves[0];
-      const spot = isBossCamp ? map.bossAt || map.exit : placeAt(map, 0.25 + c * 0.18, 0.55 + c * 0.15, placed, 7) || placeAt(map, 0.2, 1, placed, 4);
+      const spot = isBossCamp ? map.bossAt || map.exit : map.cliffs ? tierSpot(map, c % 3, placed, 9) : placeAt(map, 0.25 + c * 0.18, 0.55 + c * 0.15, placed, 7) || placeAt(map, 0.2, 1, placed, 4);
       if (!spot) continue;
       placed.push(spot);
       const camp = { id: c, x: spot.x, y: spot.y, boss: isBossCamp, cleared: false, units: [] };
@@ -1954,10 +2019,10 @@
       }
     }
     this.relics = [];
-    if (kind === 'relic') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.relics.push({ x: sp.x, y: sp.y, taken: false }); } }
+    if (kind === 'relic') for (let r = 0; r < 3; r++) { const sp = goalSpot(r, 0.35, 6); if (sp) { placed.push(sp); this.relics.push({ x: sp.x, y: sp.y, taken: false }); } }
     // 第49版: 救出（捕まっている人）・浄化（呪いの祭壇）
     this.spots = [];
-    if (kind === 'rescue' || kind === 'purify') for (let r = 0; r < 3; r++) { const sp = placeAt(map, 0.35, 1, placed, 6) || placeAt(map, 0.2, 1, placed, 3); if (sp) { placed.push(sp); this.spots.push({ id: r, kind: kind === 'rescue' ? 'captive' : 'altar', x: sp.x, y: sp.y, done: false, prog: 0, spawnT: 5 + r * 2, woke: false }); } }
+    if (kind === 'rescue' || kind === 'purify') for (let r = 0; r < 3; r++) { const sp = goalSpot(r, 0.35, 6); if (sp) { placed.push(sp); this.spots.push({ id: r, kind: kind === 'rescue' ? 'captive' : 'altar', x: sp.x, y: sp.y, done: false, prog: 0, spawnT: 5 + r * 2, woke: false }); } }
     // 第50版: 防衛（75 秒守る）。守るのは城壁に囲まれた砦。まわりを広場に切り開き、四方の城壁（真ん中に門・四隅に塔）を建てる
     this.defense = null;
     this.fort = null;
@@ -1997,7 +2062,7 @@
       const nm = this.mission.names;
       const pool = (D.ZONES[map.zone] || D.ZONES[0]).pool.filter(k => !D.ENEMIES[k].boss);
       const key = nm.key && D.ENEMIES[nm.key] ? nm.key : pool[Math.floor(map.rng() * pool.length)];
-      const sp = placeAt(map, kind === 'elite' ? 0.5 : 0.3, 0.95, placed, 6) || placeAt(map, 0.2, 1, placed, 3) || map.exit;
+      const sp = map.cliffs ? tierSpot(map, 2, placed, 6) : placeAt(map, kind === 'elite' ? 0.5 : 0.3, 0.95, placed, 6) || placeAt(map, 0.2, 1, placed, 3) || map.exit;
       placed.push(sp);
       const e = this.spawnEnemy(key, sp.x, sp.y, null);
       e.name = nm.name || (kind === 'elite' ? '手強い' : 'すばしこい') + e.name;
@@ -2016,6 +2081,17 @@
       for (const c of this.caches) if (taken.has(c.id)) c.taken = true;
       this.startCleared = this.camps.filter(c => c.cleared).map(c => c.id);
       this.startTaken = this.caches.filter(c => c.taken).map(c => c.id);
+    }
+    // 第116版: 崖と宝箱（ボス・防衛・試練・曜日のダンジョン・大地図には出ない）。専用の乱数なので、ほかの置き方は変わらない
+    this.ledge = this.coop = null; this.chest = 0;
+    if (map.cliffs) { for (const c of map.cliffs) Object.assign(c, { cliff: true, seen: false, open: false, tries: 0, next: 0, wait: 0 }); this.ledge = map.cliffs[0]; this.note('坂のない崖が行く手をふさいでいる。力を合わせて登るしかない', 'mission'); }
+    else if (!this.region && !castle && !this.daily && !this.trial && !boss && kind !== 'defend' && opts.ledge !== false) {
+      const lr = mulberry((opts.seed || 1) * 6151 + opts.floorIndex * 92821 + 5);
+      if (lr() < LEDGE.rate || opts.ledge) {
+        const L = findLedge(map, lr, placed.slice(1).concat(map.exit, this.camps.map(c => ({ x: c.x, y: c.y, far: 4.5 }))));
+        const pool = [...new Set(this.enemies.filter(e => !e.boss).map(e => D.ENEMY_DROPS[e.key]).filter(Boolean))];
+        if (L) { map.ledge = this.ledge = Object.assign(L, { seen: false, open: false, tries: 0, next: 0, wait: 0, mat: pool.length ? pool[Math.floor(lr() * pool.length)] : null, n: 2 }); }
+      }
     }
     // 見張り塔の偵察
     this.scout = Math.max(0, Math.min(5, opts.scout || 0));
@@ -2193,18 +2269,18 @@
       fear: 0, bleed: 0, bleedT: 0, path: null, pathT: 0, goal: null, order: null, action: 'wait', slackT: 0, fleeT: 0, target: null, think: 0, face: 1,
       pace: 1, dirX: 1, dirY: 0, inv: null }, u);
   };
-  P.freeNear = function (x, y) {
-    const { w, tiles } = this.map;
+  P.freeNear = function (x, y, tier) {
+    const { w, tiles, cliffs } = this.map; if (cliffs && tier == null) tier = tierOf(this.map, x, y);      // 第116版: 崖の階では、同じ段の中で探す
     for (let r = 0; r < 6; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
       const nx = x + dx, ny = y + dy;
-      if (nx > 0 && ny > 0 && nx < this.map.w - 1 && ny < this.map.h - 1 && passable(tiles[ny * w + nx])) return { x: nx, y: ny };
+      if (nx > 0 && ny > 0 && nx < this.map.w - 1 && ny < this.map.h - 1 && passable(tiles[ny * w + nx]) && (!cliffs || tierOf(this.map, nx, ny) === tier)) return { x: nx, y: ny };
     }
     return { x, y };
   };
   P.spawnEnemy = function (key, x, y, camp) {
     const tpl = D.ENEMIES[key];
     const st = enemyStats(tpl, (camp && camp.lv) || this.floor.lv);
-    const pos = this.freeNear(x + Math.round((this.rng() - 0.5) * 3), y + Math.round((this.rng() - 0.5) * 3));
+    const pos = this.freeNear(x + Math.round((this.rng() - 0.5) * 3), y + Math.round((this.rng() - 0.5) * 3), this.map.cliffs ? tierOf(this.map, x, y) : null);
     const ranged = tpl.sprite === 'shaman' || tpl.sprite === 'eye' || key === 'iceWitch' || !!tpl.ranged;
     const ab = this.abyss ? D.ABYSS : { hp: 1, atk: 1, def: 1 };
     const u = this.unit({
@@ -2231,6 +2307,9 @@
   P.unitById = function (id) { return this.heroes.find(u => u.id === id) || this.enemies.find(u => u.id === id) || null; };
   P.tileAt = function (x, y) { const tx = Math.round(x), ty = Math.round(y); return (tx < 0 || ty < 0 || tx >= this.map.w || ty >= this.map.h) ? T.WALL : this.map.tiles[ty * this.map.w + tx]; };
   P.dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  /** 第116版: 崖の階では、段のちがう相手は「遠い」（攻撃も調べるのも届かない） */
+  const flatDist = P.dist;
+  P.dist = function (a, b) { const d = flatDist.call(this, a, b); return this.map.cliffs && tierOf(this.map, a.x, a.y) !== tierOf(this.map, b.x, b.y) ? d + 100 : d; };
   P.reveal = function (x, y, r) {
     const { w, h } = this.map;
     const R = Math.ceil(r);
@@ -2373,7 +2452,7 @@
   P.spreadHeroes = function (dt) {
     const L = this.aliveHeroes();
     for (let i = 0; i < L.length; i++) for (let k = i + 1; k < L.length; k++) {
-      const a = L[i], b = L[k], d = Math.hypot(b.x - a.x, b.y - a.y);
+      const a = L[i], b = L[k], d = Math.hypot(b.x - a.x, b.y - a.y); if (this.coop && this.coop.phase !== 'go' && a.action === 'climb' && b.action === 'climb') continue;
       if (d >= ROOM) continue;
       const w = (i * 2 + k) * 1.3, same = d < 0.05, dx = same ? Math.cos(w) : (b.x - a.x) / d, dy = same ? Math.sin(w) : (b.y - a.y) / d;      // まったく同じ所なら、決まった向きへ
       const go = Math.min(ROOM - d, ROOM_SP * dt), A = !a.dash && !a.charging, B = !b.dash && !b.charging, n = A && B ? go / 2 : go;
@@ -3332,6 +3411,8 @@
     if (this.cmdCharge < this.cmdCost) this.cmdCharge = Math.min(this.cmdCost, this.cmdCharge + dt / 1.5);
     if (this.proposal && this.time > this.proposal.expires) { this.emit({ type: 'proposalExpired', proposal: this.proposal }); this.proposal = null; }
     if (Math.floor(this.time * 2) !== Math.floor((this.time - dt) * 2)) this.checkSense();   // 第52版: 0.5 秒ごと
+    if (this.map.cliffs) this.tierGuard();
+    if (this.ledge) this.ledgeStep(dt);
     const units = this.heroes.concat(this.enemies);
     this.heavies = this.enemies.filter(e => e.alive && e.wind && e.wind.heavy);
     if (this.dodgeCd > 0) this.dodgeCd -= dt;
@@ -3381,7 +3462,162 @@
   /** 第99版: 任務のあと、転送してよいか。近くの敵を倒してから。敵が残っていても TRANSFER_WAIT 秒で転送する */
   const TRANSFER_WAIT = 10;
   P.foesNear = function () { const hs = this.aliveHeroes(); return this.aliveEnemies().some(e => !e.hidden && (e.target || hs.some(h => h.target === e)) && hs.some(h => this.dist(e, h) < 7)); };
-  P.transferReady = function () { if (this.heroes.some(h => h.alive && h.combo)) return false; const T = this.time - this.mission.exitAt; return T >= TRANSFER_WAIT || (T >= 0.8 && !this.foesNear()); };
+  P.transferReady = function () { if (this.coop || this.heroes.some(h => h.alive && h.combo)) return false; const T = this.time - this.mission.exitAt; return T >= TRANSFER_WAIT || (T >= 0.8 && !this.foesNear()); };
+  // ---------- 第116版: 踏み台と引き上げで崖を越える ----------
+  /** 崖を登れる英雄（登る動きの絵がある英雄） */
+  P.climbers = function () { return this.aliveHeroes().filter(h => D.heroById[h.heroId] && D.heroById[h.heroId].art); };
+  /** 崖の階: 見える範囲を回り終えたら、この段に残っているものへ向かう。なければ、まだ見つけていない崖へ */
+  P.tierGoal = function (u) {
+    const m = this.mission, t = this.tier(u), here = (p) => this.tier(p) === t;
+    const L = [].concat(m.revealed ? [] : this.clues.filter(c => !c.found && here(c)), m.kind === 'hunt' ? this.camps.filter(c => !c.cleared && here(c)) : [], this.relics.filter(q => !q.taken && here(q)), this.spots.filter(q => !q.done && here(q)), this.target && this.target.alive && here(this.target) ? [this.target] : [], m.kind === 'explore' && !m.exitFound && here(this.map.exit) ? [this.map.exit] : []);
+    if (L.length) return L.reduce((a, b) => (this.dist(b, u) < this.dist(a, u) ? b : a));
+    const c = this.map.cliffs[t]; return c && !c.seen ? { x: c.x, y: c.y } : null;
+  };
+  P.tier = function (p) { return tierOf(this.map, p.x, p.y); };
+  /** 崖の階: 登る動き以外で段を越えない（技の瞬間移動など）。別の段の相手は追わない */
+  P.tierGuard = function () {
+    const c = this.coop;
+    for (const u of this.heroes.concat(this.enemies)) {
+      if (!u.alive) continue;
+      if (c && c.phase !== 'go' && c.S && c.S[u.id]) u.tierAt = null; else { const t = this.tier(u); if (u.tierAt == null) u.tierAt = t; else if (t !== u.tierAt) { u.x = u.okX; u.y = u.okY; u.path = null; u.dash = null; } }
+      u.okX = u.x; u.okY = u.y;
+      if (u.target && this.tier(u.target) !== this.tier(u)) { u.target = null; u.path = null; }
+      if (u.target && u.target.alive && u.target.side !== u.side) this.fightAt = this.time;
+      if (u.chase && this.tier(u.chase.t) !== this.tier(u)) u.chase = null;
+    }
+  };
+  /** 崖の階: この段で、まだやることが残っているか（手掛かり・任務の相手） */
+  P.tierBusy = function (t) {
+    const m = this.mission, here = (p) => this.tier(p) === t;
+    if (!m.revealed && this.clues.some(c => !c.found && here(c))) return true;
+    return m.kind === 'hunt' ? this.camps.some(c => !c.cleared && here(c)) : m.kind === 'relic' ? this.relics.some(r => !r.taken && here(r)) : m.kind === 'rescue' || m.kind === 'purify' ? this.spots.some(s => !s.done && here(s))
+      : m.kind === 'elite' || m.kind === 'thief' ? !!(this.target && this.target.alive && here(this.target)) : m.kind === 'explore' ? !m.exitFound && here(this.map.exit) : false;
+  };
+  /** いま登れない理由（登れるなら null）。order = マスターの指示 */
+  P.climbBlock = function () {
+    const L = this.ledge, m = this.mission, hs = L && L.cliff ? this.aliveHeroes() : this.climbers();
+    if (!L || !L.seen || L.open || m.exitOpen) return 'done';
+    if (this.coop) return 'now';
+    if (!L.cliff && hs.length < 2) return 'few';
+    if (L.cliff ? this.time - (this.fightAt || -9) < 2 || this.foeClose(L.tries || this.time - (this.fightAt || -9) > 8 ? 4 : 8, this.lowHeroes()) : m.surviveStarted || this.time - this.lastCombat < 2 || this.foeClose(8)) return 'foes';
+    if (hs.some(h => h.shadow || h.combo || h.chant || h.dash || h.fleeT > 0 || h.fear > 0 || h.slackT > 0)) return 'tired';
+    if (L.cliff) { const ts = hs.map(h => this.tier(h)); return hs.some(h => h.hp / h.maxHp < 0.5) ? 'tired' : Math.max(...ts) === Math.min(...ts) && this.tierBusy(ts[0]) ? 'left' : null; }
+    return hs.filter(h => h.hp / h.maxHp > 0.4).length < 2 ? 'tired' : null;
+  };
+  /** 気づいている敵、または見える敵が近くにいるか */
+  P.lowHeroes = function () { const hs = this.aliveHeroes(), t = Math.min(...hs.map(h => this.tier(h))); return hs.filter(h => this.tier(h) === t); };
+  P.foeClose = function (r, list) { const hs = list || this.aliveHeroes(); return this.aliveEnemies().some(e => !e.hidden && hs.some(h => h.target === e || (this.dist(e, h) < r && ((e.target && (!this.map.cliffs || this.tier(e) === this.tier(h))) || lineOfSight(this.map, h.x, h.y, e.x, e.y))))); };
+  P.ledgeSpot = function (d, s, L) { L = L || this.ledge; return { x: L.x + L.nx * (d - 0.5) + L.ny * (s || 0), y: L.y + L.ny * (d - 0.5) + L.nx * (s || 0) }; };
+  /**
+   * 登る手順を決める。S[id] = { r: 役, at: 引き上げの始まり, up: 上に着く時刻, d, s: 待つ所, td, ts: 上で立つ所 }
+   *   a 踏み台（最後は引き上げてもらう）・b 先に登って引き上げる・c 引き上げてもらう・h もう上にいて引き上げる・l ひとりで古いはしごを登る
+   */
+  P.climbStart = function () {
+    const L = this.ledge, str = (h) => h.maxHp + h.def * 3, S = {}, c = { phase: 'go', t: 0, L, S, end: LEDGE.end };
+    const ok = L.cliff ? this.aliveHeroes() : this.climbers().filter(h => h.hp / h.maxHp > 0.4 && !h.order);
+    const lo = L.cliff ? Math.min(...ok.map(h => this.tier(h))) : 0, up = L.cliff ? ok.filter(h => this.tier(h) > lo) : [], down = ok.filter(h => !up.includes(h));
+    if (!L.cliff && ok.length < 2) return false;
+    let rest = [], T0 = 3.8;
+    if (up.length) { const b = up[0]; c.b = b.id; S[b.id] = { r: 'h', up: 0, d: -1.5, s: 0, td: -1.5, ts: 0 }; rest = down; T0 = 0.6; }
+    else if (down.length < 2) { S[down[0].id] = { r: 'l', up: LEDGE.solo - 0.8, d: 1.3, s: 0, td: -1.5, ts: 0 }; c.b = down[0].id; c.solo = true; c.end = LEDGE.solo; }
+    else {
+      const a = down.slice().sort((p, q) => str(q) - str(p))[0], b = down.filter(h => h !== a).sort((p, q) => q.spd - p.spd)[0];      // 力のあるほうが踏み台、身軽なほうが先に登る
+      c.a = a.id; c.b = b.id; S[a.id] = { r: 'a', d: LEDGE.base, s: 0 }; S[b.id] = { r: 'b', up: 3.62, d: LEDGE.run, s: 0, td: -1.5, ts: 0 }; rest = [a].concat(L.cliff ? down.filter(h => h !== a && h !== b) : []);
+    }
+    if (L.cliff && !c.solo) {
+      const top = [[-2.4, 1.2], [-2.4, -1.2], [-3.4, 0.9], [-3.4, -1]], low = [[2.6, 1.15], [2.6, -1.15], [3.4, 0], [3.5, 1.6]];
+      rest.forEach((h, i) => { const z = low[(up.length ? i : i + 3) % 4], q = S[h.id] || (S[h.id] = { r: 'c', d: z[0], s: z[1] }); q.at = T0 + LEDGE.pull * i; q.up = q.at + 2.82; q.td = top[i % 4][0]; q.ts = top[i % 4][1]; });
+      c.end = T0 + LEDGE.pull * rest.length + 0.9;
+    }
+    this.coop = c;
+    for (const h of this.aliveHeroes()) { h.path = null; h.target = null; h.chase = null; h.inv = null; }
+    const nm = (id) => this.unitById(id).name;
+    this.note(c.solo ? `${nm(c.b)}は、古いはしごを見つけた` : up.length ? `${nm(c.b)}が、上から仲間を引き上げる` : `${nm(c.a)}と${nm(c.b)}が、力を合わせて崖を登る`, 'order', this.unitById(c.b));
+    this.emit({ type: 'climb', a: c.a, b: c.b });
+    return true;
+  };
+  /** マスターの指示: あの崖を登れ */
+  P.climbOrder = function () {
+    if (this.state !== 'running') return { ok: false, reason: 'done' };
+    const r = this.climbBlock(); if (r) return { ok: false, reason: r };
+    this.ledge.tries = 0; for (const h of this.heroes) if (h.order && h.order.type === 'move') h.order = null;
+    return this.climbStart() ? { ok: true } : { ok: false, reason: 'tired' };
+  };
+  /** 途中でやめる。登っている途中の人は、下へ跳び下りる（0.5 秒）。崖の階では、もう上に着いた人は上に残る */
+  P.climbStop = function (why) {
+    const c = this.coop; if (!c || c.phase === 'drop') return;
+    const L = c.L; L.tries++; L.next = this.time + (L.cliff ? 3 : 12);
+    if (c.phase === 'act' && (c.solo || c.a == null || c.t > LEDGE.up)) {
+      c.phase = 'drop'; c.left = 0.5; c.settle = {};
+      const stay = L.cliff && Object.entries(c.S).some(([id, q]) => id !== c.b && q.up <= c.t);
+      for (const [id, q] of Object.entries(c.S)) { const on = q.r === 'h' || (L.cliff && q.up <= c.t && (id !== c.b || stay)); if (c.free && c.free[id]) continue; c.settle[id] = on ? this.ledgeSpot(q.td, q.ts, L) : q.r === 'c' ? this.ledgeSpot(q.d, q.s, L) : this.ledgeSpot(q.r === 'a' ? 1.9 : 0.95, 0, L); }
+      this.climbSettle(c);
+    } else this.coop = null;
+    this.emit({ type: 'climbStop', why });
+  };
+  P.climbSettle = function (c) { for (const id of Object.keys(c.settle)) { const u = this.unitById(id), p = c.settle[id]; if (u.alive) { u.x = u.okX = p.x; u.y = u.okY = p.y; u.path = null; u.tierAt = this.map.cliffs ? this.tier(u) : null; } } };
+  P.ledgeStep = function (dt) {
+    const W = this.map.w, c = this.coop;
+    if (!c) {
+      if (this.map.cliffs) { const hs = this.aliveHeroes(); if (!hs.length) return; this.ledge = this.map.cliffs[Math.min(...hs.map(h => this.tier(h)))] || null; if (!this.ledge) return; }
+      const L = this.ledge;
+      if (L.open || this.mission.exitOpen || (L.wait -= dt) > 0) return;
+      L.wait = 0.5;
+      if (!L.seen) {
+        const h = this.explored[L.y * W + L.x] ? this.aliveHeroes().find(q => L.cliff ? this.tier(q) === this.tier(L) : this.dist(q, L) < SIGHT + 1 && lineOfSight(this.map, q.x, q.y, L.x, L.y)) : null;
+        if (!h) return;
+        L.seen = true; for (const i of L.tiles) this.explored[i] = 1;
+        this.note(L.cliff ? `${h.name}が、登れそうな崖を見つけた` : `${h.name}が崖の上に宝箱を見つけた${this.climbers().length < 2 ? '。ひとりでは登れない' : ''}`, 'mission', h);
+        this.emit({ type: 'ledge', id: h.id });
+      }
+      if (this.time < L.next || this.climbBlock() || this.heroes.some(h => h.alive && h.order)) return;
+      if (L.cliff) { this.climbStart(); return; }
+      if (L.tries >= 3 || this.plan === 'hold') return;
+      const lead = this.leader(); if (this.dist(lead, L) > 14) return;
+      const path = findPath(this.map, lead.x, lead.y, L.x + L.nx, L.y + L.ny, null);
+      if (path && path.length <= 18) this.climbStart();
+      return;
+    }
+    const L = c.L, ids = Object.keys(c.S), us = ids.map(id => this.unitById(id));
+    c.t += dt;
+    if (c.phase === 'drop') { if ((c.left -= dt) <= 0) this.coop = null; return; }
+    if (us.some(u => !u.alive || u.order || u.fear > 0)) { this.climbStop('order'); return; }
+    if (this.mission.exitOpen && c.phase === 'go') { this.climbStop('exit'); return; }
+    if (!L.cliff ? this.foeClose(6.5) : c.phase === 'go' ? this.foeClose(L.tries ? 3.5 : 6.5, this.lowHeroes()) : this.foeClose(L.tries ? 3 : 6.5, L.tries ? us.filter(u => c.S[u.id].r !== 'h' && !(c.S[u.id].up <= c.t)) : null)) { this.climbStop('foes'); return; }
+    if (c.phase === 'go') {
+      const at = us.map(u => this.ledgeSpot(c.S[u.id].d, c.S[u.id].s, L));
+      if (us.every((u, i) => Math.hypot(u.x - at[i].x, u.y - at[i].y) < 0.22)) { c.phase = 'act'; c.t = 0; us.forEach((u, i) => { u.x = at[i].x; u.y = at[i].y; }); }
+      else if (c.t > (L.cliff ? 90 : 25)) this.climbStop('far');
+      return;
+    }
+    if (!L.cliff && !L.open && c.t >= LEDGE.chestAt) {
+      const b = this.unitById(c.b); L.open = true; this.chest = 1;
+      if (L.mat) this.drops[L.mat] = (this.drops[L.mat] || 0) + L.n;
+      this.note(`${b.name}が崖の上の宝箱を開けた（${L.mat ? D.MATERIALS[L.mat].name + '×' + L.n + '・' : ''}金貨）`, 'mission', b);
+      this.emit({ type: 'chest', unit: b.id, mat: L.mat, n: L.n });
+    }
+    if (c.t < c.end) return;
+    c.settle = {}; for (const id of ids) { const q = c.S[id]; if (L.cliff && c.free && c.free[id]) continue; c.settle[id] = L.cliff ? this.ledgeSpot(q.td, q.ts, L) : this.ledgeSpot(q.r === 'a' ? 1.9 : 0.95, 0, L); }
+    this.climbSettle(c); this.coop = null;
+    if (L.cliff) { for (const u of us) { this.reveal(u.x, u.y, SIGHT); u.explore = null; u.aim = null; } if (!this.map.cliffs.some(q => q.tiles === L.tiles && q.done)) { L.done = true; this.note('崖を登りきった。先へ進む', 'mission'); } }
+  };
+  /** 崖を越えているあいだの動き。登る人は手順どおり、ほかの仲間は崖の前で待つ */
+  P.coopThink = function (u, dt) {
+    const c = this.coop, q = c.S[u.id], L = c.L, look = () => { u.face = L.nx ? -1 : 1; };
+    if (q) {
+      if (c.phase === 'drop') { u.action = 'climb'; u.path = null; look(); return true; }
+      if (c.phase === 'act' && L.cliff && q.up <= c.t && u.id !== c.b && ((c.free || (c.free = {}))[u.id] || this.visibleEnemies(u, AGGRO + 1).length)) { c.free[u.id] = true; return false; }      // 上に着いた仲間は、敵がいれば戦う
+      if (c.phase === 'act') { const on = q.up <= c.t && L.cliff, p = this.ledgeSpot(on ? q.td : q.d, on ? q.ts : q.s, L); u.x = p.x; u.y = p.y; u.action = 'climb'; u.path = null; look(); return true; }
+      const p = this.ledgeSpot(q.d, q.s, L), far = Math.hypot(u.x - p.x, u.y - p.y); u.action = 'move'; u.pace = far > 6 && L.cliff ? 0.8 : 0.95;
+      if (far < 0.2 || this.moveToward(u, p.x, p.y, dt, 0.2)) { u.action = 'wait'; look(); }
+      return true;
+    }
+    if (u.order || u.slackT > 0) return false;
+    const i = this.aliveHeroes().filter(h => !c.S[h.id]).indexOf(u), p = this.ledgeSpot(2.6 + (i >> 1) * 0.8, i % 2 ? -1.15 : 1.15, L);
+    u.action = 'follow'; u.pace = 0.9;
+    if (!passable(this.tileAt(p.x, p.y)) || this.moveToward(u, p.x, p.y, dt, 0.35)) { u.action = 'wait'; look(); }
+    return true;
+  };
   /** 第34版: 先頭の英雄が新しいエリアに入ったら知らせる */
   P.updateArea = function () {
     if (Math.floor(this.time) === this.areaT) return;
@@ -3637,6 +3873,7 @@
     if (u === this.leader()) this.tryRally(u);
     const T0 = this.tactics;
     if (u.order && this.time > u.order.until) u.order = null;
+    if (this.coop && this.coopThink(u, dt)) return;
     if (u.slackT > 0) { u.slackT -= dt; u.action = 'slack'; return; }
     if (u.think <= 0) {
       u.think = 0.8 + this.rng() * 0.4;
@@ -3742,7 +3979,7 @@
       u.chase = null;
     }
     // 仲間が戦っていれば加勢する
-    const busy = this.aliveHeroes().find(h => h !== u && h.target && h.target.alive && h.target.side === 'enemy' && this.dist(h, u) < 10);
+    const busy = this.aliveHeroes().find(h => h !== u && h.target && h.target.alive && h.target.side === 'enemy' && this.dist(h, u) < 10 && (!this.map.cliffs || this.tier(h) === this.tier(u)));
     if (busy && this.dist(busy.target, u) < 12) { this.engage(u, busy.target, dt); return; }
     u.target = null;
     this.pursueMission(u, dt);
@@ -4010,8 +4247,8 @@
       return;
     }
     // 先頭: 行き先を決める
-    const known = (p) => this.explored[Math.round(p.y) * this.map.w + Math.round(p.x)] === 1;
-    const seenClue = (c) => { if (c.found) return false; if (!c.seen && known(c) && this.dist(c, u) < SIGHT + 1 && lineOfSight(this.map, u.x, u.y, c.x, c.y)) c.seen = true; return c.seen; };
+    const known = (p) => this.explored[Math.round(p.y) * this.map.w + Math.round(p.x)] === 1 && (!this.map.cliffs || this.tier(p) === this.tier(u));
+    const seenClue = (c) => { if (c.found || (this.map.cliffs && this.tier(c) !== this.tier(u))) return false; if (!c.seen && known(c) && this.dist(c, u) < SIGHT + 1 && lineOfSight(this.map, u.x, u.y, c.x, c.y)) c.seen = true; return c.seen; };
     // 第102版: いちど決めた行き先は、着くまで変えない（同じくらい遠い 2 つのあいだで迷い続けていた）
     const nearest = (list) => { if (!list.includes(u.aim)) u.aim = list.sort((a, b) => this.dist(a, u) - this.dist(b, u))[0] || null; return u.aim; };
     let goal = null;
@@ -4044,8 +4281,8 @@
 
   /** まだ見ていない場所のうち近いところ */
   P.frontier = function (u, avoid) {
-    if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0 && (!avoid || Math.hypot(u.explore.x - avoid.x, u.explore.y - avoid.y) > 6)) return u.explore;
-    if (this.region || this.map.lv) { const f = this.frontierBfs(u, avoid); if (f || this.region) return (u.explore = f); }   // 第102版: 段差のある階も、歩いて近い順に回る（直線では近くても、回り込みで遠いことがある）
+    if (u.explore && this.explored[u.explore.y * this.map.w + u.explore.x] === 0 && (!this.map.cliffs || this.tier(u.explore) === this.tier(u)) && (!avoid || Math.hypot(u.explore.x - avoid.x, u.explore.y - avoid.y) > 6)) return u.explore;
+    if (this.region || this.map.lv) { const f = this.frontierBfs(u, avoid); if (f || this.region) return (u.explore = f); if (this.map.cliffs) return (u.explore = this.tierGoal(u)); }   // 第102版: 段差のある階も、歩いて近い順に回る（直線では近くても、回り込みで遠いことがある）
     const { w, h, tiles } = this.map;
     let best = null, bd = Infinity;
     for (let i = 0; i < 160; i++) {
@@ -4293,13 +4530,13 @@
 
   P.finish = function (win, reason) {
     if (this.state !== 'running') return;
-    this.state = 'done';
+    this.state = 'done'; this.coop = null;
     this.proposal = null;
     const score = (h) => h.stats.dmg + h.stats.heal * 1.2 + h.stats.taken * 0.35 + h.stats.kills * 40 - h.stats.slack * 60 + (h.alive ? 50 : 0);
     let mvp = null;
     for (const h of this.heroes) if (!mvp || score(h) > score(mvp)) mvp = h;
     this.result = {
-      win, reason: reason || null, fallen: this.trial ? [] : this.fallenHeroIds(), mvp: mvp ? mvp.heroId : null,
+      win, chest: this.chest, reason: reason || null, fallen: this.trial ? [] : this.fallenHeroIds(), mvp: mvp ? mvp.heroId : null,
       heroStats: this.heroes.map(h => ({ heroId: h.heroId, alive: h.alive, score: Math.round(score(h)), ...h.stats, techUse: Object.assign({}, h.techUse) })),
       awakenings: this.awakenings.slice(),
       trustDelta: this.trustDelta, potionsUsed: this.potionsUsed, betrayals: this.betrayals, time: this.time,
@@ -4330,7 +4567,7 @@
   /** 第96版: 動きの速さの段（1 = 今までどおり 〜 4 = 姿がほとんど見えない）。素早さと Lv で決まる。見た目だけに使い、勝ち負けには関わらない */
   const TEMPO = [135, 165, 195];
   const tempoOf = (u) => { const v = (u.spd || 90) + (u.lv || 1) * 0.7 + (u.boss ? 25 : 0); return 1 + TEMPO.filter(n => v >= n).length; };
-  const api = { Expedition, COMBO, tempoOf, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
+  const api = { LEDGE, findLedge, makeCliffMap, tierOf, Expedition, COMBO, tempoOf, heroStats, reactStats, attrsOf, artOfWeapon, artRank, artName, artLevel, artMult, techLevel, techsFor, equipFx, weaponName, weaponRank, enemyStats, power, STANCE, disobeyChance, trustBonus, trustTier, traitVal, makeMap, makeRegionMap, areaAt, findPath, lineOfSight, TILE: T, groundH, stepOK, canMove, LV_H, rampDir, makeBossFloor, BOSS_PLAN, TIME_LIMIT, PACE, REGION_GEN };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.BattleEngine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

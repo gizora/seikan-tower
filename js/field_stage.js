@@ -667,7 +667,8 @@
     const isProp = (x, y) => !!(map.prop && inMap(x, y) && map.prop[y * W + x]);   // 第81版: 低い置き物（墓石・氷の柱）
     const isFord = (x, y) => !!(map.ford && inMap(x, y) && map.ford[y * W + x]), isHouse = (x, y) => !!(map.house && inMap(x, y) && map.house[y * W + x]);   // 第82版: 浅瀬・家
     const isIce = (x, y) => !!(map.ice && inMap(x, y) && map.ice[y * W + x]);
-    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isProp(tx, ty)) return (sky ? 0 : 0.03) + lvAt(tx, ty) * LVH; if (isHouse(tx, ty)) return 1.15 + lvAt(tx, ty) * LVH; if (t === T.WALL) return (map.shape === 'mine' ? [0, 0.8, 1.05, 1.3] : maze ? [0, 0.95, 1.05, 1.4] : H_WALL)[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return sky ? -3 : (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
+    const isLedge = (x, y) => !!(map.ledge && inMap(x, y) && map.ledge.tiles.includes(y * W + x));   // 第116版: 登れる崖
+    const heightOf = (tx, ty) => { const t = tileAt(tx, ty); if (isLedge(tx, ty)) return map.ledge.lv * LVH + E.LEDGE.H; if (isProp(tx, ty)) return (sky ? 0 : 0.03) + lvAt(tx, ty) * LVH; if (isHouse(tx, ty)) return 1.15 + lvAt(tx, ty) * LVH; if (t === T.WALL) return (map.shape === 'mine' ? [0, 0.8, 1.05, 1.3] : maze ? [0, 0.95, 1.05, 1.4] : H_WALL)[Math.min(3, depthAt(tx, ty))] + wallBase(tx, ty); if (t === T.WATER) return sky ? -3 : (dim ? -0.34 : -0.18) + lvAt(tx, ty) * LVH; return (t === T.HIGH ? 0.5 : 0) + lvAt(tx, ty) * LVH; };
     // 坂のマスの四すみの高さ [x0z0, x1z0, x0z1, x1z1]（上る向きの側が 1 段上）
     const cornerH = (tx, ty) => {
       if (!map.ramp || !inMap(tx, ty)) return null;
@@ -715,7 +716,8 @@
       return CELL.cliff;
     };
     const nox = map.shape === 'nox';
-    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvAt(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvAt(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : maze || abyss ? 1.5 : map.region ? 2.1 : 1) * (tileAt(tx, ty) === T.WATER ? (lava || maze ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : maze || abyss ? 0.22 : 0.35) * lvAt(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
+    const lvS = (x, y) => (map.cliffs ? lvAt(x, y) / 8 : lvAt(x, y));      // 第116版: 協力の階は段が高いので、明るさの差をおさえる
+    const lvShade = isles ? (tx, ty) => 0.8 + (isFord(tx, ty) || isRamp(tx, ty) ? 0.12 : 0.17) * lvS(tx, ty) : mine ? (tx, ty) => (tileAt(tx, ty) === T.WATER ? 1.8 : (0.95 + 0.5 * lvS(tx, ty)) * (SIDE4.some(([dx, dy]) => tileAt(tx + dx, ty + dy) === T.WATER) ? 0.72 : 1)) : dim ? (tx, ty) => (nox ? 1.35 : maze || abyss ? 1.5 : map.region ? 2.1 : 1) * (tileAt(tx, ty) === T.WATER ? (lava || maze ? 1.8 : dusk || nox || sunken ? 0.7 : 0.2) : isFord(tx, ty) ? (lava ? 1.3 : sunken ? 1.25 : 1.8) : isIce(tx, ty) ? 1.7 : isRamp(tx, ty) ? (dusk ? 1.45 : 1.9) : 1 + (dusk ? 0.16 : maze || abyss ? 0.22 : 0.35) * lvS(tx, ty)) : null, edgeTrim = dim ? { cell: CELL.slab, k: isles ? 1.25 : dusk ? 1.7 : mine ? 3.4 : 2.6, e: mine ? 0.14 : 0.09 } : null;
     const atlas = paintAtlas(key);
     const terrainMat = new THREE.MeshPhongMaterial({ map: atlas.map, normalMap: atlas.normal, normalScale: new THREE.Vector2(0.6, 0.6), vertexColors: true, shininess: 26, specular: 0x1c2638 });
     if (atlas.emissive) { terrainMat.emissiveMap = atlas.emissive; terrainMat.emissive = new THREE.Color(0xffffff); terrainMat.emissiveIntensity = 0.9; }
@@ -769,6 +771,7 @@
         }
         continue;
       }
+      if (isLedge(tx, ty)) continue;
       if (t === T.WALL) {
         const wy = heightOf(tx, ty), dep = depthAt(tx, ty);
         const open = SIDE.filter(([dx, dy]) => passable(tileAt(tx + dx, ty + dy)));
@@ -1004,7 +1007,7 @@
     if (th.wisps) particles(th.wisps, 'wisp');
 
     // ---------- 第46版の技法: 低い所にたまる霧（2 枚の霧の板がカメラについてくる・ゆっくり流れる） ----------
-    if (th.mist) {
+    if (th.mist && !map.cliffs) {      // 協力の階は段が高く、低い霧が膜のように切れて見えるので、出さない
       const mats = [], planes = [];
       for (let i = 0; i < 2; i++) {
         const tx = mistTex().clone(); tx.needsUpdate = true; tx.repeat.set(3, 3); tx.wrapS = tx.wrapT = THREE.RepeatWrapping;

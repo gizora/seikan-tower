@@ -62,6 +62,157 @@
     while (bubbles.length > 3) { const b = bubbles.shift(); b.el.remove(); }
     return true;
   }
+  // ---------- 第116版: 崖（踏み台と引き上げ）と、その上の宝箱 ----------
+  //   台本の 1 行 = [時刻, ポーズ, 合わせ方, 崖の面からの距離 d（+ が下の側）, 高さ h, 動き方, 1 = 崖のほうを向く]
+  //   合わせ方: b 足もとを置く / t 絵の「合わせる点」（手）を置く / p 踏み台の手に足をのせる / q 引き上げ役の手をつかむ。動き方: '' その場 / m なめらか / l 同じ速さ / o 速く出て止まる / j 跳び下りる
+  const LH = E.LEDGE.H;
+  const COOP = {
+    a: [[0, 'idle', 'b', 1.25, 0, '', 1], [.35, 'boost_9', 'b', 1.25, 0, '', 1], [1.05, 'boost_1', 'b', 1.0, 0, 'm'], [1.2, 'boost_2', 'b', .72, 0, ''], [1.75, 'boost_3', 'b', .72, 0, ''], [1.95, 'boost_2', 'b', .72, 0, ''],
+      [2.17, 'boost_4', 'b', .72, 0, ''], [2.33, 'boost_5', 'b', .72, 0, ''], [2.41, 'boost_6', 'b', .72, 0, ''], [2.49, 'boost_7', 'b', .72, 0, ''], [2.75, 'boost_8', 'b', .72, 0, ''], [3.05, 'boost_9', 'b', .72, 0, 'm'], [3.55, 'boost_9', 'b', 1.35, 0, '', 1],
+      [4.45, 'hang_0', 'b', 1.3, 0, '', 1], [4.67, 'hang_1', 'b', 1.25, .1, 'o', 1], [4.87, 'hang_2', 't', .2, 2.70, '', 1], [5.02, 'hang_3', 't', .2, 2.68, '', 1], [5.2, 'hang_4', 't', .2, 2.68, '', 1], [5.38, 'hang_2', 't', .2, 2.68, '', 1],
+      [5.52, 'hang_5', 't', .2, 2.70, '', 1], [5.62, 'hang_6', 't', .2, 2.86, '', 1], [5.78, 'hang_7', 'q', 0, 0, '', 1], [6.0, 'hang_8', 'q', 0, 0, '', 1], [6.22, 'hang_9', 'b', -.45, LH, '', 1], [6.46, 'hang_10', 'b', -.5, LH, '', 1], [6.62, 'hang_11', 'b', -.55, LH, '', 1],
+      [8.55, 'hang_11', 'b', -.55, LH, ''], [8.7, 'run', 'b', -.55, LH, 'l'], [8.9, 'hang_0', 'b', -.14, LH, ''], [9.05, 'hang_1', 'b', -.1, LH, 'j'], [9.42, 'hang_9', 'b', 1.9, 0, ''], [9.58, 'hang_10', 'b', 1.9, 0, ''], [9.74, 'hang_11', 'b', 1.9, 0, ''], [99, 'hang_11', 'b', 1.9, 0, '']],
+    b: [[0, 'idle', 'b', 2.75, 0, '', 1], [1.6, 'run', 'b', 2.75, 0, 'l', 1], [2.09, 'scale_0', 'p', 0, 0, '', 1], [2.33, 'scale_1', 'p', 0, 0, '', 1], [2.41, 'scale_2', 'p', 0, 0, 'o', 1], [2.52, 'scale_3', 't', .12, 2.7, 'o', 1], [2.72, 'scale_4', 't', 0, LH, '', 1], [2.9, 'scale_5', 't', 0, LH, '', 1],
+      [3.06, 'scale_6', 't', 0, LH + .02, '', 1], [3.2, 'scale_7', 't', -.02, LH + .08, '', 1], [3.34, 'scale_8', 'b', -.42, LH, '', 1], [3.5, 'scale_9', 'b', -.5, LH, '', 1], [3.62, 'scale_10', 'b', -.55, LH, ''],
+      [3.8, 'help_0', 'b', -.5, LH, 'm'], [4.0, 'help_1', 'b', -.4, LH, ''], [4.16, 'help_2', 't', .2, 2.70, ''], [4.4, 'help_3', 't', .2, 2.70, ''], [4.62, 'help_2', 't', .2, 2.70, ''], [4.87, 'help_5', 't', .2, 2.70, ''], [5.02, 'help_4', 't', .2, 2.68, ''], [5.38, 'help_5', 't', .2, 2.70, ''],
+      [5.62, 'help_6', 't', .2, 2.86, ''], [5.78, 'help_7', 'b', -.5, LH, 'm'], [6.0, 'help_8', 'b', -.7, LH, 'm'], [6.24, 'help_9', 'b', -1.2, LH, 'm'], [6.5, 'help_10', 'b', -1.5, LH, ''],
+      [6.75, 'run', 'b', -1.5, LH, 'l', 1], [6.95, 'boost_1', 'b', -1.86, LH, '', 1], [7.08, 'boost_2', 'b', -1.88, LH, '', 1], [7.3, 'boost_4', 'b', -1.88, LH, '', 1], [7.5, 'boost_5', 'b', -1.88, LH, '', 1], [7.6, 'boost_6', 'b', -1.88, LH, '', 1], [7.7, 'boost_7', 'b', -1.88, LH, '', 1], [8.15, 'boost_8', 'b', -1.88, LH, '', 1], [8.35, 'boost_9', 'b', -1.88, LH, '', 1],
+      [8.6, 'run', 'b', -1.88, LH, 'l'], [9.1, 'hang_0', 'b', -.14, LH, ''], [9.24, 'hang_1', 'b', -.1, LH, 'j'], [9.58, 'hang_9', 'b', .95, 0, ''], [9.74, 'hang_10', 'b', .95, 0, ''], [9.86, 'hang_11', 'b', .95, 0, ''], [99, 'hang_11', 'b', .95, 0, '']],
+  };
+  const COOP_FX = [[1.2, 'land', 'a'], [2.09, 'land', 'a'], [2.49, 'hop', 'a'], [2.72, 'grab', 'b'], [3.34, 'land', 'b'], [4.67, 'hop', 'a'], [4.87, 'grab', 'b', 1], [6.2, 'land', 'a'], [7.5, 'chest'], [9.42, 'land', 'a', 1], [9.58, 'land', 'b', 1]];
+  let climb = null, ledgeObj = null, ledgeObjs = [];      // climb = いま登っている仲間の見た目 { c, t, tr（id ごとの台本）, fx, drop }。ledgeObj = いまの崖
+  const climbRole = (u) => (climb && climb.tr[u.id] && !(climb.c.free && climb.c.free[u.id]) && climb.t < climb.tr[u.id].end ? climb.tr[u.id].r : null);
+  /** 崖の面からの距離 d・高さ h・横 s の場所（世界の座標） */
+  function ledgeAt(d, h, s) { const L = ledgeObj.L, p = toWorld(L.x + L.nx * (d - .5) + L.ny * (s || 0), L.y + L.ny * (d - .5) + L.nx * (s || 0), ex.map); return { x: p.x, y: ledgeObj.base + h, z: p.z }; }
+  const climbSide = () => { const L = ledgeObj.L, az = world.cam.az; return L.ny * Math.sin(az) - L.nx * Math.cos(az) >= 0 ? 1 : -1; };      // 崖のほうは、画面の右か左か
+  /** 登る人ごとの台本を、1 本の時間の流れに並べる（協力の階では、上の人が残りの仲間を 1 人ずつ引き上げる） */
+  function climbTracks(c) {
+    const tr = {}, fx = [], cut = (L, from, to, dt) => L.filter(K => K[0] >= from && K[0] <= to).map(K => [K[0] + dt].concat(K.slice(1))), P = E.LEDGE.pull;
+    if (!c.L.cliff) { tr[c.a] = { r: 'a', L: COOP.a, end: 99 }; tr[c.b] = { r: 'b', L: COOP.b, end: 99 }; for (const [k, n, r, big] of COOP_FX) fx.push([k, n, r === 'a' ? c.a : c.b, big]); return { tr, fx }; }
+    const pulls = [];
+    for (const [id, q] of Object.entries(c.S)) {
+      if (q.r === 'a' || q.r === 'c') {
+        const o = q.at - 3.8; pulls.push(o);
+        const L = (q.r === 'a' ? cut(COOP.a, 0, 6.5, 0) : [[0, 'idle', 'b', q.d, 0, '', 1, q.s], [q.at - .25, 'run', 'b', q.d, 0, 'l', 1, q.s]].concat(cut(COOP.a, 4.45, 6.5, o))).concat([[6.62 + o, 'run', 'b', -.55, LH, 'l', 1], [7.5 + o, 'idle', 'b', q.td, LH, '', 1, q.ts], [99, 'idle', 'b', q.td, LH, '', 1, q.ts]]);
+        tr[id] = { r: q.r, L, end: 7.55 + o }; fx.push([4.67 + o, 'hop', id], [4.87 + o, 'grab', c.b, 1], [6.2 + o, 'land', id]); if (q.r === 'a') fx.push([1.2, 'land', id], [2.09, 'land', id], [2.49, 'hop', id], [2.72, 'grab', c.b], [3.34, 'land', c.b]);
+      } else if (q.r === 'l') {
+        const L = [[0, 'idle', 'b', 1.3, 0, '', 1], [1, 'run', 'b', 1.3, 0, 'l', 1]], n = 14; for (let i = 0; i <= n; i++) L.push([1.35 + i * .62, i % 2 ? 'hang_4' : 'hang_3', 't', .16, 1.72 + (LH - 1.78) * i / n, 'm', 1]);
+        tr[id] = { r: 'l', L: L.concat(cut(COOP.b, 2.72, 3.62, 7.6), [[11.4, 'run', 'b', -.55, LH, 'l', 1], [12, 'idle', 'b', -1.5, LH, '', 1], [99, 'idle', 'b', -1.5, LH, '', 1]]), end: 99 }; for (let i = 1; i <= n; i++) fx.push([1.35 + i * .62, 'step', id]); fx.push([10.94, 'land', id]);
+      }
+    }
+    pulls.sort((x, y) => x - y); const b = tr[c.b] || (tr[c.b] = { r: 'b', L: c.S[c.b].r === 'h' ? [[0, 'run', 'b', -1.5, LH, 'l']] : cut(COOP.b, 0, 3.62, 0), end: 99 });
+    if (b.r === 'b') { pulls.forEach((o, i) => { if (i) b.L.push([3.2 + o, 'run', 'b', -1.5, LH, 'l']); b.L.push(...cut(COOP.b, 3.8, 6.5, o)); }); const o = pulls[pulls.length - 1]; b.L.push([6.8 + o, 'idle', 'b', -1.5, LH, '', 1], [99, 'idle', 'b', -1.5, LH, '', 1]); }
+    return { tr, fx: fx.sort((x, y) => x[0] - y[0]) };
+  }
+  function climbPos(r, K) {
+    const az = world.cam.az, rx = Math.cos(az), rz = -Math.sin(az), f = (K[6] ? 1 : -1) * climbSide(), g = S.workGrip(units[r].u.heroId, 'climb', K[1]) || { tip: [48, 96] };
+    const w = K[2] === 'p' ? climbNow(climb.c.a).tip : K[2] === 'q' ? climbNow(climb.c.b).tip : ledgeAt(K[3], K[4], K[7]), ox = (g.tip[0] - 48) / 48 * f, oy = (96 - g.tip[1]) / 48;
+    return K[2] === 'b' ? { x: w.x, y: w.y, z: w.z, tip: { x: w.x + rx * ox, y: w.y + oy, z: w.z + rz * ox } } : { x: w.x - rx * ox, y: w.y - oy, z: w.z - rz * ox, tip: w };
+  }
+  function climbNow(r) {
+    const L = climb.tr[r].L, t = climb.t; let i = 0; while (i < L.length - 2 && L[i + 1][0] <= t) i++;
+    const A = L[i], B = L[i + 1], a = climbPos(r, A); a.K = A; if (!A[5]) return a;
+    const k0 = Math.max(0, Math.min(1, (t - A[0]) / (B[0] - A[0]))), k = A[5] === 'l' || A[5] === 'j' ? k0 : A[5] === 'o' ? 1 - (1 - k0) * (1 - k0) : k0 * k0 * (3 - 2 * k0), b = climbPos(r, B), mx = (p, q) => ({ x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * (A[5] === 'j' ? k * k : k) + (A[5] === 'j' ? 1.9 * k * (1 - k) : 0), z: p.z + (q.z - p.z) * k });
+    return Object.assign(mx(a, b), { tip: mx(a.tip, b.tip), K: A });
+  }
+  function climbStep(dt) {
+    const c = ex.coop; dt *= Field.rate;
+    if (climb && (!c || c !== climb.c) && !(climb.drop && climb.drop.t < climb.drop.dur && ex.state === 'running')) climbEnd();
+    if (!climb) { const L = c ? c.L : ex.ledge, o = L && ledgeObjs.find(q => q.L === L); if (o) ledgeObj = o; }
+    if (!climb && ledgeObj && c && c.phase === 'act') climb = Object.assign({ c, t: c.t }, climbTracks(c));
+    if (climb && !Object.keys(climb.tr).every(id => units[id])) climb = null;
+    for (const o of ledgeObjs) o.update(dt);
+    if (!climb) return;
+    if (c && c.phase === 'drop' && !climb.drop) { climb.drop = { t: 0, dur: .45, from: {}, to: {} }; for (const id of Object.keys(climb.tr)) if (climbRole(units[id].u) && c.settle[id]) { const s = c.settle[id], p = toWorld(s.x, s.y, ex.map), q = climbNow(id); climb.drop.from[id] = q; climb.drop.to[id] = { x: p.x, y: heightAt(s.x, s.y), z: p.z }; if (q.y - climb.drop.to[id].y > .3) climb.drop.hop = true; } if (root.Sound && climb.drop.hop) root.Sound.play('miss', null, 100); }
+    if (climb.drop) { const d = climb.drop, t0 = d.t; d.t += dt; if (t0 < d.dur && d.t >= d.dur) for (const id of Object.keys(d.to)) if (d.from[id].y - d.to[id].y > .3) { const p = d.to[id]; TechFX.land(new THREE.Vector3(p.x, p.y + .02, p.z)); } return; }
+    const t0 = climb.t; climb.t = Math.max(c.t - .1, Math.min(c.t + .12, t0 + dt));
+    for (const [k, n, r, big] of climb.fx) if (k > t0 && k <= climb.t) {
+      if (n === 'chest') { ledgeObj.open(); continue; }
+      if (n === 'step') { if (root.Sound) root.Sound.play('chop', null, 40); continue; }
+      const q = climbNow(r), foot = new THREE.Vector3(q.x, q.y + .02, q.z);
+      if (n === 'hop') TechFX.hopFx(foot); else if (n === 'land') TechFX.land(foot); else if (big) flash(q.tip.x, q.tip.y, q.tip.z, 0xffe2a0, 1.6, .25, 3);
+      if (root.Sound) root.Sound.play(n === 'grab' ? 'grab' : n === 'hop' ? 'slash' : big ? 'thud' : 'chop', null, 40);
+    }
+  }
+  function climbEnd() { for (const id of Object.keys(climb.tr)) { const rec = units[id]; if (rec) { rec.vx = null; rec.mesh.material.depthTest = true; rec.mesh.renderOrder = 0; } } climb = null; }
+  /** 登っている 2 人の板を、台本の場所に置く */
+  function climbPlace(u, rec) {
+    const r = climbRole(u); if (rec.climbOn && !r) { rec.vx = null; rec.mesh.material.depthTest = true; rec.mesh.renderOrder = 0; rec.climbOn = false; }      // 上に着いた仲間から、いつもの動きに戻る
+    if (!r || rec.tr || !u.alive || (climb.drop && !climb.drop.to[u.id])) return;
+    rec.climbOn = true;
+    const L = ledgeObj.L, az = world.cam.az, pol = world.cam.pol, d = climb.drop; let q, name, face;
+    if (d) { const k = Math.min(1, d.t / d.dur), p = d.to[u.id], s = d.from[u.id], up = s.y - p.y > .3; if (!up) { q = p; name = 'idle'; face = true; } else { q = { x: s.x + (p.x - s.x) * k, y: Math.max(p.y, s.y + (p.y - s.y) * k * k + .8 * k * (1 - k)), z: s.z + (p.z - s.z) * k }; name = k < .8 ? 'hang_1' : 'hang_9'; face = false; } }
+    else { q = climbNow(u.id); name = q.K[1]; face = !!q.K[6]; }
+    const ps = name === 'run' ? 'run_' + Math.floor(climb.t * 15) % 8 : name === 'idle' ? 'rest_' + Math.floor(climb.t * 4) % 8 : name, c = S.heroCanvasPack(u.heroId, ps);
+    W3.setBillboardCanvas(rec.mesh, c, (face ? 1 : -1) * climbSide() < 0); rec.mesh.scale.set(c.fit || 1, c.fit || 1, 1); rec.mesh.visible = true;
+    if (rec.mesh.userData.halo) rec.mesh.userData.halo.material.uniforms.map.value = rec.mesh.material.map;
+    rec.mesh.rotation.set(0, az, 0); rec.mesh.material.color.setRGB(1, 1, 1);
+    const n = r === 'b' ? .61 : .55, away = L.nx * Math.sin(az) + L.ny * Math.cos(az) < .1;       // 画面の見た目を変えずに少し手前へ（崖にめりこまない）。崖の裏から見ているときは、岩の手前に描く
+    rec.mesh.material.depthTest = !away; rec.mesh.renderOrder = away ? 8 : 0;
+    rec.mesh.position.set(q.x + Math.sin(az) * Math.sin(pol) * n, q.y + Math.cos(pol) * n, q.z + Math.cos(az) * Math.sin(pol) * n);
+    const f = ledgeAt(0, 0), top = (q.x - f.x) * L.nx + (q.z - f.z) * L.ny < .02 && q.y - ledgeObj.base > LH - .3, gy = ledgeObj.base + (top ? LH : 0);
+    rec.shadow.visible = q.y - gy < .05; rec.shadow.position.set(q.x, gy + .03, q.z); rec.still = null;
+  }
+  /** 岩肌（コードで描く。横 3 マス・1 マス = 32 ドット）。色は、その区域の壁と床に合わせる */
+  function ledgeRock(st) {
+    const P = 32, W = 3 * P, H = LH * P, c = document.createElement('canvas'); c.width = W; c.height = H + W; const g = c.getContext('2d'), im = g.createImageData(W, H + W), rn = (a, b, s) => { const n = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return n - Math.floor(n); };
+    const CW = 24, CH = 13.7, near2 = (x, y) => { const i = Math.floor(x / CW), j = Math.floor(y / CH); let a = 1e9, b = 1e9, id = null; for (let v = -1; v < 2; v++) for (let q = -1; q < 2; q++) { const J = j + v, I = i + q, m = ((I % 4) + 4) % 4, px = (I + .5 + (J & 1 ? .5 : 0) + (rn(m, J, 1) - .5) * .7) * CW, py = (J + .5 + (rn(m, J, 2) - .5) * .7) * CH, d = Math.hypot((x - px) * .62, y - py); if (d < a) { b = a; a = d; id = [m, J, x - px, y - py]; } else if (d < b) b = d; } return [a, b, id]; };
+    const hex = (s) => { const k = new THREE.Color(s); return [k.r * 255, k.g * 255, k.b * 255]; }, pc = (o, d) => hex((o && (o.pal ? o.pal[1] || o.pal[0] : o.base || o.top)) || d), mid = pc(st && st.wall, '#6a6068'), fl = pc(st && st.floor, '#4b6b37');
+    const lift = (q, l) => { const L = Math.max(12, (q[0] + q[1] + q[2]) / 3); return q.map(v => Math.min(235, (v * .6 + L * .4) * l / L)); }, C = [34, 62, 88, 114, 144].map(l => lift(mid, l)), F = [44, 84, 122].map(l => { const L = Math.max(12, (fl[0] + fl[1] + fl[2]) / 3); return fl.map(v => Math.min(240, v * l / L)); });
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const [a, b, id] = near2(x, y), e = b - a; let k = 1.7 + (rn(id[0], id[1], 3) - .5) * .9 - id[3] * .11 - id[2] * .02 + (rn(x >> 1, y >> 1, 4) - .5) * .5 - y / H * .9 + .3; if (e < 1.5) k = 0; else if (e < 3 && id[3] < 0) k += 1;
+      let q = C[Math.max(0, Math.min(4, Math.round(k)))]; const moss = 5 + 6 * rn(Math.floor(x / 5), 0, 7) + 3 * Math.sin(x * Math.PI / 16); if (y < moss) q = y < moss - 5 ? F[2] : y < moss - 2 ? F[1] : F[0];
+      const o = (y * W + x) * 4; im.data[o] = q[0]; im.data[o + 1] = q[1]; im.data[o + 2] = q[2]; im.data[o + 3] = 255;
+    }
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { const n = rn(x >> 1, y >> 1, 9), m = rn(Math.floor(x / 9 + rn(0, y >> 2, 5)), Math.floor(y / 7), 6), q = F[n > .92 ? 2 : 1], o = ((H + y) * W + x) * 4, l = n > .92 ? .8 : (m < .3 ? .8 : .95) * (n < .12 ? .86 : 1); im.data[o] = q[0] * l; im.data[o + 1] = q[1] * l; im.data[o + 2] = q[2] * l; im.data[o + 3] = 255; }      // 下半分は、上の面の土と草
+    g.putImageData(im, 0, 0); const t = new THREE.CanvasTexture(c); t.magFilter = t.minFilter = THREE.NearestFilter; t.encoding = THREE.sRGBEncoding; return t;
+  }
+  /** 協力の階: 段の境目を、ぜんぶ岩肌にする（登れる所より暗い）。見えた所だけ出す */
+  function buildCliffLine() {
+    const map = ex.map, W = map.w, pos = [], uv = [], nor = [], faces = [], V0 = 3 / (LH + 3);
+    for (let y = 1; y < map.h - 1; y++) for (let x = 1; x < W - 1; x++) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const i = y * W + x, j = (y + dy) * W + x + dx, n = Math.round((map.lv[i] - map.lv[j]) / 6); if (n <= 0 || map.cliffs.some(c => c.tiles.includes(i) && dx === c.nx && dy === c.ny)) continue;
+      const p = toWorld(x + dx * .515, y + dy * .515, map), b = map.lv[j] * E.LV_H, u = (((dx ? y : x) % 3) + 3) % 3 / 3;
+      for (let q = 0; q < n; q++) { const k = pos.length / 3; for (const [s, v] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(p.x + dy * s * .515, b + (q + v) * LH + (v && q === n - 1 ? .008 : 0), p.z - dx * s * .515); uv.push(u + (s * (dx ? -dx : dy) > 0 ? 1 / 3 : 0), V0 + v * (1 - V0) * (q < n - 1 ? .88 : 1)); nor.push(dx, 0, dy); } faces.push([i, j, k]); }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex([]);
+    const tex = ledgeRock(stageTheme && stageTheme.atlas), m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, color: 0x8a8a92, emissive: 0x4c4c54, emissiveMap: tex, emissiveIntensity: .4, side: THREE.DoubleSide })); m.frustumCulled = false; world.scene.add(m);
+    let seen = -1, wait = 0;
+    ledgeObjs.push({ L: null, update(dt) { if ((wait -= dt) > 0) return; wait = .2; const on = faces.filter(q => ex.explored[q[0]] || ex.explored[q[1]]); if (on.length === seen) return; seen = on.length; geo.setIndex(on.flatMap(q => [q[2], q[2] + 1, q[2] + 2, q[2], q[2] + 2, q[2] + 3])); } });
+  }
+  function buildLedge() { ledgeObj = null; ledgeObjs = []; for (const L of ex.map.cliffs || (ex.ledge ? [ex.ledge] : [])) buildLedge1(L); ledgeObj = ledgeObjs[0] || null; if (ex.map.cliffs) buildCliffLine(); }
+  function buildLedge1(L) {
+    const map = ex.map, base = heightAt(L.x, L.y), has = (x, y) => L.tiles.includes(y * map.w + x), g = new THREE.Group(), pos = [], uv = [], nor = [], idx = [], V0 = 3 / (LH + 3);      // 絵の上 LH マスが横の面、下 3 マスが上の面
+    if (!L.cliff) for (const i of L.tiles) { const x = i % map.w, y = (i / map.w) | 0, p = toWorld(x, y, map), k = pos.length / 3, u = x % 3 / 3, v = y % 3 / 3 * V0; for (const [a, b] of [[-1, 1], [1, 1], [1, -1], [-1, -1]]) { pos.push(p.x + a * .52, base + LH + .012, p.z + b * .52); uv.push(u + (a > 0 ? 1 / 3 : 0), v + (b > 0 ? V0 / 3 : 0)); nor.push(0, 1, 0); } idx.push(k, k + 1, k + 2, k, k + 2, k + 3); }
+    for (const i of L.tiles) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const x = i % map.w, y = (i / map.w) | 0; if (has(x + dx, y + dy) || (L.cliff && (dx !== L.nx || dy !== L.ny))) continue;      // 協力の階の崖は、登る所の岩肌だけ
+      const p = toWorld(x + dx * .52, y + dy * .52, map), rx = dy, rz = -dx, k = pos.length / 3, u = (((dx ? y : x) % 3) + 3) % 3 / 3;      // 面の右の向き
+      for (const [s, v] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { pos.push(p.x + rx * s * .52, base + v * (LH + .01), p.z + rz * s * .52); uv.push(u + (s * (dx ? -dx : dy) > 0 ? 1 / 3 : 0), V0 + v * (1 - V0)); nor.push(dx, 0, dy); }
+      idx.push(k, k + 1, k + 2, k, k + 2, k + 3);
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx);
+    const tex = ledgeRock(stageTheme && stageTheme.atlas), rock = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: .4, side: THREE.DoubleSide })); g.add(rock);
+    // 上の面（タップで選ぶための板。見えない）
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(L.ny ? 3 : 2.6, .1, L.ny ? 2.6 : 3), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })), lp = toWorld(L.x - L.nx * 1.9, L.y - L.ny * 1.9, map); lid.position.set(lp.x, base + LH, lp.z); g.add(lid);
+    // 宝箱（ふたは奥のちょうつがいで開く）
+    const box = new THREE.Group(), wood = W3.mat(W3.TEX.wood()), gold = new THREE.MeshLambertMaterial({ color: 0xe0b048, emissive: 0x4a3400 }), put = (m, x, y, z, to) => { m.position.set(x, y, z); m.castShadow = true; (to || box).add(m); return m; };
+    put(new THREE.Mesh(W3.boxGeo(.78, .36, .5, 1), wood), 0, .18, 0); for (const x of [-.3, .3]) put(new THREE.Mesh(new THREE.BoxGeometry(.08, .37, .53), gold), x, .185, 0);
+    const cap = new THREE.Group(); cap.position.set(0, .36, -.25); box.add(cap); put(new THREE.Mesh(W3.boxGeo(.8, .2, .52, 1), wood), 0, .1, .25, cap); for (const x of [-.3, .3]) put(new THREE.Mesh(new THREE.BoxGeometry(.08, .22, .55), gold), x, .1, .25, cap); put(new THREE.Mesh(new THREE.BoxGeometry(.16, .16, .06), gold), 0, .02, .53, cap);
+    const shine = put(new THREE.Mesh(new THREE.BoxGeometry(.66, .05, .38), new THREE.MeshBasicMaterial({ color: 0xffe9a0 })), 0, .35, 0); shine.castShadow = false; shine.visible = false;
+    const cp = ledgeAt0(L, E.LEDGE.chestD, map); box.position.set(cp.x, base + LH, cp.z); box.rotation.y = Math.atan2(L.nx, L.ny); g.add(box);
+    // 協力の階: 残りがひとりになったときに下りてくる、古いはしご
+    let ladder = null;
+    if (L.cliff) { box.visible = false; ladder = new THREE.Group(); const lw = new THREE.MeshLambertMaterial({ color: 0x9a7448, emissive: 0x2a1c0c }), a = toWorld(L.x - L.nx * .5, L.y - L.ny * .5, map); for (const s of [-.3, .3]) { const m = new THREE.Mesh(new THREE.BoxGeometry(.07, LH + .3, .07), lw); m.position.set(s, (LH + .3) / 2, 0); ladder.add(m); } for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(.6, .06, .06), lw); m.position.set(0, .25 + i * .34, 0); ladder.add(m); } ladder.position.set(a.x + L.nx * .1, base, a.z + L.ny * .1); ladder.rotation.y = Math.atan2(L.nx, L.ny); ladder.visible = false; g.add(ladder); }
+    const icon = W3.iconSprite(L.cliff ? '登' : '宝', '#ffd36a', .55); if (L.cliff) { cp.x = toWorld(L.x - L.nx * .3, L.y, map).x; cp.z = toWorld(L.x, L.y - L.ny * .3, map).z; } const iy = L.cliff ? .55 : 1.15; icon.position.set(cp.x, base + LH + iy, cp.z); g.add(icon);
+    world.scene.add(g);
+    let openT = L.open ? 9 : -1;
+    const me = { L, base, g, rock, box, icon, hits: [rock, box, lid],
+      open() { if (openT >= 0) return; openT = 0; if (root.Sound) root.Sound.play('chest', null, 100); flash(cp.x, base + LH + .8, cp.z, 0xffd878, 3, .7, 6); addFx('pickups/collect-burst', cp.x, base + LH + .7, cp.z, 1 / 22); },
+      update(dt) { if (ladder) { const on = climb && climb.c.solo && climb.c.L === L; if (on || L.ladder) { L.ladder = true; ladder.visible = true; ladder.position.y = base + (on ? LH * Math.pow(Math.max(0, 1 - climb.t / .8), 2) : 0); } } if (L.open && openT < 0 && !climb) openT = 9; if (openT >= 0) openT += dt; const k = openT < 0 ? 0 : Math.min(1, openT / .22); cap.rotation.x = -1.9 * k * (2 - k); shine.visible = openT >= 0 && openT < 1.6; g.visible = !!L.seen; icon.visible = openT < 0 && !climb && !L.done; icon.position.y = base + LH + iy + Math.sin(t * 3) * .07; } };
+    ledgeObjs.push(me); me.update(0);
+    for (const h of ex.heroes) if (S.hasWork(h.heroId, 'climb')) S.workReady(h.heroId, 'climb');      // 絵は、崖のある階だけ先に読んでおく
+  }
+  const ledgeAt0 = (L, d, map) => toWorld(L.x + L.nx * (d - .5), L.y + L.ny * (d - .5), map);
   const isArt = (u) => u.side === 'hero' && S.isArt && S.isArt(u.heroId);
   // 第24版: 立体のモデルから書き出した敵（ゴブリン・骸骨の姿）。英雄と同じく右向きの絵で、倒れた姿もある
   const isArtEnemy = (u) => u.side === 'enemy' && S.hasEnemyArt && S.hasEnemyArt(u.key);
@@ -98,7 +249,7 @@
     terrainMesh = null; terrainCols = null; meadowWater = null; waterTex = null;
     flashes = [];
     npcObj = null; relicObjs = []; exitObj = null; campObjs = []; clueObjs = []; outpostObjs = []; spotObjs = [];
-    fortObj = null;
+    fortObj = null; climb = ledgeObj = null;
   }
 
   // ---------- 第45版: 技・会心が当たった瞬間に、まわりの地面や壁を照らす光（一瞬強く広がって消える） ----------
@@ -472,6 +623,7 @@
       world.scene.add(g); world.scene.add(icon);
       clueObjs.push({ c, obj: g, icon });
     }
+    buildLedge();
     // 物資の箱（曜日のダンジョン）
     for (const r of ex.caches) {
       const g = new THREE.Group();
@@ -2320,7 +2472,7 @@
   }
   function update(dt) {
     if (!ex) return;
-    updateOver(dt);
+    updateOver(dt); climbStep(dt);
     if (freeze > 0) { freeze -= dt; dt *= 0.06; }
     t += dt;
     updateFocus(dt);
@@ -2429,10 +2581,11 @@
       rec.shadow.position.set(p.x, y + (up ? 0.1 : 0.02), p.z); rec.shadow.renderOrder = up ? 7 : 0; rec.shadow.scale.setScalar(1 + 0.4 * up);
       if (u.alive && u.side === 'enemy') { const m = rec.shadow.material; if (rec.op1 == null) rec.op1 = m.opacity; m.opacity = rec.op1 + (1 - rec.op1) * up; }
       if (rec.mesh.userData.halo && u.side === 'enemy') { const hu = rec.mesh.userData.halo.material.uniforms, on = u.alive && ((u.wind && u.wind.heavy) || u.rushW > 0); if (!rec.halo0) rec.halo0 = { c: hu.color.value.clone(), o: hu.opacity.value }; if (on) { hu.color.value.setRGB(1, 0.32, 0.16); hu.opacity.value = 1; } else if (rec.haloOn) { hu.color.value.copy(rec.halo0.c); hu.opacity.value = rec.halo0.o; } rec.haloOn = on; }
+      if (climb) climbPlace(u, rec);
       rec.shadow.material.color.set(picked === u.id ? 0xffe27a : 0xffffff);
       // HP バー
       const under = !!(rec.move && rec.move.sink > 0.5); if (u.fadeT > 0 || under) rec.shadow.visible = false;
-      const show = !!(u.alive && visible && !rec.air && !(rec.move && rec.move.combo) && !(u.fadeT > 0) && !under && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
+      const show = !!(!climbRole(u) && u.alive && visible && !rec.air && !(rec.move && rec.move.combo) && !(u.fadeT > 0) && !under && (u.side === 'hero' || u.hp < u.maxHp || u.boss || u.elite || u.thief));   // 第57版: !! を付ける（undefined だと three.js は「見える」と扱い、地図のまん中にオレンジの四角が出ていた）
       rec.bar.visible = rec.barBg.visible = show;
       if (show) {
         const bw = u.boss ? 1.6 : u.elite ? 1.3 : 0.9, hy = y + rec.h + 0.25;
@@ -2445,7 +2598,7 @@
       // 頭の上のアイコン
       const lead = ex.leader();
       const ik = !u.alive ? '' : u.side !== 'hero' ? '' : u.action === 'slack' ? 'slack' : u.action === 'flee' ? 'flee' : u.fear > 0 ? 'fear' : u.bleed > 0 ? 'bleed' : u.order ? 'order' : (lead && lead.id === u.id && ex.heroes.length > 1) ? 'lead' : '';
-      setIcon(rec, ik);
+      setIcon(rec, climbRole(u) ? '' : ik);
       if (rec.icon) rec.icon.position.set(p0.x, y + rec.h + 0.65, p0.z);
       if (rec.tr) transferStep(rec, rec.tr, uc, az, dt);
       // 選んで狙う敵を光らせる
@@ -2559,7 +2712,9 @@
     if (!hs.length) return world.cam.target.clone();
     let x = 0, y = 0;
     for (const h of hs) { x += h.x; y += h.y; }
-    return toWorld(x / hs.length, y / hs.length, ex.map);
+    if (climb && ledgeObj) { const p = ledgeAt(ex.map.cliffs ? .1 : .6, ex.map.cliffs ? 1.9 : 1.5); return new THREE.Vector3(p.x, p.y, p.z); }      // 第116版: 登っているあいだは、崖を映す
+    const c = toWorld(x / hs.length, y / hs.length, ex.map); if (ex.map.cliffs) c.y = hs.reduce((a, h) => a + heightAt(h.x, h.y), 0) / hs.length;      // 協力の階: 足もとの高さを追う
+    return c;
   }
 
   function onTap(ev) {
@@ -2567,6 +2722,7 @@
     const meshes = Object.values(units).filter(r => r.u.alive && r.mesh.visible).map(r => r.mesh);
     const hit = ev.pick(meshes)[0];
     if (hit && hit.object.userData.uid) { opts.onTapUnit && opts.onTapUnit(hit.object.userData.uid); return; }
+    if (ledgeObj && ex.ledge && ex.ledge === ledgeObj.L && ex.ledge.seen && !ex.ledge.open && ev.pick(ledgeObj.hits)[0]) { opts.onTapLedge && opts.onTapLedge(); return; }      // 第116版: 崖をタップ → 登る指示
     const g = ev.ground();
     if (!g) return;
     const tx = Math.round(g.x + ex.map.w / 2), ty = Math.round(g.z + ex.map.h / 2);
@@ -2742,12 +2898,16 @@
         if (!ex.explored[i]) continue;
         g.fillStyle = map.ice && map.ice[i] && st ? st.liquid.light : map.prop && map.prop[i] && st ? pc(st.wall.pal ? st.wall : { base: st.wall.top }) : col[map.tiles[i]] || '#555';
         g.fillRect((x - ox) * K, (y - oy) * K, K, K);
+        if (map.cliffs && map.lv[i] < 12) { g.fillStyle = map.lv[i] ? 'rgba(0,0,0,.28)' : 'rgba(0,0,0,.5)'; g.fillRect((x - ox) * K, (y - oy) * K, K, K); }      // 低い段ほど暗く
       }
+      if (map.cliffs) for (const c of map.cliffs) if (c.seen) { g.fillStyle = '#d8b88a'; for (let s = -1; s <= 1; s++) g.fillRect((c.x + c.ny * s - c.nx - ox) * K, (c.y + c.nx * s - c.ny - oy) * K, K, K); }
+      if (map.ledge && map.ledge.seen) { g.fillStyle = '#b89a78'; for (const i of map.ledge.tiles) g.fillRect((i % W - ox) * K, (((i / W) | 0) - oy) * K, K, K); }
       const dot = (x, y, c, s) => { g.fillStyle = c; g.fillRect(Math.round((x - ox) * K + K / 2 - s / 2), Math.round((y - oy) * K + K / 2 - s / 2), s, s); };
       const seen = (x, y) => ex.explored[Math.round(y) * W + Math.round(x)] === 1;
       for (const c of ex.camps) if (!c.cleared && seen(c.x, c.y)) dot(c.x, c.y, '#e04a4a', 5);
       if (ex.region) for (const r of ex.caches) if (!r.taken && seen(r.x, r.y)) dot(r.x, r.y, '#ffd36a', 4);
       for (const c of ex.clues) if (!c.found && (c.seen || seen(c.x, c.y))) dot(c.x, c.y, '#8ad8ff', 4);
+      if (ex.ledge && ex.ledge.seen && !ex.ledge.open) dot(ex.ledge.x - ex.ledge.nx * 2, ex.ledge.y - ex.ledge.ny * 2, '#ffd36a', 5);
       if (ex.fort) { const F = ex.fort; if (seen(F.keep.x, F.keep.y)) dot(F.keep.x, F.keep.y, '#d8c8a0', 5); for (const sd of F.sides) for (const q of sd.tiles) if (!sd.broken && seen(q.x, q.y)) dot(q.x, q.y, '#d8c8a0', 3); for (const c of F.corners) if (seen(c.x, c.y)) dot(c.x, c.y, '#d8c8a0', 4); }
       if (ex.defense && !ex.defense.o.lost && seen(ex.defense.o.x, ex.defense.o.y)) dot(ex.defense.o.x, ex.defense.o.y, '#3ab8a8', 6);
       for (const sp of ex.spots || []) if (!sp.done && seen(sp.x, sp.y)) dot(sp.x, sp.y, sp.kind === 'captive' ? '#ffd36a' : '#c89aff', 5);
@@ -2756,6 +2916,7 @@
       for (const u of ex.enemies) if (u.alive && seen(u.x, u.y)) dot(u.x, u.y, u.elite || u.thief ? '#ffb020' : '#ff7a5a', u.elite || u.thief ? 5 : 3);
       for (const u of ex.heroes) if (u.alive) dot(u.x, u.y, '#ffffff', 4);
     },
+    climbInfo() { return climb ? { t: climb.t, drop: !!climb.drop, a: climb.c.a, b: climb.c.b, solo: !!climb.c.solo, roles: Object.fromEntries(Object.entries(climb.tr).map(([id, q]) => [id, q.r + (climbRole(units[id].u) ? '' : '済')])) } : null; }, ledgePos(d, h) { return ledgeObj && world ? world.toScreen(new THREE.Vector3(...Object.values(ledgeAt(d, h)))) : null; },      // テスト用
     screenPos(uid) { const r = units[uid]; if (!r || !world) return null; const p = r.mesh.position.clone(); p.y += r.h * 0.5; return world.toScreen(p); },
     tileScreenPos(tx, ty) { if (!ex || !world) return null; return world.toScreen(toWorld(tx, ty, ex.map)); },
     get world() { return world; },

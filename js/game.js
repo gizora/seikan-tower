@@ -1925,6 +1925,7 @@
           shards = Math.round(repeatShards(fi) * rm);
         }
       }
+      const chestGold = extra.chest && survivors.length && !daily && !region && !extra.trial ? Math.round(floorGold(fi) * 0.2 * rm) : 0; gold += chestGold;      // 第116版: 崖の上の宝箱
       s.gold += gold;
       s.gems += gems;
       s.shards += shards;

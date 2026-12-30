@@ -162,6 +162,8 @@
     // 第74版: 錬金のミニゲーム。大釜の泡・刻む音・瓶の音・注ぐ音・うまくいった音・外れの音
     bubble() { const o = make(0.7); pops(o, { count: 14, span: 0.6, amp: 0.6, fmin: 180, fmax: 700 }); thump(o, { f0: 140, f1: 90, drop: 0.05, dec: 0.08, amp: 0.3, at: 0.1 }); return norm(o); },
     chop() { const o = make(0.25); thump(o, { f0: 240, f1: 120, drop: 0.01, dec: 0.03, amp: 1 }); burst(o, { from: 5000, to: 1500, fall: 0.01, dec: 0.02, amp: 0.6, hp: 900 }); return norm(o); },
+    grab() { const o = make(0.22); thump(o, { f0: 320, f1: 150, drop: 0.01, dec: 0.03, amp: 0.6 }); burst(o, { from: 3800, to: 900, fall: 0.012, dec: 0.03, amp: 1, hp: 500 }); return norm(o); },      // 第116版: 手をつかむ・宝箱が開く
+    chest() { const o = make(1.3); thump(o, { f0: 190, f1: 90, drop: 0.02, dec: 0.06, amp: 0.7 }); burst(o, { from: 1800, to: 600, fall: 0.12, dec: 0.09, amp: 0.5 }); arpGlass(o, [784, 988, 1175, 1568], 0.08, 0.5, 0.5); return norm(o); },
     clink() { const o = make(0.6); bells(o, glass(2093, 0.4, 0.3), { attack: 0.001 }); return norm(o); },
     pourL() { const o = make(0.9); burst(o, { from: 1600, to: 700, fall: 0.6, dec: 0.5, amp: 0.8, attack: 0.08 }); pops(o, { count: 30, span: 0.8, amp: 0.25, fmin: 500, fmax: 1800 }); return norm(o); },
     brewGood() { const o = make(0.7); arpGlass(o, [1046.5, 1318.5, 1568], 0.05, 0.35, 0.45); return norm(o); },
@@ -221,7 +223,7 @@
     hit: [0.106, 1], crit: [0.2, 1], shot: [0.056, 1], miss: [0.057, 1], heal: [0.062, 1], skill: [0.061, 1], death: [0.135, 1], heroDown: [0.124],
     inspire: [0.18], levelup: [0.076], victory: [0.18], defeat: [0.096], warning: [0.12], promote: [0.14],
     anvil: [0.14, 1], anvilGood: [0.11, 1], anvilMiss: [0.1, 1], quench: [0.09], forgeFire: [0.07],   // 第72版: 鍛冶のミニゲーム
-    bubble: [0.06, 1], chop: [0.09, 1], clink: [0.07, 1], pourL: [0.06], brewGood: [0.07, 1], brewMiss: [0.08, 1],   // 第74版: 錬金のミニゲーム
+    bubble: [0.06, 1], chop: [0.09, 1], clink: [0.07, 1], grab: [0.12, 1], chest: [0.12], pourL: [0.06], brewGood: [0.07, 1], brewMiss: [0.08, 1],   // 第74版: 錬金のミニゲーム
   };
   // 第76版: 音のファイルで鳴らす音とその大きさ（いまの音と、いちばん大きい 80ms の強さがそろうように計算した）
   const FILES = { hit: 0.149, crit: 0.124, shot: 0.05, heal: 0.065, skill: 0.073, death: 0.189, quench: 0.124, bubble: 0.076, pourL: 0.084 };

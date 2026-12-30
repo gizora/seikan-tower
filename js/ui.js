@@ -846,14 +846,15 @@
     const injured = S().party.filter(id => id && Game.isInjured(id));
     openModal(`
       <h2 id="modal-title">${i + 1}階 <span class="muted">${esc(f.name)}</span></h2>
-      ${(() => { const m = missionOf(i); return `<div class="ftags"><span class="ftag mission ${m && m.known ? '' : 'unknown'}">任務：${m && m.known ? esc(m.name) : '？？？'}</span>${m && !m.known ? `<span class="ftag">手掛かり ${m.need} 点でわかる</span>` : ''}${bossKey ? '<span class="ftag boss">ボス</span>' : ''}<span class="ftag">敵 Lv${f.lv}</span>${i < S().cleared ? '<span class="ftag done">クリア済み</span>' : ''}</div>`; })()}
+      ${(() => { const m = missionOf(i); return `<div class="ftags"><span class="ftag mission ${m && m.known ? '' : 'unknown'}">任務：${m && m.known ? esc(m.name) : '？？？'}</span>${m && !m.known ? `<span class="ftag">手掛かり ${m.need} 点でわかる</span>` : ''}${bossKey ? '<span class="ftag boss">ボス</span>' : ''}${D.CLIFF_FLOORS.includes(i) ? '<span class="ftag">協力の階</span>' : ''}<span class="ftag">敵 Lv${f.lv}</span>${i < S().cleared ? '<span class="ftag done">クリア済み</span>' : ''}</div>`; })()}
       ${storyBoxHTML(i)}
       ${i >= D.ABYSS.from ? `<p class="note abyss-note">${esc(D.ABYSS.name)}: <b>覚醒した英雄</b>と<b>S ランクの武器</b>でないと、攻撃がほとんど通らない</p>` : ''}
+      ${D.CLIFF_FLOORS.includes(i) ? '<p class="note">崖が2つある。<b>仲間を踏み台にして登り、上から引き上げないと先へ進めない</b>（2人以上で挑む）</p>' : ''}
       <p class="rewards">報酬　${ic('gold')}${num(Math.round(floorGold(i) * rm))}　${ic('shards')}${Math.round((first ? firstClearShards(i) : repeatShards(i)) * rm)}${first ? `　${ic('gems')}${Math.round(firstClearGems(i) * rm / 10) * 10}` : ''}</p>
       ${partyBoxHTML()}
       <div class="modal-actions">
         <button type="button" class="btn" data-action="party">編成</button>
-        <button type="button" class="btn btn-gold" data-action="start" data-floor="${i}" ${ids.length ? '' : 'disabled'}>挑戦</button>
+        <button type="button" class="btn btn-gold" data-action="start" data-floor="${i}" ${ids.length >= (D.CLIFF_FLOORS.includes(i) ? 2 : 1) ? '' : 'disabled'}>挑戦</button>
       </div>`, { back: towerModal, focus: ids.length ? '[data-action="start"]' : '[data-action="party"]' });
   }
   /** 第34版: 区域の大地図に出かける前の画面 */
@@ -1450,6 +1451,7 @@
       this.trialId = trialId || null;
       if (trialId) party = [{ def: D.heroById[trialId], owned: Game.owned(trialId) }];
       if (!party.length) { toast('塔に行ける英雄がいません'); return; }
+      if (dailyTier == null && !trialId && !regionKey && D.CLIFF_FLOORS.includes(floorIndex) && party.length < 2) { toast('協力の階には、けがをしていない英雄が2人以上必要'); return; }
       let extra = {};
       this.daily = null;
       if (dailyTier != null) {
@@ -1489,7 +1491,7 @@
       { const bn = $('#x-banner'); bn.className = 'banner'; bn.innerHTML = ''; }   // 第44版: 前の「勝利」「撤退」が入り直すと再生されていた
       $('#x-warn').innerHTML = ''; this.menaced = new Set(); this.menace = []; this.menaceAt = 0;
       $('#x-proposal').hidden = true;
-      Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y) });
+      Field.mount($('#field'), { onTapUnit: (uid) => this.tapUnit(uid), onTapGround: (x, y) => this.tapGround(x, y), onTapLedge: () => this.tapLedge() });
       Field.load(this.ex); Field.transferIn();
       syncFieldViewBtn();
       this.renderList();
@@ -1811,6 +1813,12 @@
       if (this.cmd && this.cmd.mode === 'target' && u.side === 'enemy') { this.issue('target', uid); return; }
       if (u.side === 'hero') this.openCmd(uid);
     },
+    /** 第116版: 崖をタップ → 「あの崖を登れ」 */
+    tapLedge() {
+      const x = this.ex; if (!x || this.ending || (this.cmd && this.cmd.mode)) return;
+      const r = x.climbOrder(), msg = { few: 'ひとりでは登れない。2人以上いるときに登れる', foes: '近くに敵がいる。戦いが終わってから登れる', tired: 'いまは登れない。傷が癒えて落ち着くのを待とう', left: 'この段に、まだやることが残っている', now: 'もう登りはじめている' }[r.reason];
+      if (r.ok) toast('崖を登るように指示した'); else if (msg) toast(msg);
+    },
     tapGround(tx, ty) {
       const x = this.ex;
       if (!x || this.ending) return;
@@ -1945,7 +1953,7 @@
         ${rg ? `<p class="muted center">${esc(x.label)}・探索 ${rg.pct}%・潰した巣 +${rg.newCamps}（${rg.cleared.length}/${rg.camps}）・物資の箱 +${rg.newCaches}（${rg.taken.length}/${rg.caches}）</p>
           <p class="muted center">拠点 ${rg.outposts}${rg.raidsWon || rg.raidsLost ? `・防衛 ${rg.raidsWon}勝 ${rg.raidsLost}敗` : ''}</p>
           ${(rg.lost || []).length ? `<p class="note">奪われた拠点: ${rg.lost.map(esc).join('・')}（巣に戻った。潰せば取り返せる）</p>` : ''}` : ''}
-        <p class="muted center" ${rg ? 'hidden' : ''}>${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}</p>
+        <p class="muted center" ${rg ? 'hidden' : ''}>${esc(x.label)}・任務「${esc(md.name)}」${e.mission.done ? '達成' : e.mission.revealed ? '未達成' : 'は不明のまま'}${reward.firstClear ? '・初クリア' : ''}${daily ? `・物資の箱 ${e.caches}/3` : e.clues ? `・手掛かり ${e.clues}` : ''}${e.chest ? '・崖の宝箱' : ''}</p>
         ${e.story && win && e.mission.done ? `<p class="story-done result-story">${esc(e.story.done)}</p>` : ''}
         ${reward.worldSaved ? `<p class="note gold">世界「${esc(S().base.name)}」を救った</p>` : ''}
         ${reward.freedZone && !reward.worldSaved ? `<p class="note gold">${esc(reward.freedZone.name)}を取り戻した${reward.freedZone.natives.length ? `（${reward.freedZone.natives.map(nameOf).join('・')} ♥+10）` : ''}</p>` : ''}

@@ -603,7 +603,8 @@
   const FORGE_POSE = /^(hammer|bellow|quench)_[0-9]+$/, FORGE_PACE = { shiel: 1.1, iris: 1, valen: 1.16, karina: .86 };
   const FORGE_BEAT = { hammer: [.12, .1, .1, .1, .14, .05, .07, .1, .1, .12, .09, .11], bellow: [.2, .1, .1, .1, .2, .25, .12, .12, .12, .15], quench: [.25, .9, .15, .13, .35, .08, .28, .28, .28, .28, .18, .1, .8, .6, .1, .2] };
   // 第111版: 錬金場（alch）と倉庫（stor）の動き。stir 釜を混ぜる・grind すりつぶす・check びんを見る・lift 持ち上げる・haul 運ぶ・shelf 棚に置く・write 帳面
-  const WORK_POSE = /^(?:(stir|grind|check)|(lift|haul|shelf|write)|(pick|load|push))_[0-9]+$/, WORK_PACE = { shiel: 1.12, iris: 1, valen: 1.08, karina: .88 };
+  const PACK_LEAN = { help_1: 34, help_2: 86, help_3: 86, help_4: 86, help_5: 86, help_6: 60, help_7: 32, help_8: 18, hang_0: 22, hang_9: 22, scale_8: 22, boost_2: 12, boost_4: 14 };      // 第116版: 体の傾き（背負った武器も傾ける）
+  const WORK_POSE = /^(?:(stir|grind|check)|(lift|haul|shelf|write)|(pick|load|push)|(boost|scale|hang|help))_[0-9]+$/, WORK_PACE = { shiel: 1.12, iris: 1, valen: 1.08, karina: .88 };
   const WORK_BEAT = { pick: [.18, .10, .10, .12, .24, .05, .05, .16, .16, .12, .12], load: [.16, .12, .26, .14, .13, .13, .08, .22, .16, .14, .14], stir: Array(12).fill(.14), grind: [.12, .12, .12, .12, .12, .12, .12, .12, .2, .1, .18, .14], check: [.4, .3, .13, .13, .4, .24, .24, .24, .24, 1.1, .7, .15, .3, 1.1], write: [.16, .14, .14, .2, .16, .14, .14, .14, .2, .5, 1.1, .9, .8, .2] };
   const SITG_BEAT = { shiel: [.3, .35, .7, .3, .8, .3, .3, .5, .2, .2], iris: [.12, .12, .3, .5, .12, .25, .3, .3, .2, .2], valen: [.15, .3, .2, .5, .5, .4, .2, .3, .2, .15], karina: [.15, .2, .1, .3, .3, .3, .3, .12, .3, .2] };
   const MEAL_BEAT = [.4, .3, .12, .2, .25, .16, .24, .24, .24, .24, .3, .2], SIT_CYCLE = 15;
@@ -633,7 +634,7 @@
   function artCanvas(def, pose, w) {
     const A = HART[def.art], I = heroImg[def.art];
     if (FORGE_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose, 'forge'); if (c) return c; pose = 'idle0'; }
-    { const m = WORK_POSE.exec(pose); if (m) { const c = roomCanvas(A, I, def.art, pose, m[1] ? 'alch' : m[2] ? 'stor' : 'mine'); if (c) return c; pose = 'idle0'; } }
+    { const m = WORK_POSE.exec(pose); if (m) { const c = roomCanvas(A, I, def.art, pose, m[1] ? 'alch' : m[2] ? 'stor' : m[3] ? 'mine' : 'climb'); if (c) return c; pose = 'idle0'; } }
     if (ROOM_POSE.test(pose)) { const c = roomCanvas(A, I, def.art, pose); if (c) return c; pose = pose[0] === 'n' ? 'sleep' : pose[0] === 'm' ? (/_(3|4)$/.test(pose) ? 'eat1' : 'eat0') : 'sit'; }      // 届くまでは今までの絵
     if (ANIM_POSE.test(pose) && animOk(def, w)) return animCanvas(A, I, pose, w, animSetFor(def, w));
     if (DIR_POSE.test(pose) && dirOk(def)) return animCanvas(A, I, pose, w, 'dir');
@@ -1038,6 +1039,23 @@
     heroCanvasBare(id, pose) {
       const def = D.heroById[id]; if (!(def && def.art && HART[def.art])) return this.heroCanvasWide(id, pose);
       const k = 'hw:' + id + ':' + pose + ':bare' + (artReady ? '' : '?'); if (!cache[k]) cache[k] = artCanvas(def, pose, null); return cache[k];
+    },
+    /** 第116版: 武器を背負った絵（崖を登るとき）。小さい武器（短い杖・宝珠・聖典・短剣・籠手）はしまう */
+    heroCanvasPack(id, pose) {
+      const def = D.heroById[id], w = weaponSource ? weaponSource(id) : null, b = this.heroCanvasBare(id, pose);
+      if (!w || !artReady || !ART || !ART.big || !(def && def.art && HART[def.art]) || !b.width) return b;
+      const k = 'hp:' + id + ':' + pose + ':' + w.type + w.tier + (w.mat || '') + ':' + (b.hd ? 1 : 0); if (cache[k]) return cache[k];
+      const n = b.hd ? 2 : 1, F = b.width / n, pad = 48, c = document.createElement('canvas'), x = (c.width = c.height = (F + pad) * n, c.getContext('2d')); c.hd = b.hd; c.fit = (F + pad) / F; x.imageSmoothingEnabled = false; x.scale(n, n); x.translate(pad / 2, pad);
+      const g = this.workGrip(id, 'climb', pose), h = (g && g.hip) || [48, 47], a = PACK_LEAN[pose] || 0, r = a * Math.PI / 180, at = (dx, dy) => [h[0] + dx * Math.cos(r) - dy * Math.sin(r), h[1] + dx * Math.sin(r) + dy * Math.cos(r)], put = (type, p, deg) => putWeapon(x, w, type, p[0], p[1], deg + a, ART.big, bigImg);
+      switch (w.type) {
+        case 'sword': case 'katana': { const p = at(-8, -25); drawSheath(x, { sx: p[0], sy: p[1], sa: 98 + a }, 'sheathed'); break; }
+        case 'shield': { const p = at(-7, -26), q = at(-8, -11), s = Math.sin(r), m = Math.cos(r); drawSheath(x, { sx: p[0], sy: p[1], sa: 98 + a }, 'sheathed'); putPlated(x, w, 'shieldBody', q[0], q[1], [.42 * m, .42 * s, s, -m, -.9 * m, -.9 * s, .43], 2, ART.big, bigImg); break; }
+        case 'greatsword': case 'axe': case 'mace': put(w.type, at(-7, -26), 104); break;
+        case 'spear': case 'fork': case 'staff': put(w.type, at(-8, -12), -98); break;
+        case 'bow': case 'crossbow': { const p = at(-7, -12); putPlated(x, w, w.type, p[0], p[1], tiltOf(170 + a), 0, ART.big, bigImg); break; }
+        default: break;
+      }
+      x.drawImage(b, 0, 0, F, F); return (cache[k] = c);
     },
     /** くつろぎの絵がある英雄か・もう届いているか */
     hasRoomAnim(id) { const def = D.heroById[id], A = def && HART[def.art]; return !!(A && A.hd && A.hd.includes('room')); },
