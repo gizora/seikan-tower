@@ -418,6 +418,12 @@
       try { fire(name, arg); } catch (e) { /* 音が出なくても遊べる */ }
       warm();
     },
+    /** 第120版: 大きさ・高さ・始まるまでの秒を決めて鳴らす（鍛冶のミニゲーム）。続けて打つほど高くなる音などに使う */
+    tone(name, vol, rate, at) {
+      if (!ok() || !BUILD[name]) return;
+      const go = () => { try { const fb = fileBufs[name]; voice(fb || buffer(name, () => BUILD[name]()), (fb ? FILES[name] : (MIX[name] || [0.25])[0]) * (vol == null ? 1 : vol), 0, rate || 1); } catch (e) { /* 音が出なくても遊べる */ } };
+      if (at) setTimeout(() => { if (ok()) go(); }, at * 1000); else go();
+    },
     /** 塔の中の出来事 → 音（js/sound.js と同じ割り当て） */
     event(e) {
       switch (e.type) {

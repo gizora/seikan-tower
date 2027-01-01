@@ -776,6 +776,20 @@
     { need: { wood: 40, starIron: 60, mana: 80 },   mats: 3, smith: 2 },
     { need: { wood: 50, orichalcum: 3, mana: 120 }, mats: 4, smith: 3 },
   ];
+  // ---------- 第120版: 合金（主な鉱石に、ほかの鉱石を 2 つまで混ぜる） ----------
+  //   番号は鉱石の段（1 鉄・2 鋼・3 銀・4 ミスリル・5 星鉄・6 オリハルコン）。混ぜる量は、その鉱石で作るときの 1/3
+  //   fx = 混ぜた鉱石ごとに付く効き目。主な鉱石より格上の鉱石を混ぜると、もとの等級が 1 つ上がる
+  const ALLOY_MAX = 2;
+  const ALLOY_ORE = { 1: { key: 'ore', n: 8, fx: { hp: 0.02 } }, 2: { key: 'steel', n: 1, fx: { def: 0.03 } }, 3: { key: 'silver', n: 13, fx: { crit: 0.01 } }, 4: { key: 'mithril', n: 17, fx: { spd: 0.015 } }, 5: { key: 'starIron', n: 20, fx: { cd: 0.02 } }, 6: { key: 'orichalcum', n: 1, fx: { atk: 0.03 } } };
+  //   相性のいい組み合わせ（どれが主でもよい）。名前が変わり、さらに効き目が付く。3 つそろう物を先に、2 つの物は下にあるほど優先
+  const ALLOYS = [
+    { set: '123', name: '三重鋼', fx: { hp: 0.02, def: 0.03 } }, { set: '345', name: '月星銀', fx: { crit: 0.02, spd: 0.02 } }, { set: '456', name: '神代金', fx: { atk: 0.04, cd: 0.03 } },
+    { set: '12', name: '重ね鋼', fx: { def: 0.02 } }, { set: '13', name: '白鉄', fx: { hp: 0.02 } }, { set: '23', name: '月鋼', fx: { crit: 0.01 } }, { set: '34', name: '聖銀', fx: { cd: 0.02 } },
+    { set: '25', name: '隕鋼', fx: { atk: 0.02 } }, { set: '45', name: '蒼星銀', fx: { spd: 0.02 } }, { set: '56', name: '星辰金', fx: { atk: 0.03 } }];
+  /** 混ぜる鉱石の並びを整える（主な鉱石と同じ物・重なり・多すぎる分を除く。なければ null） */
+  const cleanAlloy = (tier, a) => { if (!Array.isArray(a) || !(tier >= 1)) return null; const o = [...new Set(a.map(Number))].filter(t => ALLOY_ORE[t] && t !== tier).slice(0, ALLOY_MAX).sort(); return o.length ? o : null; };
+  /** できる合金（相性のいい組み合わせがなければ null） */
+  const alloyOf = (tier, a) => { a = cleanAlloy(tier, a); if (!a) return null; const s = a.concat(tier).sort().join(''); return ALLOYS.find(A => A.set === s) || ALLOYS.filter(A => A.set.length === 2 && [...A.set].every(c => s.includes(c))).pop() || null; };
   // 防具の種類ごとの、鉱石の量の倍率と、魔物の素材の追加（革鎧とローブは鉱石が少なく、素材を多く使う）
   const ARMOR_NEED = { mail: { ore: 0.8, mats: 0 }, plate: { ore: 1.3, mats: 0 }, leather: { ore: 0.4, mats: 1 }, robe: { ore: 0.3, mats: 1, mana: 10 } };
   // ---------- 第74版: 等級（E- 〜 S+ の 18 段）。装備とポーションの強さは等級で決まる ----------
@@ -804,12 +818,18 @@
     { name: '地獄級',   wide: 0.66, speed: 1.4,  raise: 8 },
     { name: '超地獄級', wide: 0.55, speed: 1.55, raise: 10 },
   ];
+  // 第120版: S級の条件（鍛冶だけ）。どれも出来が Excellent（作る英雄の腕を足して 90 点以上）のとき。diff = 要る難易度。S+ は合わせ打ちの成功と、ボスの素材も要る。満たさなければ A+ で止まる
+  const S_RULE = [{ g: 15, diff: 3 }, { g: 16, diff: 5 }, { g: 17, diff: 6, awase: true, boss: true }];
+  // 出来の評価（完成画面）。点は、作る英雄の腕を足したもの
+  const FORGE_EVAL = [[90, 'Excellent'], [70, 'Great'], [40, 'Good'], [-1, 'Poor']];
+  // 種類ごとの、槌で打つ回数（大きい物・長い物ほど多い）。難易度が 3 つ上がるごとに 1 回増える
+  const FORGE_HITS = { sword: 6, greatsword: 9, katana: 8, axe: 7, spear: 7, shield: 7, mace: 7, daggers: 5, knuckle: 5, bow: 6, crossbow: 7, staff: 6, wand: 5, orb: 4, tome: 5, mail: 8, plate: 10, leather: 5, robe: 5 };
   // ミニゲームの工程（鍛冶とポーション）。mech = 遊び方の種類（同じ遊び方でも絵が違う）
   const CRAFT_PHASES = {
     hammer:  { name: '槌打ち',     mech: 'ring' },    heat:    { name: '火入れ',   mech: 'needle' },  quench: { name: '焼き入れ', mech: 'color' },
     grind:   { name: '研ぎ',       mech: 'sweep' },   fold:    { name: '折り返し', mech: 'rhythm' },  engrave: { name: '彫金', mech: 'circle' },
     enchant: { name: '魔力の付与', mech: 'balance' }, polish:  { name: '仕上げ磨き', mech: 'react' }, pour:   { name: '流し込み', mech: 'pour' },
-    stir:    { name: 'かき混ぜる', mech: 'circle' },  simmer:  { name: '煮込む',   mech: 'balance' }, chop:   { name: '刻む',     mech: 'sweep' },
+    stir:    { name: 'かき混ぜる', mech: 'spin' },  simmer:  { name: '煮込む',   mech: 'balance' }, chop:   { name: '刻む',     mech: 'sweep' },
     measure: { name: '計る',       mech: 'pour' },    color:   { name: '色を見る', mech: 'color' },   infuse: { name: '魔力を注ぐ', mech: 'ring' },
     strain:  { name: '漉す',       mech: 'react' },   bottle:  { name: '瓶に詰める', mech: 'rhythm' },
   };
@@ -821,6 +841,69 @@
     magic: { name: '魔法鍛冶',     icon: '', lv: 3, ore: 1,   mana: 12, fx: { weapon: { cd: 0.03 }, armor: { cd: 0.03 } }, order: ['enchant', 'hammer', 'heat', 'quench', 'engrave', 'grind', 'fold', 'polish'], note: '魔石を込める。技の待ち時間が短くなる' },
   };
   const FORGE_METHOD_ORDER = ['forge', 'cast', 'fold', 'magic'];
+  // ---------- 第120版: S級（S-・S・S+）の武器と防具に付く、特別な名前（銘） ----------
+  //   「霊剣『狼哭』」= 格の言葉（種類 × S-/S/S+）＋ 銘（素材の字 × 種類の字）。S+ には二つ名も付く。保存するのは銘の漢字だけで、読み・格・説明は計算で出す
+  const EPI_G = 15;
+  const EPI_RANK = { sword: ['名剣', '霊剣', '神剣'], greatsword: ['剛剣', '覇剣', '天剣'], katana: ['名刀', '妖刀', '神刀'], axe: ['戦斧', '覇斧', '神斧'], spear: ['名槍', '霊槍', '神槍'],
+    shield: ['守剣', '聖盾', '神盾'], mace: ['聖鎚', '霊鎚', '神鎚'], daggers: ['双刃', '霊刃', '神刃'], knuckle: ['闘拳', '霊拳', '天拳'], bow: ['名弓', '霊弓', '神弓'], crossbow: ['強弩', '霊弩', '神弩'],
+    staff: ['名杖', '霊杖', '神杖'], wand: ['銀枝', '霊枝', '神枝'], orb: ['宝珠', '霊珠', '神珠'], tome: ['聖典', '秘典', '神典'], fork: ['名具', '霊具', '神具'],
+    mail: ['名鎧', '霊鎧', '神鎧'], plate: ['剛鎧', '覇鎧', '天鎧'], leather: ['影衣', '霊装', '神装'], robe: ['法衣', '霊衣', '神衣'] };
+  const EPI_HEAD = { 狼: 'ろう', 獣: 'じゅう', 鬼: 'き', 凶: 'きょう', 呪: 'じゅ', 妖: 'よう', 古: 'こ', 冥: 'めい', 剛: 'ごう', 霊: 'れい', 幽: 'ゆう', 霜: 'そう', 凍: 'とう', 岩: 'がん', 嵐: 'らん', 宵: 'しょう',
+    影: 'えい', 炎: 'えん', 魔: 'ま', 焔: 'えん', 紅: 'こう', 海: 'かい', 蒼: 'そう', 風: 'ふう', 天: 'てん', 星: 'せい', 銀: 'ぎん', 虚: 'きょ', 淵: 'えん', 無: 'む', 王: 'おう', 竜: 'りゅう', 雷: 'らい',
+    氷: 'ひょう', 涙: 'るい', 巨: 'きょ', 潮: 'ちょう', 聖: 'せい', 勇: 'ゆう', 暁: 'ぎょう' };
+  const EPI_MAT = { goblinClaw: '鬼凶', wolfFang: '狼獣', cursedCharm: '呪妖', oldBone: '古冥', orcHide: '剛獣', ghostMist: '霊幽', snowPelt: '霜凍', golemCore: '岩剛', gargoyleWing: '嵐宵', cursedBone: '冥影', impHorn: '炎魔',
+    lavaCore: '焔紅', seaScale: '海蒼', harpyFeather: '風嵐', skyCrystal: '天蒼', starSand: '星銀', ruinShard: '虚淵', ruinCrystal: '虚無', kingTusk: '王鬼', dragonBone: '竜雷', witchTear: '氷涙', ogreHide: '鬼剛',
+    shadowGem: '影宵', giantHeart: '巨雷', serpentScale: '潮竜', angelFeather: '天聖', heroBlade: '勇暁', eaterEye: '星虚' };
+  const EPI_TAIL = { 閃: 'せん', 哭: 'こく', 断: 'だん', 牙: 'が', 斬: 'ざん', 葬: 'そう', 誓: 'せい', 痕: 'こん', 絶: 'ぜつ', 月: 'げつ', 砕: 'さい', 轟: 'ごう', 衝: 'しょう', 震: 'しん', 鎮: 'ちん', 烈: 'れつ', 角: 'かく',
+    穿: 'せん', 貫: 'かん', 弦: 'げん', 翔: 'しょう', 雨: 'う', 瞬: 'しゅん', 追: 'つい', 詠: 'えい', 眼: 'がん', 灯: 'とう', 輪: 'りん', 鏡: 'きょう', 冠: 'かん', 律: 'りつ',
+    鱗: 'りん', 衛: 'えい', 護: 'ご', 帳: 'ちょう', 衣: 'い', 城: 'じょう', 殻: 'かく' };
+  const EPI_BLADE = '閃哭断牙斬葬誓痕絶月', EPI_HEAVY = '砕轟衝震鎮烈断角', EPI_SHOT = '穿弦翔雨瞬貫追哭', EPI_SPELL = '詠眼灯輪鏡冠律月', EPI_ARMOR = '鱗衛護帳衣城殻誓';
+  const EPI_FORM = { sword: EPI_BLADE, greatsword: EPI_BLADE, katana: EPI_BLADE, daggers: EPI_BLADE, shield: EPI_BLADE, axe: EPI_HEAVY, mace: EPI_HEAVY, knuckle: EPI_HEAVY, fork: EPI_HEAVY, spear: '穿角閃貫衝哭誓', bow: EPI_SHOT, crossbow: EPI_SHOT,
+    staff: EPI_SPELL, wand: EPI_SPELL, orb: EPI_SPELL, tome: EPI_SPELL, mail: EPI_ARMOR, plate: EPI_ARMOR, leather: EPI_ARMOR, robe: EPI_ARMOR };
+  // 別の意味・別の読みの言葉になってしまう組み合わせは使わない
+  const EPI_NG = new Set(['海月', '霜月', '宵月', '氷雨', '風雨', '雷雨', '涙雨', '涙眼', '天城', '岩城', '古城', '無断', '無灯', '銀輪', '獣衣', '炎衝', '焔衝', '炎翔', '焔翔', '凍衝', '凍翔', '淵衝', '淵翔', '鬼灯', '風眼', '王冠', '無冠', '無眼', '無衣', '古衣', '聖衣']);
+  const EPI_TITLE = {
+    fang: ['王の喉に届くもの', '獣の夜を継ぐもの', '血に渇くもの'], bone: ['死してなお立つもの', '墓標を越えるもの', '名もなき者の証'], hide: ['倒れざるもの', '百の傷を負うもの', '荒野を渡るもの'],
+    scale: ['砕けざるもの', '深き底に眠るもの', '大地の重みを負うもの'], spirit: ['終わらぬ夢を見るもの', '星の声を聞くもの', '夜の向こうを知るもの'], feather: ['空に還るもの', '風より先を行くもの', '落日を追うもの'] };
+  const EPI_LORE = {
+    fang:    { weapon: ['夜になると、獲物を求めて低く唸る。', '一度噛みついた敵を、決して離さない。'], armor: ['触れた刃のほうが、噛み砕かれる。', '身につけた者の鼓動に、獣の息が重なる。'] },
+    bone:    { weapon: ['振るうたび、死者の声が主の名を呼ぶ。', '折れた誓いの数だけ、重く、鋭くなる。'], armor: ['主が倒れるまで、膝をつくことを許さない。', '古い墓の静けさが、恐れを遠ざける。'] },
+    hide:    { weapon: ['どれほど打ち合っても、握る手に傷がつかない。', '荒野を渡る風の匂いが、まだ残っている。'], armor: ['受けた傷を覚え、次からは通さない。', '吹雪の夜でも、ぬくもりを失わない。'] },
+    scale:   { weapon: ['千の刃を受けても、欠けたことがない。', '地の底の熱を、今も宿している。'], armor: ['降りそそぐ矢が、雨音のように弾かれる。', '山がそこに立つように、主を守る。'] },
+    spirit:  { weapon: ['灯りのない部屋で、かすかに歌う。', '見つめた者の迷いを、静かに映す。'], armor: ['まとう者の足音が、夜に溶けて消える。', '月のない夜だけ、淡く光る。'] },
+    feather: { weapon: ['振るう前に、もう風が斬れている。', '手を離しても、地に落ちるのをためらう。'], armor: ['まとえば、体の重さを忘れる。', '高い空の冷たさが、心を澄ませる。'] } };
+  const epiKind = (it) => (it.kind === 'armor' ? 'armor' : 'weapon');
+  const epiFam = (it) => { const M = it.mat && MATERIALS[it.mat]; return M && EPI_TITLE[M.fam] ? M.fam : 'spirit'; };
+  const epiHash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0; h ^= h >>> 15; h = Math.imul(h, 2246822507) >>> 0; return (h ^ (h >>> 13)) >>> 0; };
+  const epiOK = (a, b, pre) => a !== b && EPI_HEAD[a] !== EPI_TAIL[b] && !EPI_NG.has(a + b) && a + b !== pre;
+  const EPI_GEN = ['', '二代', '三代', '四代', '五代', '六代', '七代', '八代', '九代'];
+  // カタカナの銘（武器だけ）: 素材の字ごとの頭 × 武器の種類ごとの結び。「霊剣『ヴォルグザード』」
+  const KANA_HEAD = { 狼: 'ヴォルグ', 獣: 'ベスティ', 鬼: 'オーグ', 凶: 'マリグ', 呪: 'カース', 妖: 'フェイ', 古: 'アルケ', 冥: 'ネクロ', 剛: 'ガルド', 霊: 'ファント', 幽: 'レイス', 霜: 'フリム', 凍: 'グラキ', 岩: 'ゴルム', 嵐: 'テンペ', 宵: 'ヴェスパ',
+    影: 'ノクス', 炎: 'フラム', 魔: 'デモル', 焔: 'イグニ', 紅: 'ルベル', 海: 'マリス', 蒼: 'アズル', 風: 'ゼフィ', 天: 'セレス', 星: 'ステラ', 銀: 'アルジェ', 虚: 'ヴォイド', 淵: 'アビス', 無: 'ニヒル', 王: 'レグナ', 竜: 'ドラグ', 雷: 'ヴォルト',
+    氷: 'クリオ', 涙: 'ラクリマ', 巨: 'ギガン', 潮: 'タイダ', 聖: 'サンクト', 勇: 'ヴァリア', 暁: 'アウロ' };
+  const KANA_BLADE = ['ザード', 'ヴェイン', 'リオン', 'レイザ', 'グラム'], KANA_HEAVY = ['ガント', 'ブレイク', 'ドーン', 'クラッド', 'ヴァルク'], KANA_SHOT = ['ストレイ', 'ウィング', 'ヴォレイ', 'フィール', 'シルフ'], KANA_SPELL = ['ロード', 'ルーン', 'エイル', 'ノート', 'セイン'];
+  const KANA_FORM = { sword: KANA_BLADE, greatsword: KANA_BLADE, katana: KANA_BLADE, daggers: KANA_BLADE, shield: KANA_BLADE, axe: KANA_HEAVY, mace: KANA_HEAVY, knuckle: KANA_HEAVY, fork: KANA_HEAVY, spear: ['ランス', 'スティング', 'グニル', 'ヴェイン', 'ザイン'],
+    bow: KANA_SHOT, crossbow: KANA_SHOT, staff: KANA_SPELL, wand: KANA_SPELL, orb: KANA_SPELL, tome: KANA_SPELL };
+  const KANA_NG = new Set(['ヴォルトリオン']);
+  /** つなぎ目で同じ音が続くものと、ほかで知られた名前になるものは使わない */
+  const kanaNames = (heads, type) => heads.flatMap(a => (KANA_FORM[type] || []).map(b => [KANA_HEAD[a], b]).filter(([a, b]) => a && a[a.length - 1] !== b[0] && !KANA_NG.has(a + b)).map(([a, b]) => a + b));
+  const KANA_ALL = new Set(Object.keys(KANA_FORM).flatMap(t => kanaNames(Object.keys(KANA_HEAD), t)));
+  const epiSplit = (s) => { const m = /^(.*?)([二三四五六七八九]代)?$/.exec(s); return [m[1], m[2] || '']; };
+  const epiKana = (s) => typeof s === 'string' && KANA_ALL.has(epiSplit(s)[0]);
+  /** 銘として正しいか（保存を読むとき） */
+  const epiValid = (s) => { if (typeof s !== 'string') return false; if (epiKana(s)) return true; const c = [...s]; return !!EPI_HEAD[c[0]] && !!EPI_TAIL[c[1]] && EPI_GEN.includes(c.slice(2).join('')); };
+  /** 銘を決める。used = いま持っている銘（重ならないように）、seed = 同じ物ならいつも同じ銘になるように */
+  function makeEpithet(it, used, seed) {
+    const pre = (MATERIALS[it.mat] || {}).pre, tails = [...(EPI_FORM[it.type] || (epiKind(it) === 'armor' ? EPI_ARMOR : EPI_BLADE))], own = [...(EPI_MAT[it.mat] || '星暁蒼')];
+    const names = (heads) => heads.flatMap(a => tails.filter(b => epiOK(a, b, pre)).map(b => a + b));
+    const h = epiHash(seed), pick = (a) => { for (let i = 0; i < a.length; i++) { const n = a[(h + i) % a.length]; if (!used.has(n)) return n; } return null; };
+    // 武器は、半分くらいがカタカナの銘になる。どちらかを使い切ったら、もう片方から選ぶ
+    const kanji = names(own), kana = epiKind(it) === 'weapon' ? kanaNames(own, it.type) : [], first = kana.length && (h >>> 9) % 2 ? kana : kanji, mine = kanji.concat(kana), n = pick(first) || pick(mine);
+    if (n) return n;
+    for (const g of EPI_GEN.slice(1)) { const m = pick(mine.map(x => x + g)); if (m) return m; }   // 使い切ったら「狼哭二代」
+    return mine[h % mine.length];
+  }
+
   // 第74版: ポーション。工程の順・要る薬草の数・もとの等級（回復の量は等級で上下する: 1 つにつき 4%）・錬金の練度
   // 作る英雄の腕（0〜1）の効き方。width = 当たりの幅が最大で何倍広がるか、time = 動きが最大で何倍ゆっくりになるか、points = 点に最大で足す分
   const FORGE_SKILL = { width: 0.8, time: 0.35, points: 12 };
@@ -1181,6 +1264,27 @@
       if (it.g != null) return Math.max(0, Math.min(GRADE_MAX, Math.round(it.g)));
       const base = (kind === 'armor' ? GRADE_BASE_A : GRADE_BASE_W)[it.tier] || 0;
       return Math.max(0, Math.min(GRADE_MAX, base + (it.q != null ? (Q_OFF[it.q] || 0) : 0)));
+    },
+    // 第120版: S級の特別な名前
+    ALLOY_MAX, ALLOY_ORE, ALLOYS, cleanAlloy, alloyOf, S_RULE, FORGE_EVAL, FORGE_HITS, EPI_G, EPI_MAT, EPI_FORM, EPI_RANK, EPI_HEAD, EPI_TAIL, KANA_HEAD, KANA_FORM, KANA_ALL, makeEpithet, epiValid,
+    isNamed(it) { return !!it && !!it.epi && data.itemGrade(it, epiKind(it)) >= EPI_G; },
+    /** S級の名前の中身 { rank: '霊剣', name: '狼哭', read: 'ろうこく', title: S+ だけの二つ名, full: '霊剣「狼哭」' }。S級でなければ null */
+    epithet(it) {
+      if (!data.isNamed(it)) return null;
+      const g = data.itemGrade(it, epiKind(it)), c = [...it.epi], gen = c.slice(2).join(''), rank = (EPI_RANK[it.type] || EPI_RANK[epiKind(it) === 'armor' ? 'mail' : 'sword'])[g - EPI_G];
+      const T = EPI_TITLE[epiFam(it)];
+      return { rank, name: it.epi, kana: epiKana(it.epi), read: epiKana(it.epi) ? '' : EPI_HEAD[c[0]] + EPI_TAIL[c[1]] + (gen ? { 二: 'に', 三: 'さん', 四: 'よん', 五: 'ご', 六: 'ろく', 七: 'なな', 八: 'はち', 九: 'きゅう' }[gen[0]] + 'だい' : ''),
+        title: g >= GRADE_MAX ? T[epiHash(it.epi) % T.length] : '', full: rank + '「' + it.epi + '」' };
+    },
+    /** 装備の説明（1〜3 文の配列）。どの等級にも付き、S級は言い伝えの文になる */
+    itemDesc(it) {
+      if (!it) return [];
+      const kind = epiKind(it), armor = kind === 'armor', W = armor ? ARMORS[it.type] || ARMORS.mail : WEAPONS[it.type], M = it.mat && MATERIALS[it.mat];
+      const ore = (armor ? EQUIP_TIERS : WEAPON_TIERS)[it.tier].name, how = { cast: '型に流して作った', fold: '幾度も折り返して鍛えた', magic: '魔力を込めて鍛えた' }[it.method] || (it.tier ? '鍛えた' : '削り出した'), mix = cleanAlloy(it.tier, it.alloy);
+      const made = `${it.smith ? it.smith + 'が、' : ''}${ore}${mix ? 'に' + mix.map(t => WEAPON_TIERS[t].name).join('と') + 'を混ぜ、' : ''}${M && M.fam ? (mix ? '' : 'に') + M.name + 'を合わせ、' : it.tier ? 'を' : 'から'}${how}${W.name}。`;
+      if (!data.isNamed(it)) return [(armor ? W.note : WEAPON_NOTES[it.type]).replace(/。?$/, '。'), made];
+      const L = EPI_LORE[epiFam(it)][kind];
+      return [L[epiHash(it.epi) % L.length], made];
     },
     gradeAtk: (g) => lerpT(GRADE_ATK, g),
     gradeArmor: (g) => ({ def: lerpT(GRADE_DEF, g), hp: lerpT(GRADE_HP, g) }),

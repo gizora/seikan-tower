@@ -1599,3 +1599,36 @@ i.si-fused i.si:last-child { clip-path: polygon(66% 0, 100% 0, 100% 100%, 34% 10
 @media (max-aspect-ratio: 1/1) and (max-height: 740px) { .combo-hit { right: 126px; top: 154px; } .combo-call { top: 106px; } }
 @keyframes comboPop { from { transform: scale(1.5); } to { transform: none; } }
 @keyframes comboCall { 0% { opacity: 0; transform: translateX(-30px); } 12% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; } }
+
+/* 第120版: S級の特別な名前（銘）と、装備の説明 */
+.epi { color: #ffdf8e; font-weight: 800; letter-spacing: .04em; text-shadow: 0 0 10px rgba(255, 190, 90, .55); }
+.epi ruby { ruby-position: over; } .epi rt { font-size: .5em; font-weight: 500; letter-spacing: .08em; color: #e9cf9a; text-shadow: none; }
+.fr-desc { margin: 10px 2px 4px; font-size: 13.5px; line-height: 1.7; color: #d9dcea; } .fr-desc span { display: block; }
+.wcur .fr-desc { margin: 4px 0; font-size: 12.5px; line-height: 1.6; }
+.forge-result.named .fr-item { border-color: rgba(255, 214, 120, .8); box-shadow: 0 0 22px rgba(255, 180, 80, .28); }
+.forge-result.named .fr-name { font-size: 22px; line-height: 1.6; }
+.forge-result.named .fr-desc span:first-child { color: #ffe9bd; font-size: 14.5px; }
+.fr-title { display: block; font-size: 12.5px; color: #e9b86a; letter-spacing: .12em; } .fr-plain { display: block; font-size: 12px; color: var(--muted); }
+.inv-lore { font-size: 12.5px; line-height: 1.6; color: #e6d3a8; } .inv-lore small { display: block; color: var(--muted); }
+
+/* 第120版: 鍛冶のミニゲーム（js/forge_hd.js）。画面いっぱい・文字なし */
+.fgx { position: fixed; inset: 0; z-index: 58; display: grid; place-items: center; overflow: hidden; background: #03040a; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overscroll-behavior: contain; }
+.fgx canvas { display: block; }
+.fg-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.fgx .fg-act, .fgx .fg-fire { position: absolute; left: 50%; bottom: calc(var(--top, 0px) + 74px * var(--u, .54)); width: calc(216px * var(--u, .54)); height: calc(216px * var(--u, .54)); min-height: 0; transform: translateX(-50%); padding: 0; border: 0; border-radius: 50%; background: none; opacity: 1; color: transparent; }
+.fgx .fg-fire { width: calc(130px * var(--u, .54)); height: calc(130px * var(--u, .54)); margin-left: calc(238px * var(--u, .54)); bottom: calc(var(--top, 0px) + 117px * var(--u, .54)); }
+.fgx .fg-act:focus, .fgx .fg-act:focus-visible { outline: none !important; box-shadow: none !important; }
+.fgx.kb .fg-act:focus { outline: 2px solid rgba(160, 200, 255, .8) !important; outline-offset: 6px; }
+.fgx-btns { position: absolute; left: 50%; bottom: calc(18px + var(--safe-b, env(safe-area-inset-bottom, 0px))); transform: translateX(-50%); width: min(94vw, 460px); display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; opacity: 0; pointer-events: none; transition: opacity .5s; }
+.fgx.on .fgx-btns { opacity: 1; pointer-events: auto; }
+.fgx.done { touch-action: manipulation; }
+.s-rule { display: grid; gap: 4px; margin: 8px 0; grid-column: 1 / -1; }
+.s-rule p { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; margin: 0; font-size: 12px; opacity: .55; }
+.s-rule p.on { opacity: 1; }
+.s-rule span { padding: 1px 7px; border: 1px solid var(--edge-2); border-radius: 9px; color: #c9cbd9; }
+.s-rule span.ok { color: #ffe3a6; border-color: rgba(255, 210, 120, .7); }
+.fg-alch .fg-stage canvas { touch-action: none; }
+.epi-k { display: inline-block; letter-spacing: 0; }
+.mtile .mn small { font-size: 11px; color: var(--muted); font-weight: 500; }
+.al-hit { margin-left: 8px; font-style: normal; font-weight: 700; color: #ffdf8e; }
+.fc-mix { margin-top: 2px; }

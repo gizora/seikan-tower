@@ -1,8 +1,7 @@
-/* 星喚の塔 — 第74版: 作るときのミニゲーム（鍛冶とポーション作り）
-   第72版の鍛冶のミニゲーム（火入れ・槌打ち・焼き入れ）を、工程を並べて遊ぶ形に広げた。
-   ・工程（17 種類）は data.js の CRAFT_PHASES。遊び方（mech）は 9 種類:
-       needle 針が枠に入ったら押す / ring 縮む輪が印に重なったら押す / color 色が見本と同じになったら押す
-       sweep 行き来する印が枠に入ったら押す / rhythm 音符が線に重なったら押す / circle 回る光が弧に入ったら押す
+/* 星喚の塔 — 第74版: ポーション作りのミニゲーム（鍛冶は、第120版から js/forge_hd.js）
+   ・工程は data.js の CRAFT_PHASES。遊び方（mech）:
+       ring 縮む輪が印に重なったら押す / color 色が見本と同じになったら押す
+       sweep 行き来する印が枠に入ったら押す / rhythm 音符が線に重なったら押す / spin 回る光を追って円を描く（第120版）
        balance 押すと上がり離すと下がる印を枠の中に保つ / react 光ったらすぐ押す / pour 押して注ぎ、線の間で離す
    ・遊ぶ工程の数は難易度の段の数（最下級 1 〜 超地獄級 8）。順は鍛冶の方法・ポーションで決まる（Game.craftParams）。
    ・点（0〜100）= 工程の点の平均。等級は Game.craftRaise が点・難易度・作る英雄の腕から決める。
@@ -33,23 +32,20 @@
   const judge = (sc) => sc >= 90 ? ['会心！', 'pf'] : sc >= 60 ? ['良し', 'gd'] : sc >= 30 ? ['まあまあ', 'ok'] : ['外れ…', 'ms'];
   const CIRC = '①②③④⑤⑥⑦⑧';
   const BTN = {
-    heat: '炉から出す！', hammer: '打つ！', quench: '水に入れる！', grind: '研ぐ！', fold: '折る！', engrave: '彫る！', enchant: '押して魔力を込める',
-    polish: '磨く！', pour: '押して流し込む', stir: '混ぜる！', simmer: '押して火を強める', chop: '刻む！', measure: '押して注ぐ', color: 'いま！',
+    stir: '押したまま混ぜる', simmer: '押して火を強める', chop: '刻む！', measure: '押して注ぐ', color: 'いま！',
     infuse: '注ぐ！', strain: '漉す！', bottle: '詰める！',
   };
   const HINT = {
-    needle: () => '針が金色の枠に入ったら押す',
     ring: (n) => `縮む輪が印と重なった瞬間に押す（${n}回）`,
     color: () => '色が見本と同じになったら押す',
     sweep: (n) => `行き来する印が光る枠に入ったら押す（${n}回）`,
     rhythm: (n) => `音符が線に重なったら押す（${n}回）`,
-    circle: (n) => `回る光が金色の弧に入ったら押す（${n}回）`,
+    spin: () => '光を追って、大釜の上をぐるぐるなぞる',
     balance: () => '押すと上がり、離すと下がる。印を枠の中に保つ',
     react: (n) => `光ったらすぐ押す。早すぎると失敗（${n}回）`,
     pour: () => '押しているあいだ注ぐ。2 本の線の間で離す',
   };
-  const HOLD = { balance: true, pour: true };
-
+  
   // ---------- 背景（一度だけ描く） ----------
   const bgCache = {};
   function bricks(g, base, h) {
@@ -62,34 +58,6 @@
         g.fillStyle = rgb([base[0] + v + 10, base[1] + v + 8, base[2] + v + 6]); g.fillRect(x + 1, y + 1, 16, 1);
       }
     }
-  }
-  function bgForge() {
-    const c = document.createElement('canvas'); c.width = W; c.height = H;
-    const g = c.getContext('2d');
-    g.fillStyle = '#1a1210'; g.fillRect(0, 0, W, H);
-    bricks(g, [36, 26, 22], 96);
-    g.fillStyle = '#2a1d17'; g.fillRect(0, 96, W, 24);
-    g.fillStyle = '#3a291f'; g.fillRect(0, 96, W, 2);
-    for (let x = 0; x < W; x += 23) { g.fillStyle = '#21160f'; g.fillRect(x, 100, 1, 20); }
-    // 炉（左）
-    g.fillStyle = '#4a3b33'; g.fillRect(4, 34, 58, 62);
-    g.fillStyle = '#5c4a40'; g.fillRect(4, 34, 58, 3);
-    g.fillStyle = '#382c26'; for (let y = 40; y < 96; y += 7) g.fillRect(4, y, 58, 1);
-    g.fillStyle = '#0d0706'; g.fillRect(14, 54, 38, 30); g.fillRect(18, 50, 30, 4); g.fillRect(23, 47, 20, 3);
-    g.fillStyle = '#3a2d27'; g.fillRect(10, 18, 46, 16);
-    g.fillStyle = '#4c3c34'; g.fillRect(10, 18, 46, 2); g.fillRect(20, 0, 26, 18);
-    // 金床（まん中）
-    g.fillStyle = '#25272d'; g.fillRect(96, 104, 36, 6); g.fillRect(100, 92, 28, 12);
-    g.fillStyle = '#3e424b'; g.fillRect(84, 80, 58, 12); g.fillRect(76, 82, 8, 6); g.fillRect(72, 83, 4, 3);
-    g.fillStyle = '#7c828f'; g.fillRect(84, 80, 58, 2); g.fillRect(76, 82, 8, 1);
-    g.fillStyle = '#2c2f36'; g.fillRect(84, 90, 58, 2); g.fillRect(104, 92, 20, 2);
-    // 水桶（右）
-    g.fillStyle = '#5a3a22'; g.fillRect(160, 88, 32, 22);
-    g.fillStyle = '#6e4a2c'; for (let x = 162; x < 192; x += 6) g.fillRect(x, 88, 3, 22);
-    g.fillStyle = '#2a2d33'; g.fillRect(159, 92, 34, 2); g.fillRect(159, 104, 34, 2);
-    g.fillStyle = '#2b5b8c'; g.fillRect(161, 86, 30, 3);
-    g.fillStyle = '#5d9ad0'; g.fillRect(163, 86, 10, 1); g.fillRect(178, 87, 8, 1);
-    return c;
   }
   function bgAlch() {
     const c = document.createElement('canvas'); c.width = W; c.height = H;
@@ -133,7 +101,7 @@
     g.fillStyle = '#a4825a'; g.fillRect(136, 80, 26, 1);
     return c;
   }
-  const bg = (scene) => bgCache[scene] || (bgCache[scene] = scene === 'alchemy' ? bgAlch() : bgForge());
+  const bg = (scene) => bgCache[scene] || (bgCache[scene] = bgAlch());
 
   /** ドットの輪。rx, ry は半径、dash で点線 */
   function ring(g, cx, cy, rx, ry, color, dash) {
@@ -204,13 +172,12 @@
       const MAGIC = [[200, 170, 255], [140, 220, 255], [255, 255, 255]];
       // 工程ごとの鉄の置き場所（鍛冶）
       const placeOf = (key) => key === 'heat' ? [33, 70] : key === 'quench' ? [168, 62] : [112, 77];
-      const circlePos = (a) => alch ? [88 + Math.cos(a) * 20, 74 + Math.sin(a) * 6] : [112 + Math.cos(a) * 16, 72 + Math.sin(a) * 10];
+      const circlePos = (a) => [88 + Math.cos(a) * 34, 70 + Math.sin(a) * 17];
 
       // ---------- 工程を用意する ----------
       function initMech(key) {
         const mech = PH[key].mech, w = P.wide, sl = P.slow, d = P.diff || 0;
         switch (mech) {
-          case 'needle': return { mech, key, n: 1, c: rand(0.62, 0.8), w: 0.07 * w, period: 1.5 * sl, v: 0.08 };
           case 'ring': {
             const n = 3 + Math.floor(d / 3), pos = [];
             for (let k = 0; k < n; k++) pos.push(alch ? [76 + Math.round(k * (24 / Math.max(1, n - 1))), 73] : [98 + Math.round(k * (30 / Math.max(1, n - 1))), 77]);
@@ -223,7 +190,7 @@
             for (let k = 0; k < n; k++) notes.push(1.1 + k * iv);
             return { mech, key, n, i: 0, hits: [], notes, w: 0.09 * w, travel: 1.1 };
           }
-          case 'circle': return { mech, key, n: 3, i: 0, hits: [], a: 0, arc: rand(1, TAU - 1), half: 0.32 * w, speed: TAU / (1.5 * sl), wait: 0, laps: 0 };
+          case 'spin': return { mech, key, n: 1, a: -Math.PI / 2, fa: null, easy: false, half: Math.min(1.2, 0.5 * w), speed: TAU / (2.2 * sl), dur: 5.6 * sl, tt: 0, sum: 0, idle: 0 };   // 第120版: 指で円を描く
           case 'balance': return { mech, key, n: 1, v: 0.1, vel: 0, zc: 0.55, half: 0.11 * w, dur: 3.2, sum: 0, cnt: 0, zs: rand(0, 6), zsp: 1.1 / sl };
           case 'react': return { mech, key, n: 3, i: 0, hits: [], wait: rand(0.8, 2), on: -1, win: 0.36 * w + 0.1 * sl };
           case 'pour': return { mech, key, n: 1, v: 0, c: rand(0.55, 0.78), w: 0.06 * w, speed: 0.32 / sl };
@@ -257,7 +224,7 @@
       function hitPoint() {
         const m = st.m;
         if (m.mech === 'ring') return m.pos[Math.min(m.i, m.pos.length - 1)];
-        if (m.mech === 'circle') return circlePos(m.a);
+        if (m.mech === 'spin') return circlePos(m.a);
         if (m.mech === 'sweep') return alch ? [138 + m.x * 22, 78] : [94 + m.x * 36, 77];
         if (alch) return [88, 72];
         return [Math.round(st.obj[0]), Math.round(st.obj[1])];
@@ -269,7 +236,6 @@
         if (m.i >= m.n) return phaseDone(m.hits.reduce((a, b) => a + b, 0) / m.hits.length);
         if (m.mech === 'ring') { m.p = 0; m.wait = 0.32; }
         if (m.mech === 'sweep') { m.zone = rand(0.2, 0.8); m.wait = 0.25; m.tt = 0; }
-        if (m.mech === 'circle') { m.arc = (m.a + rand(1.6, 4.6)) % TAU; m.wait = 0.2; m.laps = 0; }
         if (m.mech === 'react') { m.wait = rand(0.7, 1.8); m.on = -1; }
       }
       /** e = ずれ ÷ 当たりの幅（数）・'timeout'（間に合わない）・'early'（早すぎ） */
@@ -307,17 +273,16 @@
         setBtn('…', true);
       }
       // ---------- 操作 ----------
-      function press(force) {
+      function press(force, byBtn) {
         if (st.phase === 'ready') { play('tap'); enter(0); return; }
         if (st.phase !== 'play') return;
         const m = st.m;
         if (force != null) {   // テストや自動: ずれを直接わたす（0 で会心）
-          if ((m.mech === 'ring' || m.mech === 'sweep' || m.mech === 'circle') && m.wait > 0) return;
+          if ((m.mech === 'ring' || m.mech === 'sweep') && m.wait > 0) return;
           if (m.mech === 'react' && m.on < 0) m.on = st.t;
           return hit(force);
         }
         switch (m.mech) {
-          case 'needle': return hit(Math.abs(m.v - m.c) / m.w);
           case 'color': return hit(Math.abs(m.v - m.c) / m.w);
           case 'ring': {
             if (m.wait > 0) return;
@@ -325,7 +290,7 @@
             return hit(err <= m.perfect ? 0 : err <= m.good ? (err - m.perfect) / Math.max(1e-6, m.good - m.perfect) : 3);
           }
           case 'sweep': if (m.wait > 0) return; return hit(Math.abs(m.x - m.zone) / m.w);
-          case 'circle': if (m.wait > 0) return; return hit(angDiff(m.a, m.arc) / m.half);
+          case 'spin': st.holding = true; m.easy = !!byBtn; return;
           case 'rhythm': {
             const dt = Math.abs(st.t - m.notes[m.i]);
             if (dt > 2.5 * m.w) return;   // 音符が遠いときは何もしない
@@ -344,19 +309,26 @@
         if (st.phase !== 'play' || !st.holding) { st.holding = false; return; }
         const m = st.m;
         st.holding = false;
+        if (m.mech === 'spin') m.fa = null;
         if (m.mech === 'pour' && m.v > 0.02) hit(Math.abs(m.v - m.c) / m.w);
       }
-      const onDown = (e) => { e.preventDefault(); press(); };
+      const onDown = (e) => { e.preventDefault(); press(null, true); };
+      // 絵の上: かき混ぜるときは、指のいる向きを見る
+      const aim = (e) => { const m = st.m; if (!m || m.mech !== 'spin' || st.phase !== 'play') return; const r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W - 88, y = (e.clientY - r.top) / r.height * H - 70; if (Math.hypot(x, y * 2) > 6) m.fa = Math.atan2(y * 2, x); };
+      const onCv = (e) => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* 作ったイベント */ } press(); aim(e); };
+      const onMove = (e) => { if (st.holding) aim(e); };
       const onUp = () => release();
       btn.addEventListener('pointerdown', onDown);
       btn.addEventListener('pointerup', onUp);
       btn.addEventListener('pointercancel', onUp);
       btn.addEventListener('pointerleave', onUp);
-      cv.addEventListener('pointerdown', onDown);
+      cv.addEventListener('pointerdown', onCv);
+      cv.addEventListener('pointermove', onMove);
+      cv.addEventListener('pointercancel', onUp);
       cv.addEventListener('pointerup', onUp);
       cv.addEventListener('pointerleave', onUp);
       const live = () => host.isConnected && !host.closest('[hidden]');
-      const onKey = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && live()) { e.preventDefault(); press(); } };
+      const onKey = (e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat && live()) { e.preventDefault(); press(null, true); } };
       const onKeyUp = (e) => { if ((e.key === ' ' || e.key === 'Enter') && live()) { e.preventDefault(); release(); } };
       root.addEventListener('keydown', onKey);
       root.addEventListener('keyup', onKeyUp);
@@ -373,7 +345,7 @@
       function autoPlay(m) {
         if (!auto || auto === 'miss' || st.t < 0.35) return;
         if (m.mech === 'ring' && (m.wait > 0 || m.p < 0.5)) return;
-        if ((m.mech === 'sweep' || m.mech === 'circle') && m.wait > 0) return;
+        if (m.mech === 'sweep' && m.wait > 0) return;
         if (m.mech === 'react' && m.on < 0) return;
         if (m.mech === 'rhythm' && st.t < m.notes[m.i]) return;
         if (m.mech === 'balance' && st.t < 0.8) return;
@@ -403,14 +375,6 @@
         } else if (st.phase === 'play') {
           const m = st.m;
           switch (m.mech) {
-            case 'needle': {
-              const u = (st.t / m.period) % 1;
-              m.v = u < 0.5 ? 0.08 + 0.92 * u * 2 : 1 - 0.92 * (u - 0.5) * 2;
-              if (!alch) st.metalT = m.v;
-              autoPlay(m);
-              if (still(m) && st.t > m.period * 3) hit('timeout');
-              break;
-            }
             case 'ring':
               if (m.wait > 0) m.wait -= dt;
               else { m.p += dt / m.time; autoPlay(m); if (still(m) && m.wait <= 0 && m.p > 1 + m.good) hit('timeout'); }
@@ -434,13 +398,16 @@
               autoPlay(m);
               if (still(m) && st.t > m.notes[m.i] + 2.5 * m.w) hit('timeout');
               break;
-            case 'circle': {
-              if (m.wait > 0) { m.wait -= dt; break; }
-              const a0 = m.a;
-              m.a = (m.a + m.speed * dt) % TAU;
-              if (m.a < a0) m.laps++;
-              autoPlay(m);
-              if (still(m) && m.laps >= 3) hit('timeout');
+            case 'spin': {
+              autoPlay(m); if (!still(m)) break;
+              const on = st.holding && (m.easy || m.fa != null);
+              if (!m.tt && !on) { m.idle += dt; if (m.idle < 7) break; }
+              m.tt += dt; m.a = (m.a + m.speed * dt) % TAU;
+              if (m.easy && on) m.fa = m.a - 0.8 * m.half;          // ボタンを押したままでも混ぜられる（点は控えめ）
+              const s = on ? scoreN(Math.max(0, angDiff(m.a, m.fa) / m.half - 0.3)) : 0;
+              m.near = s >= 60; m.sum += s * dt; st.liquid = Math.min(1, st.liquid + (m.near ? dt * 0.01 : 0));
+              if (m.near && Math.random() < dt * 9) burstAt(...circlePos(m.fa), 1, [[200, 255, 210], potRGB(st.liquid), [255, 255, 255]]);
+              if (m.tt >= m.dur) hit(Math.max(0, (100 - m.sum / m.dur) / 40));
               break;
             }
             case 'balance': {
@@ -495,81 +462,6 @@
         if (o.onDone) o.onDone(res);
       }
       // ---------- 描く ----------
-      function drawBlank(x, y, T) {
-        const c = heatRGB(T), hiC = heatRGB(Math.min(1, T + 0.18));
-        const pr = prog();
-        x = Math.round(x); y = Math.round(y);
-        if (T > 0.3) {
-          g.save(); g.globalCompositeOperation = 'lighter';
-          g.translate(x, y); g.scale(2.4, 1);
-          const gr = g.createRadialGradient(0, 0, 0, 0, 0, 13);
-          gr.addColorStop(0, rgb(c, 0.2 + 0.35 * (T - 0.3))); gr.addColorStop(1, rgb(c, 0));
-          g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 13, 0, TAU); g.fill();
-          g.restore();
-        }
-        if (o.kind === 'armor') {
-          const w = Math.round(16 + 10 * pr), h = Math.round(6 + 2 * pr);
-          g.fillStyle = rgb(c); g.fillRect(x - (w >> 1), y - (h >> 1), w, h);
-          g.fillStyle = rgb(hiC); g.fillRect(x - (w >> 1), y - (h >> 1), w, 1);
-          if (pr > 0.5) { g.fillStyle = rgb(heatRGB(T * 0.8)); g.fillRect(x - 1, y - (h >> 1) + 1, 2, h - 1); }
-          if (st.shine > 0.3 && T < 0.3) { g.fillStyle = `rgba(255,255,255,${0.5 * st.shine})`; g.fillRect(x - (w >> 1) + 2, y - (h >> 1), Math.round(w * 0.4), 1); }
-        } else {
-          const len = Math.round(24 + 16 * pr), h = pr > 0.4 ? 3 : 4;
-          const x0 = x - (len >> 1);
-          g.fillStyle = rgb(c); g.fillRect(x0, y - 2, len, h);
-          g.fillStyle = rgb(hiC); g.fillRect(x0, y - 2, len, 1);
-          if (pr > 0.4) { g.fillStyle = rgb(c); g.fillRect(x0 + len, y - 1, 2, 2); g.fillRect(x0 + len + 2, y - 1, 1, 1); }
-          if (st.shine > 0.3 && T < 0.3) { g.fillStyle = `rgba(255,255,255,${0.55 * st.shine})`; g.fillRect(x0 + 2, y - 2, Math.round(len * 0.5), 1); }
-          g.fillStyle = '#4a3020'; g.fillRect(x0 - 6, y - 1, 6, 2);
-        }
-        if (st.glow > 0.05) {   // 魔力の光
-          g.save(); g.globalCompositeOperation = 'lighter';
-          g.fillStyle = `rgba(150,120,255,${0.35 * st.glow})`; g.fillRect(x - 22, y - 5, 44, 10);
-          g.fillStyle = `rgba(200,180,255,${0.4 * st.glow})`; g.fillRect(x - 16, y - 2, 32, 4);
-          g.restore();
-        }
-      }
-      function drawForge(time) {
-        const fl = 0.75 + 0.25 * Math.sin(time * 9) * Math.sin(time * 5.3 + 1);
-        g.globalCompositeOperation = 'lighter';
-        g.fillStyle = `rgba(255,120,30,${0.28 * fl})`; g.fillRect(10, 40, 46, 50);
-        g.fillStyle = `rgba(255,160,50,${0.45 * fl})`; g.fillRect(16, 60, 34, 24);
-        g.fillStyle = `rgba(255,220,120,${0.5 * fl})`; g.fillRect(22, 72, 22, 12);
-        g.fillStyle = `rgba(255,140,40,${0.08 * fl})`; g.fillRect(0, 30, 80, 70);
-        g.globalCompositeOperation = 'source-over';
-        for (let i = 0; i < 9; i++) { const v = (Math.sin(time * 6 + i * 1.7) + 1) / 2; g.fillStyle = rgb(heatRGB(0.45 + 0.4 * v)); g.fillRect(16 + i * 4, 82 + (i % 2), 3, 2); }
-        for (const s of st.embers) { g.fillStyle = `rgba(255,${150 + Math.round(s.life * 80)},60,${Math.min(1, s.life)})`; g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1); }
-        const m = st.m, key = m && st.phase !== 'fin' ? m.key : null;
-        // 鋳造の型（流し込み）
-        if (key === 'pour' && (st.phase === 'play' || st.phase === 'intro')) {
-          g.fillStyle = '#4a4036'; g.fillRect(92, 74, 40, 6); g.fillStyle = '#2a241e'; g.fillRect(95, 75, 34, 3);
-          const lv = Math.min(1, m.v);
-          if (lv > 0) { g.fillStyle = rgb(heatRGB(0.8)); g.fillRect(95, 75, Math.round(34 * lv), 3); }
-          g.fillStyle = '#3a3a42'; g.fillRect(122, 56, 12, 7); g.fillStyle = '#6a4a2e'; g.fillRect(134, 57, 22, 2);
-          if (st.holding) { g.fillStyle = rgb(heatRGB(0.85)); g.fillRect(124, 63, 2, 12); }
-          return;
-        }
-        const bx = st.obj[0];
-        let by = st.obj[1];
-        const dip = st.dipT > 0 ? Math.min(1, (0.9 - st.dipT) / 0.5) : 0;
-        if (dip > 0) by = 62 + dip * 26;
-        if (!(dip > 0.6)) {
-          g.fillStyle = '#2e2a28';
-          if (key !== 'hammer' && key !== 'fold') { g.fillRect(Math.round(bx) - 34, Math.round(by) - 1, 14, 2); g.fillRect(Math.round(bx) - 34, Math.round(by) + 1, 10, 1); }
-          drawBlank(bx, by, st.metalT);
-        }
-        // 道具
-        if (key === 'hammer' || key === 'fold') {
-          const hx = m.mech === 'ring' ? m.pos[Math.min(m.i, m.pos.length - 1)][0] : 112;
-          g.save(); g.translate(hx + 24, 72); g.rotate(st.swing > 0 ? 0.08 : 0.95);
-          g.fillStyle = '#6b4a2e'; g.fillRect(-26, -2, 24, 3); g.fillStyle = '#8a6440'; g.fillRect(-26, -2, 24, 1);
-          g.fillStyle = '#50545e'; g.fillRect(-32, -6, 8, 11); g.fillStyle = '#9aa0ac'; g.fillRect(-32, -6, 8, 2);
-          g.restore();
-        }
-        if (key === 'grind' && m.mech === 'sweep') { const x = Math.round(94 + m.x * 36); g.fillStyle = '#6a6e78'; g.fillRect(x - 5, 70, 10, 4); g.fillStyle = '#9aa0ac'; g.fillRect(x - 5, 70, 10, 1); }
-        if (key === 'engrave' && m.mech === 'circle') { const [x, y] = circlePos(m.a); g.fillStyle = '#c8ccd6'; g.fillRect(Math.round(x), Math.round(y) - 6, 1, 6); g.fillStyle = '#6b4a2e'; g.fillRect(Math.round(x) - 1, Math.round(y) - 10, 3, 4); }
-        if (key === 'polish') { const x = 112 + Math.sin(time * 6) * 12; g.fillStyle = '#d8d0b8'; g.fillRect(Math.round(x) - 4, 71, 8, 3); }
-      }
       function drawAlch(time) {
         const m = st.m, key = m && st.phase !== 'fin' ? m.key : null;
         // かまどの火（煮込むときは強さが変わる）
@@ -589,7 +481,7 @@
         g.restore();
         for (const b of st.bubbles) { g.fillStyle = rgb(hi, Math.min(1, b.life * 2)); g.fillRect(Math.round(b.x), Math.round(b.y) - 1, Math.round(b.r), Math.round(b.r)); }
         // 木べら
-        if (key === 'stir' && m.mech === 'circle') { const [x, y] = circlePos(m.a); g.fillStyle = '#8a6440'; g.fillRect(Math.round(x), Math.round(y) - 22, 2, 22); g.fillStyle = '#a47a50'; g.fillRect(Math.round(x), Math.round(y) - 22, 1, 22); }
+        if (key === 'stir' && m.mech === 'spin') { const q = m.fa == null ? m.a : m.fa, x = 88 + Math.cos(q) * 20, y = 74 + Math.sin(q) * 5; g.fillStyle = '#8a6440'; g.fillRect(Math.round(x), Math.round(y) - 22, 2, 22); g.fillStyle = '#a47a50'; g.fillRect(Math.round(x), Math.round(y) - 22, 1, 22); }
         else { g.fillStyle = '#8a6440'; g.fillRect(104, 54, 2, 20); }
         // まな板の薬草（刻むたびに細かく）
         const cut = key === 'chop' ? m.i : st.parts.some(p => p.key === 'chop') ? 3 : 0;
@@ -614,16 +506,6 @@
         if (!m || (st.phase !== 'play' && st.phase !== 'intro')) return;
         const live = st.phase === 'play';
         switch (m.mech) {
-          case 'needle': {
-            const gx = alch ? 122 : 66, gy0 = 16, gh = 70;
-            for (let i = 0; i < gh; i++) { g.fillStyle = rgb(heatRGB(1 - i / gh)); g.fillRect(gx, gy0 + i, 6, 1); }
-            g.fillStyle = '#000'; g.fillRect(gx - 1, gy0 - 1, 8, 1); g.fillRect(gx - 1, gy0 + gh, 8, 1); g.fillRect(gx - 1, gy0, 1, gh); g.fillRect(gx + 6, gy0, 1, gh);
-            const zy0 = gy0 + Math.round((1 - m.c - m.w) * gh), zy1 = gy0 + Math.round((1 - m.c + m.w) * gh);
-            g.fillStyle = '#ffd76a'; g.fillRect(gx - 3, zy0, 12, 1); g.fillRect(gx - 3, zy1, 12, 1); g.fillRect(gx - 3, zy0, 1, zy1 - zy0); g.fillRect(gx + 8, zy0, 1, zy1 - zy0);
-            const ny = gy0 + Math.round((1 - m.v) * gh);
-            g.fillStyle = '#ffffff'; g.fillRect(gx + 9, ny - 2, 1, 5); g.fillRect(gx + 10, ny - 1, 1, 3); g.fillRect(gx + 11, ny, 1, 1); g.fillRect(gx - 2, ny, 10, 1);
-            break;
-          }
           case 'ring': {
             for (let i = 0; i < m.pos.length; i++) {
               g.fillStyle = i < m.hits.length ? hitColor(m.hits[i]) : i === m.i ? '#ffffff' : 'rgba(255,255,255,.35)';
@@ -674,14 +556,11 @@
             }
             break;
           }
-          case 'circle': {
-            const cx = alch ? 88 : 112, cy = alch ? 74 : 72, rx = alch ? 20 : 16, ry = alch ? 6 : 10;
-            ring(g, cx, cy, rx, ry, 'rgba(255,255,255,.35)', true);
-            if (live) {
-              g.fillStyle = '#ffd76a';
-              for (let a = m.arc - m.half; a <= m.arc + m.half; a += 0.05) g.fillRect(Math.round(cx + Math.cos(a) * rx), Math.round(cy + Math.sin(a) * ry), 2, 2);
-              if (m.wait <= 0) { const [x, y] = circlePos(m.a); g.fillStyle = '#ffffff'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3); }
-            }
+          case 'spin': {
+            ring(g, 88, 70, 34, 17, 'rgba(255,255,255,.4)', true);
+            if (!live) break;
+            for (let k = 14; k >= 0; k--) { const [x, y] = circlePos(m.a - k * 0.09); g.fillStyle = `rgba(255,215,106,${0.75 * (1 - k / 15)})`; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3); }
+            { const [x, y] = circlePos(m.a); ring(g, x, y, 6, 6, m.near ? '#ffffff' : '#ffd76a'); g.fillStyle = '#fff3c0'; g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 3, 3); }
             break;
           }
           case 'balance':
@@ -714,7 +593,7 @@
         const sh = st.shake > 0 ? Math.round((Math.random() - 0.5) * 3) : 0;
         g.setTransform(1, 0, 0, 1, sh, sh * 0.5);
         g.drawImage(bg(alch ? 'alchemy' : 'forge'), 0, 0);
-        if (alch) drawAlch(time); else drawForge(time);
+        drawAlch(time);
         drawHud(time);
         for (const s of st.sparks) { g.fillStyle = rgb(s.c, Math.min(1, s.life / 0.3)); g.fillRect(Math.round(s.x), Math.round(s.y), 1, 1); }
         for (const s of st.steam) { g.fillStyle = `rgba(220,226,235,${0.28 * Math.min(1, s.life / s.max * 1.5)})`; g.beginPath(); g.arc(s.x, s.y, s.r, 0, TAU); g.fill(); }
@@ -739,7 +618,7 @@
         /** force = ずれ（0 で会心。テストと自動で使う）。なければふつうに押す */
         act: (force) => press(force),
         release,
-        state: () => ({ phase: st.phase, step: st.i, key: st.m ? st.m.key : null, mech: st.m ? st.m.mech : null, parts: st.parts.slice(), hits: st.m && st.m.hits ? st.m.hits.slice() : [], steps: keys.length, sparks: st.sparks.length, v: st.m ? st.m.v : null, c: st.m ? st.m.c : null, lit: !!(st.m && st.m.mech === 'react' && st.m.on >= 0) }),
+        state: () => ({ phase: st.phase, step: st.i, key: st.m ? st.m.key : null, mech: st.m ? st.m.mech : null, parts: st.parts.slice(), hits: st.m && st.m.hits ? st.m.hits.slice() : [], steps: keys.length, sparks: st.sparks.length, v: st.m ? st.m.v : null, c: st.m ? st.m.c : null, at: st.m && st.m.mech === 'spin' ? circlePos(st.m.a) : null, lit: !!(st.m && st.m.mech === 'react' && st.m.on >= 0) }),
       };
       this.current = ctrl;
       raf = root.requestAnimationFrame(frame);
